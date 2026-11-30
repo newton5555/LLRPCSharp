@@ -15,7 +15,7 @@ jobs:
         variant: [baseline, fixed]
     env:
       LLRP_RUN_STRESS: '1'
-      LLRP_STRESS_ROUNDS: '20'
+      LLRP_STRESS_ROUNDS: ${{ matrix.variant == 'fixed' && '100' || '20' }}
       LLRP_STRESS_SECONDS: '5'
     steps:
       - uses: actions/checkout@v4
