@@ -521,6 +521,46 @@ public sealed class LlrpDeviceServerSdkInteropTests
         Assert.False(outgoing.Incoming);
     }
 
+    [Fact]
+    public async Task Repeated_inventory_stop_keeps_the_same_connection_usable()
+    {
+        await using var host = new VirtualLlrpDeviceHost(
+            new VirtualLlrpDeviceHostOptions
+            {
+                Server = new LlrpDeviceServerOptions
+                {
+                    Port = 0,
+                    ProtocolVersion = LlrpProtocolVersion.Version101,
+                    Reports = new LlrpDeviceReportOptions
+                    {
+                        ReportInterval = TimeSpan.FromMilliseconds(1),
+                        Repeat = true,
+                    },
+                },
+            });
+        await host.StartAsync();
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await using LlrpReader reader = CreateReader(host.BoundPort);
+        await reader.ConnectAsync(timeout.Token);
+
+        for (int iteration = 0; iteration < 50; iteration++)
+        {
+            await using (InventorySession session = await reader.StartInventoryAsync(
+                new InventorySettings { ReportEveryNTags = 1 }, timeout.Token))
+            {
+                await using IAsyncEnumerator<TagReport> reports = session.ReadReportsAsync(timeout.Token)
+                    .GetAsyncEnumerator(timeout.Token);
+                Assert.True(await reports.MoveNextAsync());
+                await Task.Delay(iteration % 5, timeout.Token);
+                await session.StopAsync(timeout.Token);
+            }
+
+            ReaderCapabilities capabilities = await reader.RefreshCapabilitiesAsync(timeout.Token);
+            Assert.Equal((ushort)4, capabilities.MaxNumberOfAntennas);
+        }
+    }
+
     private static LlrpReader CreateReader(int port) => LlrpReader.CreateBuilder("127.0.0.1")
         .WithPort(port)
         .WithConnectTimeout(TimeSpan.FromSeconds(2))
