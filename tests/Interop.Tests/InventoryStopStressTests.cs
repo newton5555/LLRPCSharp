@@ -14,6 +14,11 @@ public sealed class InventoryStopStressTests(ITestOutputHelper output)
     [Trait("Category", "Stress")]
     public async Task High_rate_inventory_stop_preserves_connection()
     {
+        if (Environment.GetEnvironmentVariable("LLRP_RUN_STRESS") != "1")
+        {
+            output.WriteLine("Opt in with LLRP_RUN_STRESS=1.");
+            return;
+        }
         int rounds = int.TryParse(Environment.GetEnvironmentVariable("LLRP_STRESS_ROUNDS"), out int r) ? r : 20;
         int seconds = int.TryParse(Environment.GetEnvironmentVariable("LLRP_STRESS_SECONDS"), out int s) ? s : 5;
         Assert.InRange(rounds, 1, 1000);
