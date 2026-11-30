@@ -44,7 +44,9 @@ public sealed class InventoryStopStressTests(ITestOutputHelper output)
         host.MessageObserved += (_, args) =>
         {
             if (!args.Incoming && args.Detail == "RO_ACCESS_REPORT")
+            {
                 Interlocked.Increment(ref frames);
+            }
         };
         await host.StartAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(rounds * (seconds + 20) + 30));
@@ -66,7 +68,9 @@ public sealed class InventoryStopStressTests(ITestOutputHelper output)
                 try
                 {
                     await foreach (var report in session.ReadReportsAsync(drainCancellation.Token))
+                    {
                         Interlocked.Increment(ref tags);
+                    }
                 }
                 catch (OperationCanceledException) when (drainCancellation.IsCancellationRequested) { }
             });
