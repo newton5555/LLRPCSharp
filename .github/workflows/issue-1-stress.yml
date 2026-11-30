@@ -1,0 +1,41 @@
+name: Issue 1 inventory stress
+on:
+  push:
+    branches: [fix/issue-1-report-cancellation]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  stress:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [baseline, fixed]
+    env:
+      LLRP_RUN_STRESS: '1'
+      LLRP_STRESS_ROUNDS: ${{ matrix.variant == 'fixed' && '100' || '20' }}
+      LLRP_STRESS_SECONDS: '5'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Restore original server for baseline
+        if: matrix.variant == 'baseline'
+        shell: pwsh
+        run: |
+          git restore --source=f7f4e2fae247eaf2efe5ea82ea839a0572ec3f5d -- src/LlrpDevice.Server/LlrpDeviceServer.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline restore failed' }
+      - name: Run regression and stress tests
+        shell: pwsh
+        run: |
+          dotnet test tests/Interop.Tests/Interop.Tests.csproj -c Release --filter "FullyQualifiedName~Repeated_inventory_stop_keeps_the_same_connection_usable|FullyQualifiedName~InventoryStopStressTests" --logger "console;verbosity=detailed" --logger "trx;LogFileName=stress.trx" --results-directory TestResults
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stress-${{ matrix.variant }}
+          path: TestResults

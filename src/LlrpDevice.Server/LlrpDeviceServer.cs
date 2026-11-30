@@ -824,7 +824,9 @@ public sealed class LlrpDeviceServer : IAsyncDisposable
                                 ILlrpMessage translated = _dispatcher.TranslateFromCanonical(
                                     version,
                                     report with { MessageId = connection.NextAsyncMessageId() });
-                                await SendMessageAsync(connection, translated, version, cancellationToken).ConfigureAwait(false);
+                                // Stop producing reports between frames; an in-flight frame belongs to the session.
+                                cancellationToken.ThrowIfCancellationRequested();
+                                await SendMessageAsync(connection, translated, version, CancellationToken.None).ConfigureAwait(false);
                             }
                             catch (Exception exception) when (exception is IOException or SocketException or LlrpSessionDisconnectedException or ObjectDisposedException)
                             {
