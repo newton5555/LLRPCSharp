@@ -255,10 +255,13 @@ public sealed class LlrpReaderConfigurationTests
         Assert.Equal((uint)2, exception.Required);
         Assert.Equal(ResourceTakeoverPolicy.PreserveForeign, exception.TakeoverPolicy);
         Assert.False(mutationSent);
+        Assert.NotNull(reader.DesiredSettings?.Inventory);
+        Assert.Null(reader.CurrentInventorySettings);
+        Assert.Null(reader.AppliedInventory);
     }
 
     [Fact]
-    public async Task ApplySettings_PreserveForeign_IgnoresInactiveOwnedStopAndContinuesDeployment()
+    public async Task ApplySettings_PreserveForeign_DoesNotCleanUpAbsentResources()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var transport = new ScriptedLlrpTransport
@@ -361,10 +364,6 @@ public sealed class LlrpReaderConfigurationTests
             .ToArray();
         Assert.Collection(
             mutations,
-            request => Assert.Equal(LlrpReader.ManagedInventoryRoSpecId, Assert.IsType<STOP_ROSPEC>(request).ROSpecID),
-            request => Assert.Equal(LlrpReader.ManagedInventoryRoSpecId, Assert.IsType<DISABLE_ROSPEC>(request).ROSpecID),
-            request => Assert.Equal(LlrpReader.ManagedInventoryAttachedDataAccessSpecId, Assert.IsType<DELETE_ACCESSSPEC>(request).AccessSpecID),
-            request => Assert.Equal(LlrpReader.ManagedInventoryRoSpecId, Assert.IsType<DELETE_ROSPEC>(request).ROSpecID),
             request => Assert.IsType<SET_READER_CONFIG>(request),
             request => Assert.Equal(LlrpReader.ManagedInventoryRoSpecId, Assert.IsType<ADD_ROSPEC>(request).ROSpec.ROSpecID));
 
@@ -399,16 +398,27 @@ public sealed class LlrpReaderConfigurationTests
         await using LlrpReader reader = CreateReader(transport);
         await reader.ConnectAsync(timeout.Token);
 
+        ROSpec? deployed = null;
+        var registry = new LlrpCodecRegistry();
+        Llrp101StandardModule.Register(registry);
         transport.OnSendAsync = (frame, _) =>
         {
             LlrpMessageHeader header = LlrpMessageHeader.Decode(frame.Span);
             switch (header.MessageType)
             {
                 case GET_ROSPECS.MessageType:
-                    transport.EnqueueFrame(LlrpTestFrames.GetRoSpecsResponseFrame(header.MessageId));
+                    transport.EnqueueFrame(LlrpTestFrames.GetRoSpecsResponseFrame(header.MessageId, roSpecs: deployed is null ? [] : [deployed]));
                     break;
                 case GET_ACCESSSPECS.MessageType:
                     transport.EnqueueFrame(LlrpTestFrames.GetAccessSpecsResponseFrame(header.MessageId));
+                    break;
+                case SET_READER_CONFIG.MessageType:
+                    transport.EnqueueFrame(registry.EncodeMessage(LlrpProtocolVersion.Version101,
+                        new SET_READER_CONFIG_RESPONSE(header.MessageId, new LLRPStatus(StatusCode.M_Success, string.Empty, null, null))));
+                    break;
+                case ADD_ROSPEC.MessageType:
+                    deployed = Assert.IsType<ADD_ROSPEC>(registry.DecodeMessage(frame.Span)).ROSpec;
+                    transport.EnqueueFrame(LlrpTestFrames.RoSpecStatusResponse(ADD_ROSPEC_RESPONSE.MessageType, header.MessageId));
                     break;
                 case STOP_ROSPEC.MessageType:
                     transport.EnqueueFrame(LlrpTestFrames.RoSpecStatusResponse(
@@ -421,6 +431,9 @@ public sealed class LlrpReaderConfigurationTests
             return ValueTask.CompletedTask;
         };
 
+        await reader.ApplySettingsAsync(new ReaderSettings { Inventory = new InventorySettings { AntennaIds = [1] } }, timeout.Token);
+        Assert.NotNull(reader.AppliedInventory);
+        int beforeReplacement = transport.SentFrames.Count;
         LlrpReaderOperationException exception = await Assert.ThrowsAsync<LlrpReaderOperationException>(
             () => reader.ApplySettingsAsync(
                 new ReaderSettings { Inventory = new InventorySettings { AntennaIds = [1] } },
@@ -431,7 +444,7 @@ public sealed class LlrpReaderConfigurationTests
         Assert.Equal((ushort)101, exception.StatusCode);
         Assert.Contains("Invalid antenna", exception.ErrorDescription, StringComparison.Ordinal);
         Assert.DoesNotContain(
-            transport.SentFrames,
+            transport.SentFrames.Skip(beforeReplacement),
             static frame => LlrpMessageHeader.Decode(frame).MessageType == ADD_ROSPEC.MessageType);
     }
 
@@ -567,8 +580,217 @@ public sealed class LlrpReaderConfigurationTests
         Assert.False(config.Events.RoSpecEventEnabled);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClearSettings_VerifiesConfirmedDefinitionBeforeRemoving(bool drift)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        await using LlrpReader reader = CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        var registry = new LlrpCodecRegistry();
+        Llrp101StandardModule.Register(registry);
+        ROSpec? deployed = null;
+        var requests = new List<ILlrpMessage>();
+        var success = new LLRPStatus(StatusCode.M_Success, string.Empty, null, null);
+        transport.OnSendAsync = (frame, _) =>
+        {
+            var request = registry.DecodeMessage(frame.Span);
+            requests.Add(request);
+            uint id = request.MessageId;
+            ILlrpMessage? response = request switch
+            {
+                GET_ROSPECS => new GET_ROSPECS_RESPONSE(id, success, deployed is null ? [] : [deployed]),
+                GET_ACCESSSPECS => new GET_ACCESSSPECS_RESPONSE(id, success, []),
+                SET_READER_CONFIG => new SET_READER_CONFIG_RESPONSE(id, success),
+                ADD_ROSPEC => new ADD_ROSPEC_RESPONSE(id, success),
+                DELETE_ROSPEC => new DELETE_ROSPEC_RESPONSE(id, success),
+                _ => null
+            };
+            if (request is ADD_ROSPEC add)
+            {
+                deployed = add.ROSpec;
+            }
+            if (request is DELETE_ROSPEC)
+            {
+                deployed = null;
+            }
+            if (response is not null)
+            {
+                transport.EnqueueFrame(registry.EncodeMessage(LlrpProtocolVersion.Version101, response));
+            }
+            return ValueTask.CompletedTask;
+        };
+        await reader.ApplySettingsAsync(new ReaderSettings { Inventory = new InventorySettings() }, timeout.Token);
+        Assert.NotNull(reader.AppliedInventory);
+        if (drift)
+        {
+            deployed = deployed! with { Priority = 3 };
+            int before = requests.Count;
+            await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ClearManagedSettingsAsync(timeout.Token));
+            Assert.NotNull(deployed);
+            Assert.Equal((byte)3, deployed!.Priority);
+            Assert.DoesNotContain(requests.Skip(before), request =>
+                request is STOP_ROSPEC or DISABLE_ROSPEC or DELETE_ROSPEC or DELETE_ACCESSSPEC);
+        }
+        else
+        {
+            await reader.ClearManagedSettingsAsync(timeout.Token);
+            Assert.Null(deployed);
+        }
+        Assert.Null(reader.AppliedInventory);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SettingsLifecycle_RejectsSameIdDefinitionDrift(bool running)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        await using LlrpReader reader = CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        var registry = new LlrpCodecRegistry();
+        Llrp101StandardModule.Register(registry);
+        ROSpec? deployed = null;
+        var requests = new List<ILlrpMessage>();
+        var success = new LLRPStatus(StatusCode.M_Success, string.Empty, null, null);
+        transport.OnSendAsync = (frame, _) =>
+        {
+            var request = registry.DecodeMessage(frame.Span);
+            requests.Add(request);
+            uint id = request.MessageId;
+            ILlrpMessage? response = request switch
+            {
+                GET_ROSPECS => new GET_ROSPECS_RESPONSE(id, success, deployed is null ? [] : [deployed]),
+                GET_ACCESSSPECS => new GET_ACCESSSPECS_RESPONSE(id, success, []),
+                SET_READER_CONFIG => new SET_READER_CONFIG_RESPONSE(id, success),
+                ADD_ROSPEC => new ADD_ROSPEC_RESPONSE(id, success),
+                DELETE_ROSPEC => new DELETE_ROSPEC_RESPONSE(id, success),
+                ENABLE_ROSPEC => new ENABLE_ROSPEC_RESPONSE(id, success),
+                START_ROSPEC => new START_ROSPEC_RESPONSE(id, success),
+                STOP_ROSPEC => new STOP_ROSPEC_RESPONSE(id, success),
+                DISABLE_ROSPEC => new DISABLE_ROSPEC_RESPONSE(id, success),
+                _ => null
+            };
+            if (request is ADD_ROSPEC add)
+            {
+                deployed = add.ROSpec;
+            }
+            if (request is START_ROSPEC && deployed is not null)
+            {
+                deployed = deployed with { CurrentState = ROSpecState.Active };
+            }
+            if (request is DELETE_ROSPEC)
+            {
+                deployed = null;
+            }
+            if (response is not null)
+            {
+                transport.EnqueueFrame(registry.EncodeMessage(LlrpProtocolVersion.Version101, response));
+            }
+            return ValueTask.CompletedTask;
+        };
+        var settings = new InventorySettings();
+        if (running)
+        {
+            await reader.StartInventoryAsync(settings, timeout.Token);
+        }
+        else
+        {
+            await reader.ApplySettingsAsync(new ReaderSettings { Inventory = settings }, timeout.Token);
+        }
+        Assert.NotNull(reader.AppliedInventory);
+        deployed = deployed! with { Priority = 3 };
+        int before = requests.Count;
+        if (running)
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => reader.StopAsync(timeout.Token));
+        }
+        else
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => reader.StartInventoryAsync(timeout.Token));
+        }
+        Assert.Equal((byte)3, deployed!.Priority);
+        Assert.DoesNotContain(requests.Skip(before), request =>
+            request is STOP_ROSPEC or DISABLE_ROSPEC or DELETE_ROSPEC or ADD_ROSPEC or ENABLE_ROSPEC or START_ROSPEC);
+        Assert.Null(reader.AppliedInventory);
+        Assert.Same(settings, reader.DesiredSettings!.Inventory);
+    }
+
     [Fact]
-    public async Task ObservationQueries_PreserveDesiredInventoryAndParameterlessStartRestoresIt()
+    public async Task FailedSettingsStart_RollsBackOnlyAcknowledgedGraph_NotForeignDefaultAccessId()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        await using LlrpReader reader = CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        var registry = new LlrpCodecRegistry();
+        Llrp101StandardModule.Register(registry);
+        var withAccess = await reader.CompileInventoryPlanAsync(new InventorySettings
+        {
+            AttachedData = new AttachedDataOptions { Enabled = true }
+        }, timeout.Token);
+        var foreign = Assert.IsType<AccessSpec>(Assert.Single(withAccess.AccessSpecs)) with { ROSpecID = 77 };
+        ROSpec? deployed = null;
+        var requests = new List<ILlrpMessage>();
+        var status = new LLRPStatus(StatusCode.M_Success, string.Empty, null, null);
+        transport.OnSendAsync = (frame, _) =>
+        {
+            var request = registry.DecodeMessage(frame.Span);
+            requests.Add(request);
+            uint id = request.MessageId;
+            ILlrpMessage? response = request switch
+            {
+                GET_ROSPECS => new GET_ROSPECS_RESPONSE(id, status, deployed is null ? [] : [deployed]),
+                GET_ACCESSSPECS => new GET_ACCESSSPECS_RESPONSE(id, status, [foreign]),
+                ADD_ROSPEC => new ADD_ROSPEC_RESPONSE(id, status),
+                ENABLE_ROSPEC => new ENABLE_ROSPEC_RESPONSE(id, status),
+                START_ROSPEC => new START_ROSPEC_RESPONSE(id, new LLRPStatus(StatusCode.M_FieldError, "Start refused", null, null)),
+                STOP_ROSPEC => new STOP_ROSPEC_RESPONSE(id, status),
+                DISABLE_ROSPEC => new DISABLE_ROSPEC_RESPONSE(id, status),
+                DELETE_ROSPEC => new DELETE_ROSPEC_RESPONSE(id, status),
+                DELETE_ACCESSSPEC => new DELETE_ACCESSSPEC_RESPONSE(id, status),
+                DISABLE_ACCESSSPEC => new DISABLE_ACCESSSPEC_RESPONSE(id, status),
+                _ => null
+            };
+            if (request is ADD_ROSPEC add)
+            {
+                deployed = add.ROSpec;
+            }
+            if (request is ENABLE_ROSPEC && deployed is not null)
+            {
+                deployed = deployed with { CurrentState = ROSpecState.Inactive };
+            }
+            if (request is DISABLE_ROSPEC && deployed is not null)
+            {
+                deployed = deployed with { CurrentState = ROSpecState.Disabled };
+            }
+            if (request is DELETE_ROSPEC)
+            {
+                deployed = null;
+            }
+            if (response is not null)
+            {
+                transport.EnqueueFrame(registry.EncodeMessage(LlrpProtocolVersion.Version101, response));
+            }
+            return ValueTask.CompletedTask;
+        };
+        var error = await Assert.ThrowsAsync<LlrpReaderOperationException>(() =>
+            reader.StartInventoryAsync(new InventorySettings(), timeout.Token));
+        Assert.Equal("START_ROSPEC", error.Operation);
+        Assert.Contains(requests, request => request is DELETE_ROSPEC { ROSpecID: LlrpReader.ManagedInventoryRoSpecId });
+        Assert.DoesNotContain(requests, request => request is DELETE_ACCESSSPEC or DISABLE_ACCESSSPEC);
+        Assert.Null(reader.AppliedInventory);
+        Assert.Null(deployed);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task ObservationQueries_PreserveDesiredInventoryAndRequireExplicitTakeoverOnDefinitionDrift(int query)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var transport = new ScriptedLlrpTransport();
@@ -592,16 +814,19 @@ public sealed class LlrpReaderConfigurationTests
 
         await using LlrpReader reader = CreateReader(transport);
         await reader.ConnectAsync(timeout.Token);
+        var resources = new ScriptedInventoryResources();
+        bool drift = false;
         transport.OnSendAsync = (frame, _) =>
         {
             LlrpMessageHeader header = LlrpMessageHeader.Decode(frame.Span);
+            resources.Track(registry.DecodeMessage(frame.Span));
             switch (header.MessageType)
             {
                 case GET_READER_CONFIG.MessageType:
                     transport.EnqueueFrame(LlrpTestFrames.GetReaderConfigResponseFrame(header.MessageId));
                     break;
                 case GET_ROSPECS.MessageType:
-                    transport.EnqueueFrame(LlrpTestFrames.GetRoSpecsResponseFrame(header.MessageId, roSpecs: [actualRoSpec]));
+                    transport.EnqueueFrame(LlrpTestFrames.GetRoSpecsResponseFrame(header.MessageId, roSpecs: drift ? [actualRoSpec] : resources.RoSpecs));
                     break;
                 case GET_ACCESSSPECS.MessageType:
                     transport.EnqueueFrame(LlrpTestFrames.GetAccessSpecsResponseFrame(header.MessageId));
@@ -656,16 +881,41 @@ public sealed class LlrpReaderConfigurationTests
         };
         await using InventorySession initial = await reader.StartInventoryAsync(desired, timeout.Token);
         await initial.StopAsync(timeout.Token);
+        drift = true;
 
-        _ = await reader.QuerySettingsAsync(timeout.Token);
+        switch (query)
+        {
+            case 0:
+                var settingsSnapshot = await reader.QuerySettingsAsync(timeout.Token);
+                Assert.Null(settingsSnapshot.ManagedRoSpec);
+                Assert.Null(settingsSnapshot.Settings.Inventory);
+                Assert.Single(settingsSnapshot.RoSpecs);
+                break;
+            case 1:
+                await reader.SynchronizeStateAsync(timeout.Token);
+                break;
+            default:
+                await reader.ObserveResourcesAsync(timeout.Token);
+                break;
+        }
+        Assert.Null(reader.AppliedInventory);
+        Assert.Null(reader.CurrentInventorySettings);
+        Assert.Equal(ReaderOperationState.Idle, reader.OperationState);
+        Assert.Equal(ReaderObservedState.Synchronized, reader.ObservedState);
+        Assert.False(reader.LastResourceSnapshot!.HasManagedInventory);
+        Assert.True(reader.LastResourceSnapshot.HasForeignResources);
         Assert.Same(desired, reader.DesiredSettings!.Inventory);
-        Assert.Equal((byte)2, reader.CurrentInventorySettings!.Session);
 
-        await reader.SynchronizeStateAsync(timeout.Token);
+        int beforeRejectedRestart = transport.SentFrames.Count;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.StartInventoryAsync(timeout.Token));
+        Assert.Null(reader.AppliedInventory);
         Assert.Same(desired, reader.DesiredSettings!.Inventory);
-        Assert.Equal((byte)2, reader.CurrentInventorySettings!.Session);
-
-        await using InventorySession recovered = await reader.StartInventoryAsync(timeout.Token);
+        Assert.DoesNotContain(transport.SentFrames.Skip(beforeRejectedRestart),
+            frame => LlrpMessageHeader.Decode(frame).MessageType is STOP_ROSPEC.MessageType or
+                DISABLE_ROSPEC.MessageType or DELETE_ROSPEC.MessageType or ADD_ROSPEC.MessageType or
+                DELETE_ACCESSSPEC.MessageType);
+        await using InventorySession recovered = await reader.StartInventoryAsync(ResourceTakeoverPolicy.ReplaceAll, timeout.Token);
+        drift = false;
         Assert.Same(desired, recovered.Settings);
         Assert.Same(desired, reader.DesiredSettings!.Inventory);
         await recovered.StopAsync(timeout.Token);

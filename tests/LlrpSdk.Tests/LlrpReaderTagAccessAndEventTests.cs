@@ -246,6 +246,132 @@ public sealed class LlrpReaderTagAccessAndEventTests
         Assert.True(reader.IsConnected);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task StartAcknowledgement_DoesNotOverwriteEarlierEndEvent(bool plan, bool restart)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        ConfigureManagementSuccessResponses(transport);
+        var responder = transport.OnSendAsync!;
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        var settings = new InventorySettings();
+        var graph = await reader.CompileInventoryPlanAsync(settings, timeout.Token);
+        Task<InventorySession> StartNew() => plan
+            ? reader.StartInventoryPlanAsync(graph, InventoryResourceLifetime.RetainOnStop, timeout.Token)
+            : reader.StartInventoryAsync(settings, timeout.Token);
+        if (restart)
+        {
+            await using var first = await StartNew();
+            await first.StopAsync(timeout.Token);
+        }
+
+        var processed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        reader.KeepaliveReceived += (_, _) => processed.TrySetResult();
+        transport.OnSendAsync = async (frame, token) =>
+        {
+            if (Registry.DecodeMessage(frame.Span) is V101.START_ROSPEC start)
+            {
+                var eventData = new ReaderEventNotificationData(
+                    new Uptime(1000), null, null,
+                    new ROSpecEvent(ROSpecEventType.End_Of_ROSpec, start.ROSpecID, 0),
+                    null, null, null, null, null, null, null, null, []);
+                transport.EnqueueFrame(Registry.EncodeMessage(LlrpProtocolVersion.Version101,
+                    new V101.READER_EVENT_NOTIFICATION(931, eventData)));
+                transport.EnqueueFrame(Registry.EncodeMessage(LlrpProtocolVersion.Version101, new V101.KEEPALIVE(932)));
+                await processed.Task.WaitAsync(timeout.Token);
+            }
+            await responder(frame, token);
+        };
+        await using var session = restart ? await reader.StartInventoryAsync(timeout.Token) : await StartNew();
+        Assert.NotNull(reader.AppliedInventory);
+        Assert.Equal(InventoryRuntimeState.Enabled, session.State);
+        Assert.Equal(ReaderOperationState.Idle, reader.OperationState);
+        Assert.Equal(ReaderResourceMode.HighLevelConfigured, reader.ResourceMode);
+        Assert.Equal(!plan, session.IsCompleted);
+        transport.OnSendAsync = responder;
+        if (plan)
+        {
+            await session.StopAsync(timeout.Token);
+        }
+    }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RoSpecEvent_InvalidatesResourceObservation(bool plan)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        ConfigureManagementSuccessResponses(transport);
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        var settings = new InventorySettings();
+        await using var session = plan
+            ? await reader.StartInventoryPlanAsync(await reader.CompileInventoryPlanAsync(settings, timeout.Token),
+                InventoryResourceLifetime.RetainOnStop, timeout.Token)
+            : await reader.StartInventoryAsync(settings, timeout.Token);
+        var snapshot = await reader.ObserveResourcesAsync(timeout.Token);
+        var claim = reader.AppliedInventory;
+        var processed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        reader.KeepaliveReceived += (_, _) => processed.TrySetResult();
+        var eventData = new ReaderEventNotificationData(
+            new Uptime(1000), null, null,
+            new ROSpecEvent(ROSpecEventType.End_Of_ROSpec, 14150, 0),
+            null, null, null, null, null, null, null, null, []);
+        transport.EnqueueFrame(Registry.EncodeMessage(LlrpProtocolVersion.Version101,
+            new V101.READER_EVENT_NOTIFICATION(921, eventData)));
+        transport.EnqueueFrame(Registry.EncodeMessage(LlrpProtocolVersion.Version101, new V101.KEEPALIVE(922)));
+        await processed.Task.WaitAsync(timeout.Token);
+        Assert.Equal(ReaderObservedState.Stale, reader.ObservedState);
+        Assert.Same(snapshot, reader.LastResourceSnapshot);
+        Assert.Same(claim, reader.AppliedInventory);
+        Assert.Equal(InventoryRuntimeState.Enabled, session.State);
+    }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EndedSettingsInventory_ExplicitStopDisablesInactiveGraph(bool preempted)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        var resources = ConfigureManagementSuccessResponses(transport);
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        await using var session = await reader.StartInventoryAsync(new InventorySettings
+        {
+            AttachedData = new AttachedDataOptions { Enabled = true, WordCount = 1 },
+        }, timeout.Token);
+        var claim = reader.AppliedInventory;
+        resources.EndExecution(session.RoSpecId);
+        var processed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        reader.KeepaliveReceived += (_, _) => processed.TrySetResult();
+        var data = new ReaderEventNotificationData(new Uptime(1000), null, null,
+            new ROSpecEvent(preempted ? ROSpecEventType.Preemption_Of_ROSpec : ROSpecEventType.End_Of_ROSpec,
+                session.RoSpecId, preempted ? 77u : 0u),
+            null, null, null, null, null, null, null, null, []);
+        transport.EnqueueFrame(Registry.EncodeMessage(LlrpProtocolVersion.Version101,
+            new V101.READER_EVENT_NOTIFICATION(941, data)));
+        transport.EnqueueFrame(Registry.EncodeMessage(LlrpProtocolVersion.Version101, new V101.KEEPALIVE(942)));
+        await processed.Task.WaitAsync(timeout.Token);
+        Assert.Equal(InventoryRuntimeState.Enabled, session.State);
+        Assert.True(session.IsCompleted);
+        Assert.Equal(ReaderOperationState.Idle, reader.OperationState);
+        Assert.Same(claim, reader.AppliedInventory);
+        int before = transport.SentFrames.Count;
+        await reader.StopAsync(timeout.Token);
+        Assert.Equal(ROSpecState.Disabled, Assert.Single(resources.RoSpecs).CurrentState);
+        Assert.Equal(AccessSpecState.Disabled, Assert.Single(resources.AccessSpecs).CurrentState);
+        Assert.DoesNotContain(transport.SentFrames.Skip(before).Select(frame => Registry.DecodeMessage(frame)),
+            message => message is V101.STOP_ROSPEC);
+        await using var restarted = await reader.StartInventoryAsync(timeout.Token);
+        Assert.Same(claim, reader.AppliedInventory);
+        Assert.Equal(InventoryRuntimeState.Running, restarted.State);
+        await restarted.StopAsync(timeout.Token);
+    }
     [Fact]
     public async Task ManagedRoSpecEndEvent_StopsCompatibilityInventoryWithoutSession()
     {
@@ -345,6 +471,144 @@ public sealed class LlrpReaderTagAccessAndEventTests
         Assert.Contains(requests, message => message is V101.DELETE_ROSPEC delete && delete.ROSpecID == 14150);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RetainedDeployment_RestartsWithoutRebuildingGraph(bool plan)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        ConfigureManagementSuccessResponses(transport);
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        var settings = new InventorySettings { AttachedData = new AttachedDataOptions { Enabled = true, WordCount = 1 } };
+        var graph = await reader.CompileInventoryPlanAsync(settings, timeout.Token);
+        var ro = Assert.IsType<ROSpec>(graph.RoSpec);
+        graph = graph with { RoSpec = ro with { Priority = 3 } };
+        await using var first = plan
+            ? await reader.StartInventoryPlanAsync(graph, InventoryResourceLifetime.RetainOnStop, timeout.Token)
+            : await reader.StartInventoryAsync(settings, timeout.Token);
+        var claim = Assert.IsType<InventoryDeployment>(reader.AppliedInventory);
+        int before = transport.SentFrames.Count;
+        await first.StopAsync(timeout.Token);
+        Assert.Same(claim, reader.AppliedInventory);
+        Assert.Equal(ROSpecState.Disabled, Assert.IsType<ROSpec>(Assert.Single(await reader.RoSpecs.GetAllAsync(timeout.Token))).CurrentState);
+        Assert.Equal(AccessSpecState.Disabled, Assert.IsType<AccessSpec>(Assert.Single(await reader.AccessSpecs.GetAllAsync(timeout.Token))).CurrentState);
+        await using var next = await reader.StartInventoryAsync(timeout.Token);
+        await first.StopAsync(timeout.Token);
+        Assert.Same(claim, reader.AppliedInventory);
+        Assert.Equal(InventoryRuntimeState.Running, next.State);
+        Assert.Equal(ReaderOperationState.Inventorying, reader.OperationState);
+        Assert.Equal(plan ? (byte)3 : (byte)0, Assert.IsType<ROSpec>(Assert.Single(await reader.RoSpecs.GetAllAsync(timeout.Token))).Priority);
+        Assert.DoesNotContain(transport.SentFrames.Skip(before).Select(frame => Registry.DecodeMessage(frame)),
+            message => message is V101.ADD_ROSPEC or V101.ADD_ACCESSSPEC or V101.DELETE_ROSPEC or V101.DELETE_ACCESSSPEC);
+        await next.StopAsync(timeout.Token);
+    }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedDeployment_RollsBackConfirmedResources(bool plan)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        ConfigureManagementSuccessResponses(transport);
+        var responder = transport.OnSendAsync!;
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        var settings = new InventorySettings { AttachedData = new AttachedDataOptions { Enabled = true, WordCount = 1 } };
+        var graph = await reader.CompileInventoryPlanAsync(settings, timeout.Token);
+        transport.OnSendAsync = async (frame, token) =>
+        {
+            if (Registry.DecodeMessage(frame.Span) is V101.START_ROSPEC start)
+            {
+                transport.EnqueueFrame(Registry.EncodeMessage(LlrpProtocolVersion.Version101,
+                    new V101.START_ROSPEC_RESPONSE(start.MessageId,
+                        new LLRPStatus(StatusCode.M_FieldError, "Start refused", null, null))));
+                return;
+            }
+            await responder(frame, token);
+        };
+        var failure = await Assert.ThrowsAsync<LlrpReaderOperationException>(() => plan
+            ? reader.StartInventoryPlanAsync(graph, timeout.Token)
+            : reader.StartInventoryAsync(settings, timeout.Token));
+        Assert.Equal("START_ROSPEC", failure.Operation);
+        Assert.Empty(await reader.RoSpecs.GetAllAsync(timeout.Token));
+        Assert.Empty(await reader.AccessSpecs.GetAllAsync(timeout.Token));
+        Assert.Null(reader.AppliedInventory);
+        Assert.Null(reader.CurrentInventorySettings);
+        Assert.Equal(ReaderOperationState.Idle, reader.OperationState);
+        Assert.Equal(ReaderResourceMode.StateUnknown, reader.ResourceMode);
+        if (plan)
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => reader.StartInventoryAsync(settings, timeout.Token));
+            await reader.ReleaseInventoryPlanAsync(timeout.Token);
+        }
+        transport.OnSendAsync = responder;
+        await using var next = await reader.StartInventoryAsync(settings, timeout.Token);
+        Assert.Equal(InventoryRuntimeState.Running, next.State);
+        await next.StopAsync(timeout.Token);
+    }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RejectedReplacement_PreservesConfirmedInventory(bool apply)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        ConfigureManagementSuccessResponses(transport);
+        var responder = transport.OnSendAsync!;
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        var settings = new InventorySettings { Session = 2 };
+        await using var session = await reader.StartInventoryAsync(settings, timeout.Token);
+        if (!apply)
+        {
+            await session.StopAsync(timeout.Token);
+        }
+        var applied = Assert.IsType<InventoryDeployment>(reader.AppliedInventory);
+        var previousMode = reader.ResourceMode;
+        var previousOperation = reader.OperationState;
+        var next = new InventorySettings { AttachedData = new AttachedDataOptions { Enabled = true, WordCount = 1 } };
+        var plan = await reader.CompileInventoryPlanAsync(next, timeout.Token);
+        var foreign = Assert.IsType<AccessSpec>(Assert.Single(plan.AccessSpecs)) with { ROSpecID = 77 };
+        transport.OnSendAsync = async (frame, token) =>
+        {
+            var message = Registry.DecodeMessage(frame.Span);
+            if (message is V101.GET_ACCESSSPECS get)
+            {
+                transport.EnqueueFrame(Registry.EncodeMessage(LlrpProtocolVersion.Version101,
+                    new V101.GET_ACCESSSPECS_RESPONSE(get.MessageId,
+                        new LLRPStatus(StatusCode.M_Success, string.Empty, null, null), [foreign])));
+                return;
+            }
+            await responder(frame, token);
+        };
+        int before = transport.SentFrames.Count;
+        if (apply)
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                reader.ApplySettingsAsync(new ReaderSettings { Inventory = next }, timeout.Token));
+        }
+        else
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => reader.StartInventoryAsync(next, timeout.Token));
+        }
+        Assert.Same(applied, reader.AppliedInventory);
+        Assert.Same(settings, reader.CurrentInventorySettings);
+        Assert.Same(next, reader.DesiredSettings!.Inventory);
+        Assert.Equal(previousMode, reader.ResourceMode);
+        Assert.Equal(previousOperation, reader.OperationState);
+        Assert.Equal(!apply, session.IsCompleted);
+        Assert.Equal(ReaderObservedState.Synchronized, reader.ObservedState);
+        Assert.All(transport.SentFrames.Skip(before), frame =>
+            Assert.Contains(LlrpMessageHeader.Decode(frame).MessageType,
+                new[] { V101.GET_ROSPECS.MessageType, V101.GET_ACCESSSPECS.MessageType }));
+        transport.OnSendAsync = responder;
+        if (apply)
+        {
+            await session.StopAsync(timeout.Token);
+        }
+    }
     [Fact]
     public async Task StartInventory_ReplaceAllClearsExistingResourcesBeforeDeployment()
     {
@@ -478,12 +742,16 @@ public sealed class LlrpReaderTagAccessAndEventTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var transport = new ScriptedLlrpTransport();
         uint? sequenceAccessSpecId = null;
+        var resources = new ScriptedInventoryResources();
         transport.OnSendAsync = (frame, _) =>
         {
             LlrpMessageHeader header = LlrpMessageHeader.Decode(frame.Span);
             var status = new LLRPStatus(StatusCode.M_Success, string.Empty, null, null);
+            resources.Track(Registry.DecodeMessage(frame.Span));
             ILlrpMessage? response = header.MessageType switch
             {
+                V101.GET_ROSPECS.MessageType => new V101.GET_ROSPECS_RESPONSE(header.MessageId, status, resources.RoSpecs),
+                V101.GET_ACCESSSPECS.MessageType => new V101.GET_ACCESSSPECS_RESPONSE(header.MessageId, status, resources.AccessSpecs),
                 V101.ADD_ROSPEC.MessageType => new V101.ADD_ROSPEC_RESPONSE(header.MessageId, status),
                 V101.ENABLE_ROSPEC.MessageType => new V101.ENABLE_ROSPEC_RESPONSE(header.MessageId, status),
                 V101.START_ROSPEC.MessageType => new V101.START_ROSPEC_RESPONSE(header.MessageId, status),
@@ -550,6 +818,211 @@ public sealed class LlrpReaderTagAccessAndEventTests
             message is V101.DELETE_ACCESSSPEC { AccessSpecID: 0 });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancelledTagAccess_CleansTemporaryInventory(bool sequence)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var cancel = new CancellationTokenSource();
+        var transport = new ScriptedLlrpTransport();
+        ConfigureManagementSuccessResponses(transport);
+        var responder = transport.OnSendAsync!;
+        var enabled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.OnSendAsync = async (frame, token) =>
+        {
+            await responder(frame, token);
+            if (Registry.DecodeMessage(frame.Span) is V101.ENABLE_ACCESSSPEC)
+            {
+                enabled.TrySetResult();
+            }
+        };
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        var request = new ReadTagRequest { Selection = MatchAllSelection(), MemoryBank = TagMemoryBank.Tid, WordCount = 1 };
+        Task access = sequence
+            ? reader.ExecuteTagAccessSequenceAsync(new TagAccessSequenceRequest { Operations = [request] }, cancellationToken: cancel.Token)
+            : reader.ExecuteTagAccessAsync(request, cancellationToken: cancel.Token);
+        await enabled.Task.WaitAsync(timeout.Token);
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => access);
+        Assert.Empty(await reader.RoSpecs.GetAllAsync(timeout.Token));
+        Assert.Empty(await reader.AccessSpecs.GetAllAsync(timeout.Token));
+        Assert.Null(reader.AppliedInventory);
+        Assert.Null(reader.DesiredSettings);
+        Assert.Equal(ReaderOperationState.Idle, reader.OperationState);
+    }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnconfirmedTagAccessAdd_AbsentResourceRestoresInventory(bool attached)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var cancel = new CancellationTokenSource();
+        var transport = new ScriptedLlrpTransport();
+        ConfigureManagementSuccessResponses(transport);
+        var responder = transport.OnSendAsync!;
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        if (attached)
+        {
+            await reader.StartAsync(new InventorySettings
+            {
+                AttachedData = new AttachedDataOptions { Enabled = true, WordCount = 1 },
+            }, timeout.Token);
+        }
+        var initial = reader.AppliedInventory;
+        transport.OnSendAsync = async (frame, token) =>
+        {
+            if (Registry.DecodeMessage(frame.Span) is V101.ADD_ACCESSSPEC)
+            {
+                // No mutation and no acknowledgement: cancellation interrupts the request.
+                cancel.Cancel();
+                return;
+            }
+            await responder(frame, token);
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reader.ExecuteTagAccessAsync(
+            new ReadTagRequest { Selection = MatchAllSelection(), MemoryBank = TagMemoryBank.Tid, WordCount = 1 },
+            cancellationToken: cancel.Token));
+
+        if (attached)
+        {
+            Assert.Same(initial, reader.AppliedInventory);
+            Assert.Equal(ReaderOperationState.Inventorying, reader.OperationState);
+            Assert.Equal(AccessSpecState.Active, Assert.IsType<AccessSpec>(Assert.Single(await reader.AccessSpecs.GetAllAsync(timeout.Token))).CurrentState);
+            await reader.StopAsync(timeout.Token);
+        }
+        else
+        {
+            Assert.Null(reader.AppliedInventory);
+            Assert.Equal(ReaderOperationState.Idle, reader.OperationState);
+            Assert.Empty(await reader.RoSpecs.GetAllAsync(timeout.Token));
+            Assert.Empty(await reader.AccessSpecs.GetAllAsync(timeout.Token));
+        }
+    }
+    [Fact]
+    public async Task UnconfirmedTagAccessAdd_PresentResourceIsNotDeleted()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var cancel = new CancellationTokenSource();
+        var transport = new ScriptedLlrpTransport();
+        ConfigureManagementSuccessResponses(transport);
+        var responder = transport.OnSendAsync!;
+        uint temporaryId = 0;
+        transport.OnSendAsync = async (frame, token) =>
+        {
+            if (Registry.DecodeMessage(frame.Span) is V101.ADD_ACCESSSPEC add)
+            {
+                temporaryId = add.AccessSpec.AccessSpecID;
+                // Apply on the reader, but cancel the caller before the acknowledgement.
+                cancel.Cancel();
+                await responder(frame, CancellationToken.None);
+                return;
+            }
+            await responder(frame, token);
+        };
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reader.ExecuteTagAccessAsync(
+            new ReadTagRequest { Selection = MatchAllSelection(), MemoryBank = TagMemoryBank.Tid, WordCount = 1 },
+            cancellationToken: cancel.Token));
+
+        Assert.NotEqual(0u, temporaryId);
+        var remaining = Assert.IsType<AccessSpec>(Assert.Single(await reader.AccessSpecs.GetAllAsync(timeout.Token)));
+        Assert.Equal(temporaryId, remaining.AccessSpecID);
+        Assert.Equal(AccessSpecState.Disabled, remaining.CurrentState);
+        Assert.Equal(ROSpecState.Disabled, Assert.IsType<ROSpec>(Assert.Single(await reader.RoSpecs.GetAllAsync(timeout.Token))).CurrentState);
+        Assert.Null(reader.AppliedInventory);
+        Assert.Equal(ReaderResourceMode.StateUnknown, reader.ResourceMode);
+        Assert.DoesNotContain(transport.SentFrames.Select(frame => Registry.DecodeMessage(frame)),
+            message => message is V101.DELETE_ACCESSSPEC delete && delete.AccessSpecID == temporaryId);
+    }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnconfirmedAttachedDataSuspend_RestoresOnlyWhenDisabled(bool applied)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var cancel = new CancellationTokenSource();
+        var transport = new ScriptedLlrpTransport();
+        ConfigureManagementSuccessResponses(transport);
+        var responder = transport.OnSendAsync!;
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        await reader.StartAsync(new InventorySettings
+        {
+            AttachedData = new AttachedDataOptions { Enabled = true, WordCount = 1 },
+        }, timeout.Token);
+        var initial = Assert.IsType<InventoryDeployment>(reader.AppliedInventory);
+        int start = transport.SentFrames.Count;
+        transport.OnSendAsync = async (frame, token) =>
+        {
+            if (Registry.DecodeMessage(frame.Span) is V101.DISABLE_ACCESSSPEC disable &&
+                disable.AccessSpecID == initial.AccessSpecId)
+            {
+                cancel.Cancel();
+                if (applied)
+                {
+                    await responder(frame, CancellationToken.None);
+                }
+                return;
+            }
+            await responder(frame, token);
+        };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reader.ExecuteTagAccessAsync(
+            new ReadTagRequest { Selection = MatchAllSelection(), MemoryBank = TagMemoryBank.Tid, WordCount = 1 },
+            cancellationToken: cancel.Token));
+        Assert.Same(initial, reader.AppliedInventory);
+        Assert.Equal(ReaderOperationState.Inventorying, reader.OperationState);
+        var attached = Assert.IsType<AccessSpec>(Assert.Single(await reader.AccessSpecs.GetAllAsync(timeout.Token)));
+        Assert.Equal(AccessSpecState.Active, attached.CurrentState);
+        var requests = transport.SentFrames.Skip(start).Select(frame => Registry.DecodeMessage(frame)).ToArray();
+        Assert.Equal(applied ? 1 : 0, requests.OfType<V101.ENABLE_ACCESSSPEC>().Count(item => item.AccessSpecID == initial.AccessSpecId));
+        Assert.Empty(requests.OfType<V101.ADD_ACCESSSPEC>());
+        transport.OnSendAsync = responder;
+        await reader.StopAsync(timeout.Token);
+    }
+    [Fact]
+    public async Task TagAccessCleanup_PrecedesQueuedInventoryStart()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var cancel = new CancellationTokenSource();
+        var transport = new ScriptedLlrpTransport();
+        ConfigureManagementSuccessResponses(transport);
+        var responder = transport.OnSendAsync!;
+        var enabled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.OnSendAsync = async (frame, token) =>
+        {
+            await responder(frame, token);
+            if (Registry.DecodeMessage(frame.Span) is V101.ENABLE_ACCESSSPEC)
+            {
+                enabled.TrySetResult();
+            }
+        };
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        var request = new ReadTagRequest { Selection = MatchAllSelection(), MemoryBank = TagMemoryBank.Tid, WordCount = 1 };
+        var access = reader.ExecuteTagAccessAsync(request, cancellationToken: cancel.Token);
+        await enabled.Task.WaitAsync(timeout.Token);
+        var settings = new InventorySettings { Session = 2 };
+        var next = reader.StartInventoryAsync(settings, timeout.Token);
+        Assert.False(next.IsCompleted);
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => access);
+        await using var session = await next;
+        Assert.Equal(ReaderOperationState.Inventorying, reader.OperationState);
+        Assert.Same(settings, reader.DesiredSettings!.Inventory);
+        Assert.NotNull(reader.AppliedInventory);
+        var requests = transport.SentFrames.Select(frame => Registry.DecodeMessage(frame)).ToArray();
+        int firstDelete = Array.FindIndex(requests, message => message is V101.DELETE_ROSPEC);
+        int lastAdd = Array.FindLastIndex(requests, message => message is V101.ADD_ROSPEC);
+        Assert.True(firstDelete >= 0 && firstDelete < lastAdd);
+        Assert.DoesNotContain(requests.Skip(lastAdd + 1), message => message is V101.STOP_ROSPEC or V101.DELETE_ROSPEC);
+        Assert.Empty(await reader.AccessSpecs.GetAllAsync(timeout.Token));
+        await session.StopAsync(timeout.Token);
+    }
     [Fact]
     public async Task ExecuteTagAccessSequence_RejectsAdvertisedOpSpecLimitBeforeResourceMutation()
     {
@@ -647,14 +1120,18 @@ public sealed class LlrpReaderTagAccessAndEventTests
             static frame => LlrpMessageHeader.Decode(frame).MessageType is V101.ADD_ROSPEC.MessageType or V101.ADD_ACCESSSPEC.MessageType);
     }
 
-    private static void ConfigureManagementSuccessResponses(ScriptedLlrpTransport transport)
+    private static ScriptedInventoryResources ConfigureManagementSuccessResponses(ScriptedLlrpTransport transport)
     {
+        var resources = new ScriptedInventoryResources();
         transport.OnSendAsync = (frame, _) =>
         {
             LlrpMessageHeader header = LlrpMessageHeader.Decode(frame.Span);
             var status = new LLRPStatus(StatusCode.M_Success, string.Empty, null, null);
+            resources.Track(Registry.DecodeMessage(frame.Span));
             ILlrpMessage? response = header.MessageType switch
             {
+                V101.GET_ROSPECS.MessageType => new V101.GET_ROSPECS_RESPONSE(header.MessageId, status, resources.RoSpecs),
+                V101.GET_ACCESSSPECS.MessageType => new V101.GET_ACCESSSPECS_RESPONSE(header.MessageId, status, resources.AccessSpecs),
                 V101.ADD_ROSPEC.MessageType => new V101.ADD_ROSPEC_RESPONSE(header.MessageId, status),
                 V101.ENABLE_ROSPEC.MessageType => new V101.ENABLE_ROSPEC_RESPONSE(header.MessageId, status),
                 V101.START_ROSPEC.MessageType => new V101.START_ROSPEC_RESPONSE(header.MessageId, status),
@@ -673,6 +1150,7 @@ public sealed class LlrpReaderTagAccessAndEventTests
             }
             return ValueTask.CompletedTask;
         };
+        return resources;
     }
 
     private static TagSelection MatchAllSelection() => new()
@@ -721,6 +1199,190 @@ public sealed class LlrpReaderTagAccessAndEventTests
     }
 
     [Fact]
+    public async Task CompletedInventoryEnumerator_CannotReleaseSuccessorReportOwnership()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        ConfigureManagementSuccessResponses(transport);
+
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+
+        var first = await reader.StartInventoryAsync(new InventorySettings(), timeout.Token);
+        await using var oldReports = first.ReadReportsAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
+        transport.EnqueueFrame(Registry.EncodeMessage(LlrpProtocolVersion.Version101,
+            new V101.RO_ACCESS_REPORT(301, [CreateTagReportData(null)], [], [])));
+        Assert.True(await oldReports.MoveNextAsync().AsTask().WaitAsync(timeout.Token));
+        await first.StopAsync(timeout.Token);
+
+        await using var second = await reader.StartInventoryAsync(new InventorySettings(), timeout.Token);
+        await using var newReports = second.ReadReportsAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
+        transport.EnqueueFrame(Registry.EncodeMessage(LlrpProtocolVersion.Version101,
+            new V101.RO_ACCESS_REPORT(302, [CreateTagReportData(null)], [], [])));
+        Assert.True(await newReports.MoveNextAsync().AsTask().WaitAsync(timeout.Token));
+
+        // The first iterator's finally executes after the second session claimed its outlet.
+        await oldReports.DisposeAsync();
+        await using var conflicting = second.ReadReportsAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await conflicting.MoveNextAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnstartedReportEnumeration_DoesNotClaimReportOutlet(bool sessionOutlet)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        ConfigureManagementSuccessResponses(transport);
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        await using var session = await reader.StartInventoryAsync(new InventorySettings(), timeout.Token);
+
+        var unused = sessionOutlet
+            ? session.ReadReportsAsync(timeout.Token)
+            : reader.ReadTagReportsAsync(timeout.Token);
+        // Even obtaining and disposing an enumerator without MoveNext must not claim it.
+        await unused.GetAsyncEnumerator(timeout.Token).DisposeAsync();
+
+        EventHandler<TagReportEventArgs> observer = (_, _) => { };
+        reader.TagsReported += observer;
+        reader.TagsReported -= observer;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReusedReportEnumerable_RejectsSecondActiveEnumerator(bool sessionOutlet)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        ConfigureManagementSuccessResponses(transport);
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        await using var session = await reader.StartInventoryAsync(new InventorySettings(), timeout.Token);
+
+        var stream = sessionOutlet
+            ? session.ReadReportsAsync(timeout.Token)
+            : reader.ReadTagReportsAsync(timeout.Token);
+        await using var first = stream.GetAsyncEnumerator(timeout.Token);
+        Task<bool> firstMove = first.MoveNextAsync().AsTask();
+        transport.EnqueueFrame(Registry.EncodeMessage(LlrpProtocolVersion.Version101,
+            new V101.RO_ACCESS_REPORT(401, [CreateTagReportData(null)], [], [])));
+        Assert.True(await firstMove.WaitAsync(timeout.Token));
+
+        await using var concurrent = stream.GetAsyncEnumerator(timeout.Token);
+        transport.EnqueueFrame(Registry.EncodeMessage(LlrpProtocolVersion.Version101,
+            new V101.RO_ACCESS_REPORT(402, [CreateTagReportData(null)], [], [])));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await concurrent.MoveNextAsync());
+        await first.DisposeAsync();
+
+        // A finished enumeration must allow the same enumerable to be used again.
+        await using var next = stream.GetAsyncEnumerator(timeout.Token);
+        Assert.True(await next.MoveNextAsync().AsTask().WaitAsync(timeout.Token));
+    }
+
+    [Fact]
+    public async Task QueuedStopFromOldSession_DoesNotStopSuccessor()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        ConfigureManagementSuccessResponses(transport);
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        var first = await reader.StartInventoryAsync(new InventorySettings(), timeout.Token);
+
+        var stopEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseStop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var respond = transport.OnSendAsync!;
+        int pause = 1;
+        transport.OnSendAsync = async (frame, token) =>
+        {
+            if (LlrpMessageHeader.Decode(frame.Span).MessageType == V101.STOP_ROSPEC.MessageType &&
+                Interlocked.Exchange(ref pause, 0) == 1)
+            {
+                stopEntered.TrySetResult();
+                await releaseStop.Task.WaitAsync(token);
+            }
+            await respond(frame, token);
+        };
+
+        Task stop = reader.StopAsync(timeout.Token);
+        await stopEntered.Task.WaitAsync(timeout.Token);
+        // Queue the successor first, then a second stop from the still-current old session.
+        Task<InventorySession> startNext = reader.StartInventoryAsync(new InventorySettings(), timeout.Token);
+        Task delayedStop = first.StopAsync(timeout.Token);
+        releaseStop.TrySetResult();
+        await stop.WaitAsync(timeout.Token);
+        await using var second = await startNext.WaitAsync(timeout.Token);
+        await delayedStop.WaitAsync(timeout.Token);
+
+        Assert.Equal(ReaderOperationState.Inventorying, reader.OperationState);
+        Assert.Equal(InventoryRuntimeState.Running, second.State);
+    }
+
+    [Fact]
+    public async Task SlowKeepaliveObserver_DoesNotBlockAcknowledgements()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        reader.KeepaliveReceived += (_, _) =>
+        {
+            entered.TrySetResult();
+            release.Wait(timeout.Token);
+        };
+        await reader.ConnectAsync(timeout.Token);
+        transport.EnqueueFrame(Registry.EncodeMessage(LlrpProtocolVersion.Version101, new V101.KEEPALIVE(911)));
+        try
+        {
+            await entered.Task.WaitAsync(timeout.Token);
+            transport.EnqueueFrame(Registry.EncodeMessage(LlrpProtocolVersion.Version101, new V101.KEEPALIVE(912)));
+            using var ackTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            var first = await transport.ReadSentFrameAsync(V101.KEEPALIVE_ACK.MessageType, ackTimeout.Token);
+            var second = await transport.ReadSentFrameAsync(V101.KEEPALIVE_ACK.MessageType, ackTimeout.Token);
+            Assert.Equal(911u, LlrpMessageHeader.Decode(first).MessageId);
+            Assert.Equal(912u, LlrpMessageHeader.Decode(second).MessageId);
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+    [Fact]
+    public async Task SlowTagObserver_DoesNotBlockKeepalive()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        reader.TagsReported += (_, _) =>
+        {
+            entered.TrySetResult();
+            release.Wait(timeout.Token);
+        };
+        await reader.ConnectAsync(timeout.Token);
+        transport.EnqueueFrame(Registry.EncodeMessage(LlrpProtocolVersion.Version101,
+            new V101.RO_ACCESS_REPORT(901, [CreateTagReportData(null)], [], [])));
+        try
+        {
+            await entered.Task.WaitAsync(timeout.Token);
+            transport.EnqueueFrame(Registry.EncodeMessage(LlrpProtocolVersion.Version101, new V101.KEEPALIVE(902)));
+            using var ackTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            var ack = await transport.ReadSentFrameAsync(V101.KEEPALIVE_ACK.MessageType, ackTimeout.Token);
+            Assert.Equal(902u, LlrpMessageHeader.Decode(ack).MessageId);
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+    [Fact]
     public async Task TagReportsDropped_RaisesWhenConnectionReportBufferIsFull()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -737,6 +1399,12 @@ public sealed class LlrpReaderTagAccessAndEventTests
         await reader.ConnectAsync(timeout.Token);
         await using IAsyncEnumerator<TagReport> reports = reader.ReadTagReportsAsync(timeout.Token)
             .GetAsyncEnumerator(timeout.Token);
+
+        // Claim the reader outlet by consuming one report before filling its buffer.
+        Task<bool> firstMove = reports.MoveNextAsync().AsTask();
+        transport.EnqueueFrame(Registry.EncodeMessage(LlrpProtocolVersion.Version101,
+            new V101.RO_ACCESS_REPORT(99, [CreateTagReportData(null)], [], [])));
+        Assert.True(await firstMove.WaitAsync(timeout.Token));
 
         for (int index = 0; index < 3; index++)
         {

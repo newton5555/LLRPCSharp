@@ -86,7 +86,10 @@ internal sealed class LiveInventoryHandler(
                         oneShot ? ResourceTakeoverPolicy.PreserveForeign :
                             (startReplaceAll ? ResourceTakeoverPolicy.ReplaceAll : ResourceTakeoverPolicy.PreserveForeign),
                         cancellationToken);
-                    RenderStartedSummary(session.InventorySession.Settings);
+                    if (session.InventorySession.Settings is { } intent)
+                    {
+                        RenderStartedSummary(intent);
+                    }
                     await monitor.MonitorAsync(monitorMode, monitorDurationSeconds, filterType: null, cancellationToken);
                     break;
                 }

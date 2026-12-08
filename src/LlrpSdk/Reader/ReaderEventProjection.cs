@@ -6,9 +6,28 @@ namespace LlrpSdk;
 /// </summary>
 internal abstract record ReaderEventProjection;
 
+internal enum RoSpecExecutionEventKind
+{
+    Started,
+    Ended,
+    Preempted,
+}
+
+// An execution notification is not a GET_ROSPECS response. Ending an
+// execution normally leaves the spec enabled/inactive, not disabled.
 internal sealed record ManagedRoSpecEventProjection(
     uint? RoSpecId,
-    InventoryRuntimeState? State) : ReaderEventProjection;
+    RoSpecExecutionEventKind? Kind,
+    uint? PreemptingRoSpecId) : ReaderEventProjection
+{
+    internal bool ExecutionEnded => Kind is RoSpecExecutionEventKind.Ended or RoSpecExecutionEventKind.Preempted;
+    internal InventoryRuntimeState? State => Kind switch
+    {
+        RoSpecExecutionEventKind.Started => InventoryRuntimeState.Running,
+        RoSpecExecutionEventKind.Ended or RoSpecExecutionEventKind.Preempted => InventoryRuntimeState.Enabled,
+        _ => null,
+    };
+}
 
 internal sealed record GpiChangedEventProjection(
     ushort PortNumber,

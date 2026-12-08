@@ -70,6 +70,17 @@ internal static class ReaderSettingsValidator
         return diagnostics;
     }
 
+    public static List<SettingsDiagnostic> ValidateInventoryOnly(
+        InventorySettings inventory,
+        ReaderCapabilities? capabilities,
+        LlrpProtocolVersion protocolVersion)
+    {
+        ArgumentNullException.ThrowIfNull(inventory);
+        var diagnostics = new List<SettingsDiagnostic>();
+        ValidateInventory(inventory, capabilities, protocolVersion, diagnostics);
+        return diagnostics;
+    }
+
     private static void ValidateConfiguration(ReaderConfiguration? configuration, List<SettingsDiagnostic> diagnostics)
     {
         if (configuration is null)

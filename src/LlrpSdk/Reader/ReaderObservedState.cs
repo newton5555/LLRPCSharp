@@ -9,6 +9,6 @@ public enum ReaderObservedState
     /// <summary>A lower-level operation may have changed resources since the last snapshot.</summary>
     Stale,
 
-    /// <summary>The SDK has a successful snapshot or has completed a known resource transition.</summary>
+    /// <summary>The SDK has captured a complete resource query and has not knowingly invalidated it.</summary>
     Synchronized,
 }

@@ -94,6 +94,66 @@ public sealed class LlrpReaderLifecycleTests
     }
 
     [Fact]
+    public async Task Reconnect_DrainsInFlightOperationAndRejectsQueuedOldQuery()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        await using var reader = CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int roQueries = 0;
+        transport.OnSendAsync = async (frame, _) =>
+        {
+            var header = LlrpMessageHeader.Decode(frame.Span);
+            if (header.MessageType == V101Messages.GET_ROSPECS.MessageType)
+            {
+                if (Interlocked.Increment(ref roQueries) == 1)
+                {
+                    entered.TrySetResult();
+                    // Deliberately hold the old send even after its connection is cancelled.
+                    await release.Task.WaitAsync(timeout.Token);
+                    return;
+                }
+
+                transport.EnqueueFrame(LlrpTestFrames.GetRoSpecsResponseFrame(header.MessageId));
+            }
+            else if (header.MessageType == V101Messages.GET_ACCESSSPECS.MessageType)
+            {
+                transport.EnqueueFrame(LlrpTestFrames.GetAccessSpecsResponseFrame(header.MessageId));
+            }
+            else if (header.MessageType == V101Messages.GET_READER_CONFIG.MessageType)
+            {
+                transport.EnqueueFrame(LlrpTestFrames.GetReaderConfigResponseFrame(header.MessageId));
+            }
+        };
+
+        var inFlight = reader.RoSpecs.GetAllAsync(timeout.Token);
+        await entered.Task.WaitAsync(timeout.Token);
+        var queued = reader.RoSpecs.GetAllAsync(timeout.Token);
+        Assert.False(queued.IsCompleted);
+        var reconnect = reader.ReconnectAsync(timeout.Token);
+        try
+        {
+            await transport.DisconnectEntered.Task.WaitAsync(timeout.Token);
+            Assert.Equal(1, transport.ConnectCallCount);
+            Assert.False(reconnect.IsCompleted);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        await Assert.ThrowsAsync<LlrpSessionDisconnectedException>(() => inFlight);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => queued);
+        await reconnect;
+        Assert.Equal(2, transport.ConnectCallCount);
+        Assert.Equal(2, roQueries); // first old query + reconnect observation only
+        Assert.True(reader.IsConnected);
+        Assert.Equal(ReaderObservedState.Synchronized, reader.ObservedState);
+        Assert.Null(reader.AppliedInventory);
+    }
+    [Fact]
     public async Task Reconnect_AfterFault_QueriesCurrentDeviceResourceState()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));

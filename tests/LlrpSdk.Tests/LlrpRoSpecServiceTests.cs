@@ -375,6 +375,7 @@ public sealed class LlrpRoSpecServiceTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var transport = new ScriptedLlrpTransport();
         var registry = CreateRegistry();
+        var resources = new ScriptedInventoryResources();
         int activeOperations = 0;
         int maximumActiveOperations = 0;
 
@@ -401,8 +402,15 @@ public sealed class LlrpRoSpecServiceTests
             {
                 LlrpMessageHeader header = LlrpMessageHeader.Decode(frame.Span);
                 LLRPStatus status = new(StatusCode.M_Success, string.Empty, null, null);
+                resources.Track(registry.DecodeMessage(frame.Span));
                 switch (header.MessageType)
                 {
+                    case V101Messages.GET_ROSPECS.MessageType:
+                        transport.EnqueueFrame(LlrpTestFrames.GetRoSpecsResponseFrame(header.MessageId, roSpecs: resources.RoSpecs));
+                        break;
+                    case V101Messages.GET_ACCESSSPECS.MessageType:
+                        transport.EnqueueFrame(LlrpTestFrames.GetAccessSpecsResponseFrame(header.MessageId, accessSpecs: resources.AccessSpecs));
+                        break;
                     case V101Messages.ADD_ROSPEC.MessageType:
                         transport.EnqueueFrame(LlrpTestFrames.RoSpecStatusResponse(
                             V101Messages.ADD_ROSPEC_RESPONSE.MessageType,

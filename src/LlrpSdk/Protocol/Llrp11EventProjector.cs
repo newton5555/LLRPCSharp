@@ -24,10 +24,14 @@ internal static class Llrp11EventProjector
             data.ROSpecEvent?.ROSpecID,
             data.ROSpecEvent?.EventType switch
             {
-                ROSpecEventType.Start_Of_ROSpec => InventoryRuntimeState.Running,
-                ROSpecEventType.End_Of_ROSpec or ROSpecEventType.Preemption_Of_ROSpec => InventoryRuntimeState.Disabled,
-                _ => null,
-            }));
+                ROSpecEventType.Start_Of_ROSpec => RoSpecExecutionEventKind.Started,
+                ROSpecEventType.End_Of_ROSpec => RoSpecExecutionEventKind.Ended,
+                ROSpecEventType.Preemption_Of_ROSpec => RoSpecExecutionEventKind.Preempted,
+                _ => (RoSpecExecutionEventKind?)null,
+            },
+            data.ROSpecEvent?.EventType == ROSpecEventType.Preemption_Of_ROSpec
+                ? data.ROSpecEvent.PreemptingROSpecID
+                : null));
         if (data.GPIEvent is { } gpi)
         {
             projections.Add(new GpiChangedEventProjection(gpi.GPIPortNumber, gpi.GPIEvent_2));

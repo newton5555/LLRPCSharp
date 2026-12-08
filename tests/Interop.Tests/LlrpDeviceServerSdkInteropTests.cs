@@ -569,6 +569,72 @@ public sealed class LlrpDeviceServerSdkInteropTests
         .Build();
 
     [Theory]
+    [InlineData(LlrpProtocolVersion.Version101, LlrpProtocolVersionPolicy.Force101, false)]
+    [InlineData(LlrpProtocolVersion.Version101, LlrpProtocolVersionPolicy.Force101, true)]
+    [InlineData(LlrpProtocolVersion.Version11, LlrpProtocolVersionPolicy.Force11, false)]
+    [InlineData(LlrpProtocolVersion.Version11, LlrpProtocolVersionPolicy.Force11, true)]
+    [InlineData(LlrpProtocolVersion.Version20, LlrpProtocolVersionPolicy.Force20, false)]
+    [InlineData(LlrpProtocolVersion.Version20, LlrpProtocolVersionPolicy.Force20, true)]
+    public async Task Scoped_plan_preserves_edited_definition_across_versions(
+        LlrpProtocolVersion version, LlrpProtocolVersionPolicy policy, bool retain)
+    {
+        await using var device = new VirtualLlrpDevice();
+        await using var server = new LlrpDeviceServer(
+            new LlrpDeviceServerOptions
+            {
+                Port = 0,
+                ProtocolVersion = version,
+                Reports = new LlrpDeviceReportOptions
+                {
+                    ReportInterval = TimeSpan.FromMilliseconds(10),
+                    ReportCount = 2,
+                    Repeat = true,
+                },
+            }, device);
+        await server.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var reader = LlrpReader.CreateBuilder("127.0.0.1")
+            .WithPort(server.Port).WithProtocolVersionPolicy(policy).Build();
+        await reader.ConnectAsync(timeout.Token);
+        var plan = await reader.CompileInventoryPlanAsync(new InventorySettings(), timeout.Token);
+        var edited = plan with
+        {
+            RoSpec = plan.RoSpec switch
+            {
+                LlrpNet.Protocol.Parameters.V1_0_1.ROSpec ro => ro with { ROSpecID = 765, Priority = 3 },
+                LlrpNet.Protocol.Parameters.V1_1.ROSpec ro => ro with { ROSpecID = 765, Priority = 3 },
+                LlrpNet.Protocol.Parameters.V2_0.ROSpec ro => ro with { ROSpecID = 765, Priority = 3 },
+                _ => throw new InvalidOperationException()
+            }
+        };
+        await using var session = await reader.StartInventoryPlanAsync(edited, retain ? InventoryResourceLifetime.RetainOnStop : InventoryResourceLifetime.RemoveOnStop, timeout.Token);
+        var observed = Assert.Single(await reader.RoSpecs.GetAllAsync(timeout.Token));
+        (uint id, byte priority) = observed switch
+        {
+            LlrpNet.Protocol.Parameters.V1_0_1.ROSpec ro => (ro.ROSpecID, ro.Priority),
+            LlrpNet.Protocol.Parameters.V1_1.ROSpec ro => (ro.ROSpecID, ro.Priority),
+            LlrpNet.Protocol.Parameters.V2_0.ROSpec ro => (ro.ROSpecID, ro.Priority),
+            _ => throw new InvalidOperationException()
+        };
+        Assert.Equal(765u, id);
+        Assert.Equal((byte)3, priority);
+        await using var reports = session.ReadReportsAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
+        Assert.True(await reports.MoveNextAsync());
+        await session.StopAsync(timeout.Token);
+        if (retain)
+        {
+            var applied = Assert.IsType<InventoryDeployment>(reader.AppliedInventory);
+            await using var restarted = await reader.StartInventoryAsync(timeout.Token);
+            Assert.Same(applied, reader.AppliedInventory);
+            await using var nextReports = restarted.ReadReportsAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
+            Assert.True(await nextReports.MoveNextAsync());
+            await restarted.StopAsync(timeout.Token);
+            await reader.ClearInventoryPlanAsync(timeout.Token);
+        }
+        Assert.Empty(await reader.RoSpecs.GetAllAsync(timeout.Token));
+    }
+
+    [Theory]
     [InlineData(LlrpProtocolVersion.Version101, LlrpProtocolVersionPolicy.Force101)]
     [InlineData(LlrpProtocolVersion.Version11, LlrpProtocolVersionPolicy.Force11)]
     [InlineData(LlrpProtocolVersion.Version20, LlrpProtocolVersionPolicy.Force20)]

@@ -31,6 +31,8 @@ internal sealed class ScriptedLlrpTransport : ILlrpTransport
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public TaskCompletionSource<bool>? ConnectGate { get; set; }
+    public TaskCompletionSource<bool> DisconnectEntered { get; } =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask>? OnSendAsync { get; set; }
 
@@ -65,6 +67,7 @@ internal sealed class ScriptedLlrpTransport : ILlrpTransport
         if (Interlocked.Exchange(ref _connected, 0) != 0)
         {
             Interlocked.Increment(ref _disconnectCount);
+            DisconnectEntered.TrySetResult(true);
         }
 
         return ValueTask.CompletedTask;
@@ -187,6 +190,7 @@ internal sealed class ScriptedLlrpTransport : ILlrpTransport
             if (Interlocked.Exchange(ref _connected, 0) != 0)
             {
                 Interlocked.Increment(ref _disconnectCount);
+            DisconnectEntered.TrySetResult(true);
             }
 
             _incoming.Writer.TryComplete();

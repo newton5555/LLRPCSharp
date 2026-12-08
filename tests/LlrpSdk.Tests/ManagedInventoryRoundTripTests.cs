@@ -500,7 +500,9 @@ public sealed class ManagedInventoryRoundTripTests
             static projection => projection is ManagedRoSpecEventProjection
             {
                 RoSpecId: 14150,
-                State: InventoryRuntimeState.Disabled,
+                State: InventoryRuntimeState.Enabled,
+                Kind: RoSpecExecutionEventKind.Preempted,
+                PreemptingRoSpecId: 9,
             });
     }
 

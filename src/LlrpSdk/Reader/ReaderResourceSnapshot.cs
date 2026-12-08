@@ -2,7 +2,7 @@ using LlrpNet.Protocol.Parameters;
 
 namespace LlrpSdk;
 
-/// <summary>Immutable observation of standard ROSpec and AccessSpec resources on a reader.</summary>
+/// <summary>Point-in-time observation of standard resources. Flags describe confirmed local deployment claims at capture, not device-enforced ownership. A confirmed stopped deployment retains its claim.</summary>
 public sealed record ReaderResourceSnapshot(
     IReadOnlyList<ILlrpParameter> RoSpecs,
     IReadOnlyList<ILlrpParameter> AccessSpecs,

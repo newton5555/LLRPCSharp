@@ -29,6 +29,381 @@ public sealed class VirtualDeviceSdkInteropTests
         .WithProtocolVersionPolicy(LlrpProtocolVersionPolicy.Force101)
         .Build();
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RawReadOnlyQueryAndInvalidFrame_DoNotEndInventory(bool customPlan)
+    {
+        await using var host = CreateHost();
+        await host.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var reader = CreateReader(host.BoundPort);
+        await reader.ConnectAsync(timeout.Token);
+        await using var session = customPlan
+            ? await reader.StartInventoryPlanAsync(
+                await reader.CompileInventoryPlanAsync(new InventorySettings(), timeout.Token), timeout.Token)
+            : await reader.StartInventoryAsync(new InventorySettings(), timeout.Token);
+        var id = reader.Protocol.NextMessageId();
+        byte[] frame = reader.Registry.EncodeMessage(LlrpProtocolVersion.Version101, new GET_ROSPECS(id));
+        var response = await reader.Protocol.TransactRawAsync(frame,
+            (header, _) => header.MessageId == id && header.MessageType == GET_ROSPECS_RESPONSE.MessageType,
+            cancellationToken: timeout.Token);
+        Assert.Single(Assert.IsType<GET_ROSPECS_RESPONSE>(reader.Registry.DecodeMessage(response.Span)).ROSpecItems);
+        Assert.Equal(ReaderOperationState.Inventorying, reader.OperationState);
+
+        await Assert.ThrowsAsync<LlrpProtocolException>(() =>
+            reader.Protocol.SendRawAsync(new byte[3], timeout.Token));
+        Assert.Equal(ReaderOperationState.Inventorying, reader.OperationState);
+
+        await using var reports = session.ReadReportsAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
+        Assert.True(await reports.MoveNextAsync());
+        await session.StopAsync(timeout.Token);
+    }
+
+    [Theory]
+    [InlineData(765u)]
+    [InlineData(14150u)]
+    public async Task ResourceObservation_DoesNotAdoptOrReplaceScopedPlan(uint roSpecId)
+    {
+        await using var host = CreateHost();
+        await host.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var reader = CreateReader(host.BoundPort);
+        await reader.ConnectAsync(timeout.Token);
+        var plan = await reader.CompileInventoryPlanAsync(new InventorySettings(), timeout.Token);
+        var edited = plan with { RoSpec = Assert.IsType<ROSpec>(plan.RoSpec) with { ROSpecID = roSpecId, Priority = 3 } };
+        await using var session = await reader.StartInventoryPlanAsync(edited, timeout.Token);
+
+        var observed = await reader.ObserveResourcesAsync(timeout.Token);
+        Assert.Equal(roSpecId, Assert.IsType<ROSpec>(Assert.Single(observed.RoSpecs)).ROSpecID);
+        Assert.True(observed.HasManagedInventory);
+        Assert.False(observed.HasForeignResources);
+        Assert.Equal(ReaderObservedState.Synchronized, reader.ObservedState);
+        Assert.False(reader.IsManagedStateSynchronized);
+        Assert.Null(reader.DesiredSettings?.Inventory);
+        Assert.Null(reader.CurrentInventorySettings);
+        Assert.Equal(ReaderOperationState.Inventorying, reader.OperationState);
+
+        await reader.ReleaseInventoryPlanAsync(timeout.Token);
+        observed = await reader.ObserveResourcesAsync(timeout.Token);
+        Assert.False(observed.HasManagedInventory);
+        Assert.True(observed.HasForeignResources);
+        Assert.Equal(ReaderOperationState.Idle, reader.OperationState);
+        await reader.RoSpecs.StopAsync(roSpecId, timeout.Token);
+        await reader.RoSpecs.DisableAsync(roSpecId, timeout.Token);
+        await reader.RoSpecs.DeleteAsync(roSpecId, timeout.Token);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Reconnect_TreatsRetainedResourcesAsUnclaimed(bool customPlan)
+    {
+        await using var host = CreateHost();
+        await host.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var reader = CreateReader(host.BoundPort);
+        await reader.ConnectAsync(timeout.Token);
+        var settings = new InventorySettings();
+        await using var old = customPlan
+            ? await reader.StartInventoryPlanAsync(await reader.CompileInventoryPlanAsync(settings, timeout.Token),
+                InventoryResourceLifetime.RetainOnStop, timeout.Token)
+            : await reader.StartInventoryAsync(settings, timeout.Token);
+        await old.StopAsync(timeout.Token);
+        Assert.NotNull(reader.AppliedInventory);
+        await reader.ReconnectAsync(timeout.Token);
+        Assert.True(reader.IsConnected);
+        Assert.Null(reader.AppliedInventory);
+        Assert.Null(reader.CurrentInventorySettings);
+        Assert.Equal(ReaderOperationState.Idle, reader.OperationState);
+        Assert.Equal(ReaderObservedState.Synchronized, reader.ObservedState);
+        var observed = Assert.IsType<ReaderResourceSnapshot>(reader.LastResourceSnapshot);
+        Assert.Single(observed.RoSpecs);
+        Assert.False(observed.HasManagedInventory);
+        Assert.True(observed.HasForeignResources);
+        if (!customPlan)
+        {
+            Assert.Same(settings, reader.DesiredSettings!.Inventory);
+        }
+
+        // Explicit takeover works without retaining the old connection's scoped lease.
+        await using var next = await reader.StartInventoryAsync(settings, ResourceTakeoverPolicy.ReplaceAll, timeout.Token);
+        await old.StopAsync(timeout.Token);
+        Assert.Equal(ReaderOperationState.Inventorying, reader.OperationState);
+        await next.StopAsync(timeout.Token);
+    }
+    [Fact]
+    public async Task ResourceObservation_CommandsDoNotRefreshOldSnapshot()
+    {
+        await using var host = CreateHost();
+        await host.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var reader = CreateReader(host.BoundPort);
+        await reader.ConnectAsync(timeout.Token);
+        await reader.ApplySettingsAsync(new ReaderSettings { Inventory = new InventorySettings() }, timeout.Token);
+        var stopped = await reader.ObserveResourcesAsync(timeout.Token);
+        Assert.Equal(ReaderObservedState.Synchronized, reader.ObservedState);
+        Assert.Equal(ROSpecState.Disabled, Assert.IsType<ROSpec>(Assert.Single(stopped.RoSpecs)).CurrentState);
+
+        await using var session = await reader.StartInventoryAsync(timeout.Token);
+        Assert.Equal(ReaderObservedState.Stale, reader.ObservedState);
+        Assert.Same(stopped, reader.LastResourceSnapshot);
+        Assert.True(reader.IsManagedStateSynchronized);
+        var running = await reader.ObserveResourcesAsync(timeout.Token);
+        Assert.Equal(ROSpecState.Active, Assert.IsType<ROSpec>(Assert.Single(running.RoSpecs)).CurrentState);
+        await session.StopAsync(timeout.Token);
+        Assert.Equal(ReaderObservedState.Stale, reader.ObservedState);
+        await reader.ClearManagedSettingsAsync(timeout.Token);
+        Assert.Equal(ReaderObservedState.Stale, reader.ObservedState);
+        Assert.Same(running, reader.LastResourceSnapshot);
+        Assert.Null(reader.AppliedInventory);
+        Assert.Empty((await reader.ObserveResourcesAsync(timeout.Token)).RoSpecs);
+        Assert.Equal(ReaderObservedState.Synchronized, reader.ObservedState);
+    }
+    [Fact]
+    public async Task AppliedInventory_RemainsOwnedWhenStopped_AndIsNotReclaimedByObservation()
+    {
+        await using var host = CreateHost();
+        await host.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var reader = CreateReader(host.BoundPort);
+        await reader.ConnectAsync(timeout.Token);
+
+        var settings = new InventorySettings();
+        await using var session = await reader.StartInventoryAsync(settings, timeout.Token);
+        var applied = Assert.IsType<InventoryDeployment>(reader.AppliedInventory);
+        Assert.Equal(LlrpReader.ManagedInventoryRoSpecId, applied.RoSpecId);
+        Assert.False(applied.IsCallerAuthored);
+        Assert.Same(settings, reader.DesiredSettings!.Inventory);
+        await session.StopAsync(timeout.Token);
+        Assert.Same(applied, reader.AppliedInventory);
+        var observed = await reader.ObserveResourcesAsync(timeout.Token);
+        Assert.True(observed.HasManagedInventory);
+        Assert.False(observed.HasForeignResources);
+
+        await reader.RoSpecs.DeleteAsync(applied.RoSpecId, timeout.Token);
+        Assert.Null(reader.AppliedInventory);
+        Assert.Same(settings, reader.DesiredSettings!.Inventory);
+        observed = await reader.ObserveResourcesAsync(timeout.Token);
+        Assert.False(observed.HasManagedInventory);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.StartInventoryAsync(timeout.Token));
+        Assert.Empty(await reader.RoSpecs.GetAllAsync(timeout.Token));
+        Assert.Null(reader.AppliedInventory);
+        await using var restarted = await reader.StartInventoryAsync(settings, timeout.Token);
+        Assert.NotNull(reader.AppliedInventory);
+        await using var reports = restarted.ReadReportsAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
+        Assert.True(await reports.MoveNextAsync());
+        await restarted.StopAsync(timeout.Token);
+    }
+
+    [Fact]
+    public async Task QuerySettings_DoesNotAdoptUnclaimedDefaultId()
+    {
+        await using var host = CreateHost();
+        await host.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var reader = CreateReader(host.BoundPort);
+        await reader.ConnectAsync(timeout.Token);
+        var plan = await reader.CompileInventoryPlanAsync(new InventorySettings(), timeout.Token);
+        await reader.RoSpecs.AddAsync(plan.RoSpec, timeout.Token);
+        var settings = await reader.QuerySettingsAsync(timeout.Token);
+        Assert.Null(settings.ManagedRoSpec);
+        Assert.Null(settings.Settings.Inventory);
+        Assert.Single(settings.RoSpecs);
+        await reader.SynchronizeStateAsync(timeout.Token);
+        Assert.Null(reader.CurrentInventorySettings);
+        Assert.Null(reader.AppliedInventory);
+        Assert.Null(reader.DesiredSettings);
+        Assert.Equal(ReaderOperationState.Idle, reader.OperationState);
+        Assert.True(reader.LastResourceSnapshot!.HasForeignResources);
+        Assert.False(reader.LastResourceSnapshot.HasManagedInventory);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.StartInventoryAsync(timeout.Token));
+    }
+    [Fact]
+    public async Task SettingsPreserveForeign_RejectsUnclaimedDefaultIdAndExplicitReplaceAllWorks()
+    {
+        await using var host = CreateHost();
+        await host.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var reader = CreateReader(host.BoundPort);
+        await reader.ConnectAsync(timeout.Token);
+        var plan = await reader.CompileInventoryPlanAsync(new InventorySettings(), timeout.Token);
+        var foreign = Assert.IsType<ROSpec>(plan.RoSpec) with { Priority = 3 };
+        await reader.RoSpecs.AddAsync(foreign, timeout.Token);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            reader.StartInventoryAsync(new InventorySettings(), timeout.Token));
+        Assert.Equal((byte)3, Assert.IsType<ROSpec>(Assert.Single(await reader.RoSpecs.GetAllAsync(timeout.Token))).Priority);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            reader.ApplySettingsAsync(new ReaderSettings { Inventory = new InventorySettings() }, timeout.Token));
+        Assert.Equal((byte)3, Assert.IsType<ROSpec>(Assert.Single(await reader.RoSpecs.GetAllAsync(timeout.Token))).Priority);
+        Assert.Null(reader.AppliedInventory);
+
+        await using var recovered = await reader.StartInventoryAsync(new InventorySettings(),
+            ResourceTakeoverPolicy.ReplaceAll, timeout.Token);
+        Assert.NotNull(reader.AppliedInventory);
+        Assert.NotEqual((byte)3, Assert.IsType<ROSpec>(Assert.Single(await reader.RoSpecs.GetAllAsync(timeout.Token))).Priority);
+        await recovered.StopAsync(timeout.Token);
+    }
+
+    [Fact]
+    public async Task RetainedPlan_RestartPreservesEditedGraphAndRejectsStaleStop()
+    {
+        await using var host = CreateHost();
+        await host.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var reader = CreateReader(host.BoundPort);
+        await reader.ConnectAsync(timeout.Token);
+        var plan = await reader.CompileInventoryPlanAsync(new InventorySettings
+        {
+            AttachedData = new AttachedDataOptions { Enabled = true }
+        }, timeout.Token);
+        var ro = Assert.IsType<ROSpec>(plan.RoSpec);
+        var edited = plan with { RoSpec = ro with { Priority = 3 } };
+        await using var first = await reader.StartInventoryPlanAsync(edited, InventoryResourceLifetime.RetainOnStop, timeout.Token);
+        var applied = Assert.IsType<InventoryDeployment>(reader.AppliedInventory);
+        await first.StopAsync(timeout.Token);
+        Assert.Same(applied, reader.AppliedInventory);
+        Assert.Equal(ROSpecState.Disabled, Assert.IsType<ROSpec>(Assert.Single(await reader.RoSpecs.GetAllAsync(timeout.Token))).CurrentState);
+        Assert.Single(await reader.AccessSpecs.GetAllAsync(timeout.Token));
+        await reader.StopAsync(timeout.Token); // idempotent when stopped
+        await using var second = await reader.StartInventoryAsync(timeout.Token);
+        await first.StopAsync(timeout.Token);
+        Assert.Equal(ReaderOperationState.Inventorying, reader.OperationState);
+        Assert.Same(applied, reader.AppliedInventory);
+        Assert.Null(second.Settings);
+        Assert.Equal((byte)3, Assert.IsType<ROSpec>(Assert.Single(await reader.RoSpecs.GetAllAsync(timeout.Token))).Priority);
+        await using var reports = second.ReadReportsAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
+        Assert.True(await reports.MoveNextAsync());
+        await second.StopAsync(timeout.Token);
+        await reader.ClearInventoryPlanAsync(timeout.Token);
+        Assert.Null(reader.AppliedInventory);
+        Assert.Empty(await reader.RoSpecs.GetAllAsync(timeout.Token));
+        Assert.Empty(await reader.AccessSpecs.GetAllAsync(timeout.Token));
+    }
+
+    [Fact]
+    public async Task RetainedPlan_ExternalWriteInvalidatesRestartAndClear()
+    {
+        await using var host = CreateHost();
+        await host.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var reader = CreateReader(host.BoundPort);
+        await reader.ConnectAsync(timeout.Token);
+        var plan = await reader.CompileInventoryPlanAsync(new InventorySettings(), timeout.Token);
+        await using var session = await reader.StartInventoryPlanAsync(plan, InventoryResourceLifetime.RetainOnStop, timeout.Token);
+        await session.StopAsync(timeout.Token);
+        var ro = Assert.IsType<ROSpec>(plan.RoSpec);
+        await reader.RoSpecs.DeleteAsync(ro.ROSpecID, timeout.Token);
+        await reader.RoSpecs.AddAsync(ro with { Priority = 3 }, timeout.Token);
+        Assert.Null(reader.AppliedInventory);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.StartInventoryAsync(timeout.Token));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ClearInventoryPlanAsync(timeout.Token));
+        Assert.Equal((byte)3, Assert.IsType<ROSpec>(Assert.Single(await reader.RoSpecs.GetAllAsync(timeout.Token))).Priority);
+        await reader.ReleaseInventoryPlanAsync(timeout.Token);
+        await reader.RoSpecs.DeleteAsync(ro.ROSpecID, timeout.Token);
+    }
+
+    [Fact]
+    public async Task EditedPlan_IsDeployedUnchanged_AndStopReleasesOnlyItsResources()
+    {
+        await using var host = CreateHost();
+        await host.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var reader = CreateReader(host.BoundPort);
+        await reader.ConnectAsync(timeout.Token);
+        var plan = await reader.CompileInventoryPlanAsync(new InventorySettings
+        {
+            ReportEveryNTags = 1,
+            AttachedData = new AttachedDataOptions { Enabled = true }
+        }, timeout.Token);
+        var original = Assert.IsType<ROSpec>(plan.RoSpec);
+        var edited = plan with { RoSpec = original with { Priority = 3 } };
+        await using var session = await reader.StartInventoryPlanAsync(edited, timeout.Token);
+        Assert.Null(session.Settings);
+        var applied = Assert.IsType<InventoryDeployment>(reader.AppliedInventory);
+        Assert.True(applied.IsCallerAuthored);
+        Assert.Equal(original.ROSpecID, applied.RoSpecId);
+        Assert.NotNull(applied.AccessSpecId);
+        var deployed = Assert.IsType<ROSpec>(Assert.Single(await reader.RoSpecs.GetAllAsync(timeout.Token)));
+        Assert.Equal((byte)3, deployed.Priority);
+        Assert.Equal(ROSpecState.Active, deployed.CurrentState);
+        Assert.Single(await reader.AccessSpecs.GetAllAsync(timeout.Token));
+        var snapshot = await reader.QuerySettingsAsync(timeout.Token);
+        Assert.Null(snapshot.ManagedRoSpec);
+        Assert.Single(snapshot.RoSpecs);
+        Assert.Null(reader.DesiredSettings?.Inventory);
+        await using var reports = session.ReadReportsAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
+        Assert.True(await reports.MoveNextAsync());
+        await session.StopAsync(timeout.Token);
+        Assert.Null(reader.AppliedInventory);
+        Assert.Empty(await reader.RoSpecs.GetAllAsync(timeout.Token));
+        Assert.Empty(await reader.AccessSpecs.GetAllAsync(timeout.Token));
+        await using var restarted = await reader.StartInventoryPlanAsync(edited, timeout.Token);
+        Assert.Equal((byte)3, Assert.IsType<ROSpec>(Assert.Single(await reader.RoSpecs.GetAllAsync(timeout.Token))).Priority);
+    }
+
+    [Fact]
+    public async Task PlanDeployment_RejectsExistingResourcesWithoutReplacingThem()
+    {
+        await using var host = CreateHost();
+        await host.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var reader = CreateReader(host.BoundPort);
+        await reader.ConnectAsync(timeout.Token);
+        var plan = await reader.CompileInventoryPlanAsync(new InventorySettings(), timeout.Token);
+        await reader.RoSpecs.AddAsync(plan.RoSpec, timeout.Token);
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(() =>
+            reader.StartInventoryPlanAsync(plan, timeout.Token));
+        var stillPresent = Assert.IsType<ROSpec>(Assert.Single(await reader.RoSpecs.GetAllAsync(timeout.Token)));
+        Assert.Equal(ROSpecState.Disabled, stillPresent.CurrentState);
+        Assert.Equal(ReaderOperationState.Idle, reader.OperationState);
+    }
+
+    [Fact]
+    public async Task PlanDeployment_RejectsVersionMismatchAndInvalidBinding()
+    {
+        await using var host = CreateHost();
+        await host.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var reader = CreateReader(host.BoundPort);
+        await reader.ConnectAsync(timeout.Token);
+        var plan = await reader.CompileInventoryPlanAsync(new InventorySettings
+        {
+            AttachedData = new AttachedDataOptions { Enabled = true }
+        }, timeout.Token);
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            reader.StartInventoryPlanAsync(plan with { ProtocolVersion = LlrpProtocolVersion.Version11 }, timeout.Token));
+        var ro = Assert.IsType<ROSpec>(plan.RoSpec);
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            reader.StartInventoryPlanAsync(plan with { RoSpec = ro with { ROSpecID = 123 } }, timeout.Token));
+        Assert.Empty(await reader.RoSpecs.GetAllAsync(timeout.Token));
+        Assert.Empty(await reader.AccessSpecs.GetAllAsync(timeout.Token));
+    }
+
+    [Fact]
+    public async Task ReleasedPlan_LeavesDeviceGraphAndPreventsStaleSessionCleanup()
+    {
+        await using var host = CreateHost();
+        await host.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var reader = CreateReader(host.BoundPort);
+        await reader.ConnectAsync(timeout.Token);
+        var plan = await reader.CompileInventoryPlanAsync(new InventorySettings(), timeout.Token);
+        await using var session = await reader.StartInventoryPlanAsync(plan, timeout.Token);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            reader.ApplySettingsAsync(new ReaderSettings { Inventory = new InventorySettings() }, timeout.Token));
+        await reader.ReleaseInventoryPlanAsync(timeout.Token);
+        await session.StopAsync(timeout.Token);
+        var existing = Assert.IsType<ROSpec>(Assert.Single(await reader.RoSpecs.GetAllAsync(timeout.Token)));
+        Assert.Equal(ROSpecState.Active, existing.CurrentState);
+        // Explicit expert cleanup after authority transfer.
+        await reader.RoSpecs.StopAsync(existing.ROSpecID, timeout.Token);
+        await reader.RoSpecs.DisableAsync(existing.ROSpecID, timeout.Token);
+        await reader.RoSpecs.DeleteAsync(existing.ROSpecID, timeout.Token);
+    }
+
     [Fact]
     public async Task Unknown_message_receives_correlated_unsupported_message_error()
     {
@@ -159,6 +534,7 @@ public sealed class VirtualDeviceSdkInteropTests
         await using InventorySession session = await reader.StartInventoryAsync(new InventorySettings(), timeout.Token);
         await using IAsyncEnumerator<TagReport> sessionReports = session.ReadReportsAsync(timeout.Token)
             .GetAsyncEnumerator(timeout.Token);
+        Assert.True(await sessionReports.MoveNextAsync());
         EventHandler<TagReportEventArgs> handler = (_, _) => { };
         Assert.Throws<InvalidOperationException>(() => reader.TagsReported += handler);
         await session.StopAsync(timeout.Token);
@@ -184,8 +560,10 @@ public sealed class VirtualDeviceSdkInteropTests
         {
             await reader.ConnectAsync(timeout.Token);
             await using InventorySession session = await reader.StartInventoryAsync(new InventorySettings(), timeout.Token);
-            Assert.Throws<InvalidOperationException>(() => session.ReadReportsAsync(timeout.Token));
-            Assert.Throws<InvalidOperationException>(() => reader.ReadTagReportsAsync(timeout.Token));
+            await using var sessionReports = session.ReadReportsAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
+            await using var readerReports = reader.ReadTagReportsAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await sessionReports.MoveNextAsync());
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await readerReports.MoveNextAsync());
             await session.StopAsync(timeout.Token);
         }
         finally
@@ -212,7 +590,9 @@ public sealed class VirtualDeviceSdkInteropTests
         await using InventorySession session = await reader.StartInventoryAsync(new InventorySettings(), timeout.Token);
         await using IAsyncEnumerator<TagReport> reports = reader.ReadTagReportsAsync(timeout.Token)
             .GetAsyncEnumerator(timeout.Token);
-        Assert.Throws<InvalidOperationException>(() => session.ReadReportsAsync(timeout.Token));
+        Assert.True(await reports.MoveNextAsync());
+        await using var sessionReports = session.ReadReportsAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await sessionReports.MoveNextAsync());
         Assert.Throws<InvalidOperationException>(() => reader.TagsReported += (_, _) => { });
         await session.StopAsync(timeout.Token);
     }
@@ -693,7 +1073,7 @@ public sealed class VirtualDeviceSdkInteropTests
         ushort Tari);
 
     [Fact]
-    public async Task RawDeleteOfActiveManagedResource_EndsSessionAndSettingsEntryPointTakesOver()
+    public async Task RawDeleteOfActiveManagedResource_EndsSessionAndRequiresExplicitTakeover()
     {
         await using var host = CreateHost();
         await host.StartAsync();
@@ -718,14 +1098,15 @@ public sealed class VirtualDeviceSdkInteropTests
         Assert.Equal(ReaderResourceMode.StateUnknown, reader.ResourceMode);
         Assert.Same(desired, reader.DesiredSettings!.Inventory);
 
-        await using InventorySession recovered = await reader.StartInventoryAsync(timeout.Token);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.StartInventoryAsync(timeout.Token));
+        await using InventorySession recovered = await reader.StartInventoryAsync(ResourceTakeoverPolicy.ReplaceAll, timeout.Token);
         Assert.Equal(ReaderResourceMode.HighLevelRunning, reader.ResourceMode);
         Assert.Same(desired, recovered.Settings);
         await recovered.StopAsync(timeout.Token);
     }
 
     [Fact]
-    public async Task ExpertDeleteOfManagedRoSpec_EndsSessionAndManagedStartReclaimsIt()
+    public async Task ExpertDeleteOfManagedRoSpec_RequiresExplicitRedeployment()
     {
         await using var host = CreateHost();
         await host.StartAsync();
@@ -747,7 +1128,9 @@ public sealed class VirtualDeviceSdkInteropTests
         Assert.Null(reader.CurrentInventorySettings);
         Assert.Same(desired, reader.DesiredSettings!.Inventory);
 
-        await using InventorySession recovered = await reader.StartInventoryAsync(timeout.Token);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.StartInventoryAsync(timeout.Token));
+        Assert.Empty(await reader.RoSpecs.GetAllAsync(timeout.Token));
+        await using InventorySession recovered = await reader.StartInventoryAsync(desired, timeout.Token);
         Assert.Equal(ReaderResourceMode.HighLevelRunning, reader.ResourceMode);
         Assert.Same(desired, recovered.Settings);
         await recovered.StopAsync(timeout.Token);
