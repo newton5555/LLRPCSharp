@@ -12,3 +12,4 @@ Use the `NNNN-short-title.md` naming pattern. Each ADR should include status, co
 - [ADR 0006：预设驱动的报文级 Virtual Reader Core 与独立 Manager](0006-preset-driven-virtual-reader-manager.md)
 - [ADR 0007: Generic LLRP Device Server and `ILlrpDevice` Boundary](0007-llrp-device-server-device-abstraction.md)
 - [ADR 0008: Single Virtual Device SDK Facade and Sibling CLI](0008-single-virtual-device-sdk-and-cli.md)
+- [ADR 0009: Reader control boundaries and inventory authority](0009-v3-reader-control-boundaries.md)

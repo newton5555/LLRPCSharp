@@ -1,0 +1,135 @@
+# v3 runtime regression evidence
+
+2026-12-08; seuic_yanki; Windows; .NET SDK 10.0.401; next/v3; base 010ae529.
+
+- SDK baseline: 125 passed, 0 failed, 0 skipped.
+- CompletedInventoryEnumerator_CannotReleaseSuccessorReportOwnership: red (no expected exception), then green; SDK 126 passed.
+- UnstartedReportEnumeration_DoesNotClaimReportOutlet and ReusedReportEnumerable_RejectsSecondActiveEnumerator (reader/session): all four cases red, then green; SDK 130 passed; Interop 41 passed.
+- QueuedStopFromOldSession_DoesNotStopSuccessor: red (Idle instead of Inventorying), then green; SDK 131 passed, 0 failed, 0 skipped.
+- Report acquisition occurs at MoveNextAsync; conflicting consumers fail there. Stop checks expected session under the operation lock.
+- Hardware: 192.168.40.87 and 192.168.40.88 responded successfully to read-only LLRP 1.0.1 capabilities queries, with 4 and 8 antennas respectively. Historical identities R420 and FX9600; full firmware/identity and inventory acceptance not yet repeated. No resource/configuration writes.
+- No independent review, complete solution test, stress benchmark, or hardware inventory acceptance claimed.
+
+## Inventory plan vertical slice
+
+- 2026-12-08: SDK 134/134, Interop 48/48, CLI 37/37 (Windows .NET 10 Release; each dotnet test exit 0).
+- CompileInventoryPlanAsync produces a version-specific ROSpec and optional attached AccessSpec without device mutation or changing intent; 3 compile tests.
+- StartInventoryPlanAsync deploys a snapshot that round-trips byte-for-byte through the selected codec. The first scoped lifecycle accepts an empty resource set, one disabled ROSpec with Null start trigger and zero or one disabled AccessSpec explicitly targeting that ROSpec. No implicit replacement.
+- Seven new interop cases cover edited priority, custom ID across 1.0.1/1.1/2.0, report delivery, cleanup and repeat start, existing-resource refusal, invalid version/binding, release and stale handle behavior.
+- Scoped Stop/Dispose removes the graph; ReleaseInventoryPlanAsync relinquishes local authority without mutating the device. Known external writes/disconnect invalidate the session; uncertain outcome requires explicit recovery. Ownership is local, not an exclusive device lock.
+- Temporary restrictions, not the final public API: empty resource set, one AccessSpec, explicit start; retained/deployed plan restart, independent observation state, granular ownership, raw read-only effect classification, reconnect and CLI plan commands remain open. Cleanup after ambiguous ADD and device-side external writers still require fault-injection review. No real-device writes or new hardware acceptance in this slice.
+- No commit/push/release performed.
+
+## Resource coordinator extraction
+
+- ResourceCoordinator now owns the scoped plan authority marker, claim/release identity checks, shared ADD/ENABLE/START sequencing and scoped removal.
+- Settings-based deployment, configured restart and caller-authored plan deployment use the same wire lifecycle module. Legacy Settings state and scoped lifetime policy still differ and must be unified; no claim that ownership/state architecture is finished.
+- Windows Release: SDK 134/134 and Interop 48/48 passed after extraction. No real-reader operations, no commit or push.
+
+## Protocol effects and independent resource observation
+
+- Two interop cases reproduced the v2 raw GET_ROSPECS bug: both Settings and caller-authored plan sessions changed from Inventorying to Idle. Both passed after the change.
+- ProtocolResourceEffect uses generated version-specific wire message type constants, not CLR type names or generated file numbering. Known standard non-resource-changing messages preserve the inventory session; unknown/vendor/write messages remain conservative. Invalid frames are rejected before invalidation. Raw caller memory is copied so classification and transmission use the same bytes.
+- ObserveResourcesAsync reads both standard resource lists without adopting Settings, acquiring lifecycle authority or ending the active session. Observation freshness is independent from legacy managed Settings synchronization. Partial AccessSpec capacity preflight no longer publishes mixed-age full snapshots.
+- Resource snapshot claim flags currently describe active local SDK session claims, not ownership guaranteed by the device; a stopped resource falls outside this temporary definition. Two release/observe cases (ID 765 and reserved ID 14150) verify that the new observation API does not reclaim them. Legacy synchronization/adoption, durable stopped deployment authority, per-resource mutation conflicts and connection-generation handling still need replacement; this is not final V3 state architecture.
+- Windows .NET 10 Release: SDK 134/134, Interop 52/52, CLI 37/37, all exit 0. No hardware writes, full solution test, independent review or commit/push.
+
+## Confirmed inventory deployment
+
+- Introduced InventoryDeployment and LlrpReader.AppliedInventory as confirmed local deployment identity (version, ROSpec ID, AccessSpec ID, definition source, confirmation time), not a live device snapshot.
+- Both Settings and caller-authored Plan deployment confirm through ResourceCoordinator only after successful wire operations. A generation check prevents publication after an intervening invalidation. Scoped deletion/release, ambiguous external mutations, disconnect and explicit cleanup invalidate confirmation.
+- Stopping a retained Settings deployment no longer erases its observation claim. The scoped Plan still removes resources on stop; these lifetime policies are not yet unified. AppliedInventory does not yet store the complete wire definition for replay.
+- Removed speculative CurrentInventorySettings assignment from SetDesiredInventorySettings. A capacity rejection retains requested intent without pretending it was applied; the existing capacity test now asserts this.
+- Fixed parameterless restart's ordering: PrepareForManagedTakeover must precede creation of the successor report session, otherwise it completes that session before deployment. New virtual interop test covers confirmed retained claim, external deletion, observation without re-claim, and report delivery after restart. Existing custom-plan test asserts confirmation and cleanup.
+- Windows .NET 10 Release: SDK 134/134, Interop 53/53, CLI 37/37; all exit 0.
+- Legacy reserved-ID takeover and synchronization still need removal, alongside explicit persisted-plan restart and granular mutation effects. The generation guard itself needs deterministic disconnect fault-injection tests. No full solution or real-device write test, independent review, commit or push.
+
+## Retained caller-authored plan lifecycle
+
+- InventoryResourceLifetime exposes RemoveOnStop (single-run default) and RetainOnStop. A retained Plan can stop and restart with the same confirmed deployment through StartInventoryAsync, without reverse-compiling or re-adding the graph. ClearInventoryPlanAsync explicitly removes a confirmed stopped Plan.
+- ResourceCoordinator retains a private wire-snapshotted graph and transfers the report-session handle on restart. Scoped disable/removal share the same wire sequence. A delayed Stop from an old session cannot end a successor.
+- Before retained restart/clear, read back the definitions and compare encoded parameters after normalizing runtime state. Require the same confirmed deployment, disabled resources and the original resource-set cardinality. Retained stop also verifies the definition. Unknown authority is rejected; explicit ReleaseInventoryPlanAsync relinquishes it without device mutation.
+- Interop verifies edited priority, retained AccessSpec, stale session isolation, rejection after expert replacement of a same-ID graph, and both lifetime policies on virtual LLRP 1.0.1/1.1/2.0.
+- Windows .NET 10 Release: SDK 134/134, Interop 58/58, CLI 37/37; all exit 0.
+- Conservative byte comparison can reject firmware-normalized definitions. No claim of exclusive device ownership, reconnect fault-injection coverage, or physical reader acceptance. The legacy Settings ownership/takeover path still needs replacement; retained plan authority still uses a session marker internally. No commit/push.
+
+## Default ID collision and explicit takeover
+
+- New virtual interop regression reproduced implicit overwrite of a caller-owned default ROSpec ID (14150) before the fix. PreserveForeign StartInventoryAsync(settings) and ApplySettingsAsync now reject the collision without replacing its edited definition; explicit ReplaceAll succeeds.
+- Managed preflight queries both resource lists even if capacity is unknown. Counts only confirmed local deployment IDs as replaceable; skips cleanup commands for absent or unclaimed resources. Explicit ReplaceAll checks advertised target capacity before deletion. Clear and parameterless reuse require confirmed local deployment authority.
+- Test fixtures now respond to the new read-only preflight. Tests of blind cleanup of absent resources were updated to the new contract; a STOP field-error test now exercises an actually confirmed deployment. Legacy raw-delete recovery test requires explicit takeover when a conflicting resource remains.
+- Windows .NET 10 Release: SDK 134/134, Interop 59/59, CLI 37/37; each exit 0. Initial obsolete fixtures failed; an overlapping test run briefly locked the SDK test DLL, resolved before the final successful run.
+- Remaining work: Settings preflight claims are local identity, not byte-for-byte definition verification (unlike retained custom Plan); legacy synchronization/projection, failure cleanup, tag-access paths, connection generation races, and full Settings/Plan lifecycle unification require further review. Failed preflight can invalidate prior local state. No physical writes, independent review, full-solution test or commit/push.
+
+## Shared confirmed definition and deployment rollback
+
+- Settings and caller-authored Plan now use InventoryPlanGraph.Create for a wire-snapshotted definition (Settings continues to support configured autonomous start triggers). ResourceCoordinator atomically publishes a ConfirmedDeployment containing both identity and graph, replacing the separate scoped graph field.
+- Default-ID replacement under PreserveForeign compares observed definitions with the confirmed graph, ignoring runtime state only. Definition drift rejects implicit replacement; the updated scripted drift test checks no mutation, preserved desired intent and explicit ReplaceAll recovery.
+- Both paths use the same acknowledged-resource rollback and graph removal sequence. Rollback checks the deployment generation, reads back the acknowledged resources, compares their definitions, and skips unacknowledged or mismatched resources. Removed obsolete fixed-ID failure cleanup methods. Both custom-plan lifetime policies verify the confirmed graph before normal stop.
+- New scripted fault-injection test reproduced START_ROSPEC failure deleting foreign AccessSpec 14151 despite no attached data; red then green. Checks the original exception, removal of its own ROSpec, and no foreign AccessSpec disable/delete.
+- Windows .NET 10 Release: SDK 135/135, Interop 59/59, CLI 37/37, each exit 0.
+- Remaining: normal Settings stop/clear/restart and legacy state adoption are not yet fully unified; reconnect generation checks are not device-side atomic locks, firmware-normalized definitions need physical validation, and lost ADD acknowledgement is not treated as proof of ownership. Independent review and full-solution test not yet performed. No physical writes, commit or push.
+
+## Shared deployment verification and explicit removal
+
+- ResourceCoordinator.VerifyDefinitionAsync owns the shared definition read-back and validation; Plan stop/restart/clear and Settings clear call it. Caller-authored stopped plans still require an exclusive resource set; Settings clear preserves unrelated resources.
+- ClearManagedSettingsAsync now uses the common graph removal sequence instead of direct ID-based deletion.
+- New scripted tests check matching-definition cleanup and out-of-band same-ID definition drift. Drift reproduced unsafe deletion before the fix; after the fix, no stop/disable/delete is emitted and the local confirmation is invalidated. Existing attached-data cleanup fixture now models the stopped graph.
+- Windows .NET 10 Release: SDK 137/137 and Interop 59/59, exit 0. Normal Settings stop/restart are still separate; full controller extraction, firmware normalization and connection fault-injection remain open. No physical device writes, commit or push.
+
+## Shared normal stop and restart
+
+- Settings stop uses confirmed graph verification and ResourceCoordinator.DisableGraphAsync, replacing the obsolete fixed-ID StopManagedInventoryAsync. Stop preserves confirmation and invalidates observation freshness.
+- Configured Settings restart verifies the disabled graph and enables confirmed IDs, not the speculative legacy IDs. Active deployment attachment also verifies the definition before creating a managed report session.
+- Two new scripted tests reproduce same-ID out-of-band definition drift before stop or restart; both failed before the fix and pass afterward, with no resource mutation and desired intent retained.
+- Stateful ScriptedInventoryResources fixture models acknowledged ADD/ENABLE/START/STOP/DISABLE/DELETE in affected success tests, replacing empty GET responses. Existing drift and concurrency tests remain exercised.
+- Windows .NET 10 Release: SDK 139/139, Interop 59/59, CLI 37/37, each exit 0.
+- Shared wire lifecycle operations are in place, but legacy high-level state projection, session and authority management, and normal command orchestration still need InventoryController extraction. Strict read-back introduces additional protocol round trips and can reject normalized firmware definitions; benchmark and physical validation are open. No full solution run, independent review, physical writes, commit or push.
+
+## InventoryController session ownership extraction
+
+- Introduced internal InventoryController, owning creation, activation, identity checks and atomic detachment/completion of active InventorySession. All six reader session creation paths use it; no direct _inventorySession field or construction remains in LlrpReader. Captured event sessions use expected-identity completion rather than clearing a successor.
+- InventorySession uses an atomic state/terminal flag. Completion is irreversible and idempotent; late state updates cannot resurrect a completed session. New test reproduced Running after completion before the fix, then passed. Two direct controller tests cover stale completion and rejection of concurrent/ended activation.
+- Windows .NET 10 Release: SDK 142/142, Interop 59/59, CLI 37/37 (the final two SDK-only tests added after the three-suite run). All exit 0.
+- This is session ownership extraction, not complete inventory command orchestration. ResourceCoordinator still has scoped session-based authority marker; reader operation mode/projection, connection-generation fencing and report delivery must be reorganized. No physical writes, full solution test, independent review, commit or push.
+
+## ReaderStateStore and coherent resource observation
+
+- Internal ReaderStateStore now owns desired Settings, legacy current inventory projection, legacy managed synchronization flag, and an atomic ReaderResourceObservation (freshness plus snapshot). ResourceCoordinator still owns confirmed deployment authority.
+- All eight complete resource-query publication sites capture an observation generation before GETs. Invalidation/reset increments generation; late publication is rejected. Explicit takeover no longer fabricates an empty observed graph from command acknowledgement. Command transitions do not mark old observations synchronized. ID-less attached-report routing reads freshness and snapshot from one record.
+- New virtual interop regression reproduced a stopped snapshot being labeled synchronized after restart, then passed; verifies restart, stop and clear leave old observation stale until an explicit query. Two store tests verify stale/reset invalidation rejects late publication and a fresh generation can publish.
+- Windows .NET 10 Release: SDK 144/144, Interop 60/60, CLI 37/37, all exit 0.
+- Initial migration scripts stopped before writes because of a count mismatch and PowerShell R alias; corrected scripts passed. This is not a complete reader state machine: runtime mode and legacy projection/adoption remain in LlrpReader; event-driven freshness, full connection-generation fencing and deep immutability of nested protocol objects remain open. No full solution run, independent review, real-device writes, commit or push.
+
+## ConnectionCoordinator and reconnect ownership boundary
+
+- ConnectionCoordinator now owns connection state, device-initiated close marker and lifecycle/operation gates. Connect drains the operation gate before establishing the transport; reconnect closes the old transport first, then drains the gate, resets connection-local state again and establishes the new transport under both gates.
+- Connection reset clears confirmed deployment and scoped Plan authority, completes old sessions and clears current inventory projection while preserving desired intent. Reconnect publishes resource observations only; retained device definitions are unclaimed rather than adopted by default ID.
+- Two virtual interop cases (Settings and retained custom Plan) reproduced legacy reconnect adoption/lease retention and now pass. Both verify retained resources are foreign and explicit replacement works; stopping the old session cannot stop its successor.
+- Initial broader regression identified two initialization admission failures caused by waiting for the operation gate; added readiness checks before and after gate acquisition for public typed/raw protocol and expert resource operations. Original initialization tests now pass.
+- Windows .NET 10 Release: SDK 144/144, Interop 62/62, CLI 37/37, all exit 0.
+- Remaining: deterministic in-flight and queued operation reconnect fault injection; connection-epoch admission for queued operations, fault/disconnect completion ordering and unguarded protocol paths; full lifecycle orchestration extraction. No full solution run, independent review, physical device tests/writes, commit or push.
+
+## Queued operation connection-epoch isolation
+
+- ConnectionCoordinator publishes a distinct immutable epoch identity on every actual state transition. EnterOperationAsync captures it before waiting and rejects mismatched identity after acquiring the gate, releasing the acquired gate before throwing. Same-state transitions do not create a new identity. All 30 ordinary operation gate acquisitions migrated; two lifecycle acquisitions remain raw gates intentionally.
+- Deterministic controller tests cover Ready -> Reconnecting -> Ready while an operation waits, and cancellation without stealing another operation's gate. Initial red test failed to compile before the admission API existed; both then passed.
+- Reader integration fault injection holds an old GET_ROSPECS send beyond transport disconnect, queues another GET, and reconnects. Verifies new transport is not opened before old operation exits, old in-flight query fails, queued old query is rejected without sending, reconnect observes the new connection, and no old deployment is resurrected.
+- Windows .NET 10 Release: SDK 147/147, Interop 62/62, CLI 37/37, all exit 0 (final SDK-only test addition after three-suite run). No production changes after the three-suite run.
+- Remaining: ungated protocol paths and report/event delivery isolation, fault/disconnect completion ordering, complete controller extraction. No full solution run, independent review, hardware operation, commit or push.
+
+## ReportDispatcher ownership and exact channel drop accounting
+
+- Extracted reader-level tag-report buffer, outlet arbitration, event subscription, report routing and tag-access waiters into internal ReportDispatcher. LlrpReader delegates public entrypoints; protocol-dependent missing ROSpec ID policy stays with the reader for now.
+- InventorySession now enforces one enumerator even while draining a completed session. Both session and reader-level bounded channels use the actual DropOldest callback for counting instead of a racy pre-write count. Rejected writes to a completed channel do not count as evictions. Waiter predicate and match exceptions are contained.
+- Two deterministic tests failed on the old implementation: concurrent drain of a completed session, and rejected write inflating overflow count. Both now pass, including retained latest EPC verification.
+- Windows .NET 10 Release: SDK 149/149, Interop 62/62, CLI 37/37, each exit 0.
+- First extraction script stopped before writing due to a whitespace anchor mismatch; corrected and verified. Event callbacks (including overflow) are still synchronous on the publisher path; connection-level report epoch/buffer isolation, outlet release at inventory end, and callback dispatch/backpressure remain open. No full solution run, independent review, physical writes, commit or push.
+
+## Bounded asynchronous tag-report events
+
+- ReportDispatcher uses a single lazy background event worker with a capacity-bounded DropOldest event queue and coalesced overflow notifications. Tag-report event handlers no longer run on the protocol pump. Subscriber exceptions are isolated per handler. Reader-level DroppedTagReportCount measures cumulative actual evictions for both stream and event outlets; connection-reset discards are not counted as overflow.
+- Connection reset invalidates delivery generation, clears queued event/stream reports and old waiters, and releases inactive connection-level outlet ownership. Active reader enumerators and subscriptions survive reset; a delivery already claimed by a consumer or running callback cannot be recalled. Disposal signals worker completion without waiting for arbitrary application callbacks.
+- Scripted transport test reproduced missing KEEPALIVE_ACK while a tag observer blocked (timeout before fix, pass after). Three direct dispatcher cases verify exact bounded-queue eviction/order, exception isolation, reset of pending callbacks/overflow, and stream backlog isolation.
+- Windows .NET 10 Release: SDK 153/153, Interop 62/62, CLI 37/37, all exit 0.
+- Scope: other reader events, extension contributors, raw message stream, already-running callbacks and full inventory-end outlet policy remain to review. No physical device tests, full solution test, independent review, commit or push.

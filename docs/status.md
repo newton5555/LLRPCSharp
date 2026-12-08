@@ -274,3 +274,7 @@ Impinj R420 `192.168.40.87` 12/12 通过(证据见
 双版本等价、ROSpec 线字节等价、事件投影双版本等价)。
 发布前仍需按 [互操作验收标准](acceptance/reader-interoperability.md) 验证目标
 设备组合。
+
+## V3 architecture reorganization (next/v3)
+
+Development preview, not the v2 release contract. InventoryPlan compilation and scoped caller-authored deployment, internal ResourceCoordinator, independent ObserveResourcesAsync, wire-based Typed/Raw resource-effect classification, and confirmed AppliedInventory identity are implemented. See [runtime evidence](agents/v3-runtime-evidence.md). SDK 134, Interop 53 and CLI 37 passed on Windows Release. Full state/lifetime unification, hardware acceptance and release remain open.

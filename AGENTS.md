@@ -13,6 +13,14 @@ It is intentionally short and operational. For user-facing documentation, start 
 - Long-range architecture: `docs/architecture/overview.md`.
 - Protocol definition workflow: `definitions/README.md`.
 
+## v3 Development (next/v3)
+
+- Read `GLOSSARY.md` and `docs/agents/workflow.md` for domain terms and development rules.
+- Follow `docs/agents/v3-decision-map.md` and accepted ADRs. Proposed APIs are not implementation facts.
+- Use lightweight Grill with Docs for ambiguous design, deep modules, TDD and independent review. Avoid a parallel permanent spec hierarchy.
+- v3 is an architecture reorganization, not a v2 compatibility patch. Internal modules, project boundaries, state models, public APIs and CLI may be redesigned. Prefer replacing obsolete control paths over accumulating wrappers or parallel runtimes. Preserve protocol semantics and verified device capabilities; keep changes testable.
+- Preserve the existing commit permission and release workflow below. Keep master on the v2 maintenance line.
+
 ## Build And Test
 
 Use PowerShell from the repository root. See [`tests/README.md`](tests/README.md) for full test architecture and physical hardware acceptance test guides.
