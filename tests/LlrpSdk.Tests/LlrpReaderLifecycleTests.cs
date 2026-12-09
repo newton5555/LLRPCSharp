@@ -191,7 +191,7 @@ public sealed class LlrpReaderLifecycleTests
             Assert.Equal(ReaderConnectionState.Initializing, reader.ConnectionState);
             Assert.False(reader.IsConnected);
             await Assert.ThrowsAsync<InvalidOperationException>(() => reader.RoSpecs.GetAllAsync(timeout.Token));
-            await Assert.ThrowsAsync<InvalidOperationException>(() => reader.GetTagReportsAsync(timeout.Token));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => reader.RequestTagReportsAsync(timeout.Token));
             Assert.DoesNotContain(transport.SentFrames, frame =>
                 LlrpMessageHeader.Decode(frame).MessageType == V101Messages.GET_REPORT.MessageType);
         }
@@ -223,7 +223,7 @@ public sealed class LlrpReaderLifecycleTests
         };
         var old = reader.RoSpecs.GetAllAsync(timeout.Token);
         await entered.Task.WaitAsync(timeout.Token);
-        var fetch = reader.GetTagReportsAsync(timeout.Token);
+        var fetch = reader.RequestTagReportsAsync(timeout.Token);
         var disconnect = reader.DisconnectAsync(timeout.Token);
         try
         {
@@ -367,7 +367,7 @@ public sealed class LlrpReaderLifecycleTests
         await reader.ConnectAsync(timeout.Token);
 
         InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => reader.StartInventoryAsync(timeout.Token));
+            () => reader.StartPreparedInventoryAsync(timeout.Token));
 
         Assert.Equal(
             "No stopped SDK-managed inventory configuration is available to start.",

@@ -1,12 +1,10 @@
 namespace LlrpSdk;
 
-/// <summary>Stores client intent, the legacy settings projection and coherent resource observations.</summary>
+/// <summary>Stores client intent, runtime state and coherent resource observations.</summary>
 /// <remarks>Deployment authority belongs to ResourceCoordinator, not to an observation.</remarks>
 internal sealed class ReaderStateStore
 {
     private ReaderSettings? desired;
-    private InventorySettings? currentInventory;
-    private int managedSynchronized;
     private ReaderRuntimeState runtime = new(ReaderOperationState.Idle, ReaderResourceMode.Idle);
 
     internal ReaderRuntimeState Runtime => Volatile.Read(ref runtime);
@@ -45,17 +43,7 @@ internal sealed class ReaderStateStore
         set => Volatile.Write(ref desired, value);
     }
 
-    internal InventorySettings? CurrentInventory
-    {
-        get => Volatile.Read(ref currentInventory);
-        set => Volatile.Write(ref currentInventory, value);
-    }
 
-    internal bool ManagedSynchronized
-    {
-        get => Volatile.Read(ref managedSynchronized) != 0;
-        set => Volatile.Write(ref managedSynchronized, value ? 1 : 0);
-    }
 
     internal ReaderResourceObservation Observation => Volatile.Read(ref observation);
 

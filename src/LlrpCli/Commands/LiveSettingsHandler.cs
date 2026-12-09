@@ -54,7 +54,7 @@ internal sealed class LiveSettingsHandler(IAnsiConsole console, LiveSessionConte
         }
         else
         {
-            SettingsRenderer.RenderSummary(console, "Reader settings", snapshot.Settings, snapshot.ManagedRoSpec?.State);
+            SettingsRenderer.RenderSummary(console, "Reader settings", snapshot.Settings, snapshot.Resources.ManagedRoSpecState);
             if (raw)
             {
                 SettingsRenderer.RenderResources(console, snapshot);
@@ -121,7 +121,7 @@ internal sealed class LiveSettingsHandler(IAnsiConsole console, LiveSessionConte
                 return;
             }
             ReaderSettingsSnapshot deployed = await ManagedSettingsWorkflow.ApplyAsync(reader, result.Settings, cancellationToken).ConfigureAwait(false);
-            SettingsRenderer.RenderSummary(console, "Deployed reader settings", deployed.Settings, deployed.ManagedRoSpec?.State);
+            SettingsRenderer.RenderSummary(console, "Deployed reader settings", deployed.Settings, deployed.Resources.ManagedRoSpecState);
             console.MarkupLine("[bold springgreen2]✔ Settings applied. Inventory remains Disabled until 'inventory start'.[/]");
         }
     }
@@ -196,7 +196,7 @@ internal sealed class LiveSettingsHandler(IAnsiConsole console, LiveSessionConte
             ? ResourceTakeoverPolicy.ReplaceAll
             : ResourceTakeoverPolicy.PreserveForeign;
         ReaderSettingsSnapshot deployed = await ManagedSettingsWorkflow.DeployAsync(reader, settings, cancellationToken, takeoverPolicy).ConfigureAwait(false);
-        SettingsRenderer.RenderSummary(console, "Applied settings", deployed.Settings, deployed.ManagedRoSpec?.State);
+        SettingsRenderer.RenderSummary(console, "Applied settings", deployed.Settings, deployed.Resources.ManagedRoSpecState);
         console.MarkupLine("[bold springgreen2]✔ Settings applied. Inventory remains Disabled until 'inventory start'.[/]");
     }
 

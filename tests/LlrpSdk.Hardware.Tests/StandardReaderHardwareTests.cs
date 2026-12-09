@@ -131,7 +131,7 @@ public sealed class StandardReaderHardwareTests
         }
         finally
         {
-            await reader.ClearManagedSettingsAsync(); // Clean up even on failure so tests never poison the shared device.
+            await reader.ClearInventorySettingsAsync(); // Clean up even on failure so tests never poison the shared device.
         }
 
         Assert.Equal(ReaderOperationState.Idle, reader.OperationState);

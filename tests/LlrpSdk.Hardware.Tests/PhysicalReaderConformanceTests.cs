@@ -70,7 +70,7 @@ public sealed class PhysicalReaderConformanceTests
         await reader.ApplySettingsAsync(settings);
 
         // 2. Start inventory and sample tag reports for 3 seconds
-        await using InventorySession session = await reader.StartInventoryAsync();
+        await using InventorySession session = await reader.StartPreparedInventoryAsync();
         Assert.NotNull(session);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
@@ -93,6 +93,6 @@ public sealed class PhysicalReaderConformanceTests
         }
 
         await session.StopAsync();
-        await reader.ClearManagedSettingsAsync(); // Clean up even on failure so tests never poison the shared device.
+        await reader.ClearInventorySettingsAsync(); // Clean up even on failure so tests never poison the shared device.
     }
 }

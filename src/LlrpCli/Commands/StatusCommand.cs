@@ -71,6 +71,8 @@ public sealed class StatusCommand : AsyncCommand<StatusCommandSettings>
         try
         {
             await reader.ConnectAsync(cancellationToken).ConfigureAwait(false);
+            var observed = reader.ResourceObservation;
+            var runtime = reader.RuntimeState;
             var result = new
             {
                 success = true,
@@ -79,11 +81,13 @@ public sealed class StatusCommand : AsyncCommand<StatusCommandSettings>
                 connectionState = reader.ConnectionState.ToString(),
                 connectionId = reader.ConnectionId,
                 negotiatedVersion = reader.NegotiatedVersion.ToString(),
-                operationState = reader.OperationState.ToString(),
-                resourceMode = reader.ResourceMode.ToString(),
-                observedState = reader.ObservedState.ToString(),
-                managedStateSynchronized = reader.IsManagedStateSynchronized,
-                hasForeignResources = reader.HasForeignResources,
+                operationState = runtime.Operation.ToString(),
+                resourceMode = runtime.ResourceMode.ToString(),
+                observedState = observed.State.ToString(),
+                appliedRoSpecId = reader.AppliedInventory?.RoSpecId,
+                accessStateMismatch = observed.State == ReaderObservedState.Synchronized && observed.Snapshot is { HasManagedInventory: true } snapshot
+                    ? (bool?)snapshot.HasManagedAccessStateMismatch : null,
+                hasForeignResources = observed.HasForeignResources,
                 manufacturerId = reader.Identity?.ManufacturerId,
                 modelId = reader.Identity?.ModelId,
                 firmware = reader.Identity?.FirmwareVersion,
@@ -104,8 +108,8 @@ public sealed class StatusCommand : AsyncCommand<StatusCommandSettings>
                 table.AddRow("Model", reader.Identity?.ModelId.ToString() ?? "-");
                 table.AddRow("Firmware", reader.Identity?.FirmwareVersion ?? "-");
                 table.AddRow("Extensions", string.Join(", ", reader.Extensions.Select(static ext => ext.Id)));
-                table.AddRow("Observed Resources", reader.ObservedState.ToString());
-                table.AddRow("Foreign Resources", reader.HasForeignResources ? "yes" : "no");
+                table.AddRow("Observed Resources", observed.State.ToString());
+                table.AddRow("Foreign Resources", observed.HasForeignResources switch { true => "yes", false => "no", null => "unknown" });
                 console.Write(table);
             }
             return 0;

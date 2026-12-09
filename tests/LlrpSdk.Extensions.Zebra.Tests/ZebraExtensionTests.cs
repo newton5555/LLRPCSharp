@@ -31,11 +31,12 @@ public sealed class ZebraExtensionTests
 
         IReadOnlyList<ILlrpParameter> applyParameters = extension.BuildApplyParameters(configuration);
         var queryContext = new ReaderSettingsContributionContext(configuration, applyParameters);
-        var builder = new ReaderConfigurationExtensionBuilder();
+        var builder = new ReaderConfigurationReadbackBuilder();
         extension.ContributeQuery(queryContext, builder);
 
         ZebraReaderConfiguration roundTripped = Assert.IsType<ZebraReaderConfiguration>(
-            configuration.Extensions[ZebraReaderConfiguration.ExtensionKey]);
+            builder.BuildConfiguration()[ZebraReaderConfiguration.ExtensionKey]);
+        Assert.Empty(builder.BuildStatus());
         Assert.True(roundTripped.RadioPowerState);
         Assert.Equal((byte)5, roundTripped.RadioTransmitDelay);
         Assert.False(roundTripped.AutonomousModeState);
@@ -43,6 +44,58 @@ public sealed class ZebraExtensionTests
         Assert.False(roundTripped.SaveTagData);
         Assert.True(roundTripped.SaveTagEventData);
         Assert.True(roundTripped.EnableNxpSetAndResetQuietCommands);
+    }
+
+    [Fact]
+    public void FluentBuilder_MergesEditsAndRoundTripsThroughWireSelectorAndJson()
+    {
+        var original = InventorySettings.Create(b => b.Antennas(1)
+            .Zebra(z => z.IncludeZoneId().IncludeZoneName().IncludeAntennaPhysicalPortConfig()
+                .IncludePhase().IncludeGps().IncludeMltReport()));
+        var edited = original.Edit(b => b.Zebra(z => z.IncludePhase(false).IncludeZoneName(false)));
+        var originalOptions = Assert.IsType<ZebraInventoryReportOptions>(original.Extensions[ZebraInventoryReportOptions.ExtensionKey]);
+        var options = Assert.IsType<ZebraInventoryReportOptions>(edited.Extensions[ZebraInventoryReportOptions.ExtensionKey]);
+        Assert.True(originalOptions.IncludePhase);
+        Assert.True(originalOptions.IncludeZoneName);
+        Assert.Equal(originalOptions with { IncludePhase = false, IncludeZoneName = false }, options);
+        Assert.Equal(original.AntennaIds, edited.AntennaIds);
+
+        var extension = ZebraReaderExtension.Instance;
+        var identity = new ReaderIdentity(ZebraReaderExtension.ManufacturerId, 96008, "3.32.37.0");
+        var wire = new InventoryExtensionBuilder();
+        extension.Contribute(new InventoryContributionContext(edited, identity, null!, LlrpProtocolVersion.Version101), wire);
+        var selector = Assert.IsType<MotoTagReportContentSelector>(Assert.Single(wire.RoReportSpecCustomItems));
+        Assert.True(selector.EnableZoneID);
+        Assert.False(selector.EnableZoneName);
+        Assert.True(selector.EnableAntennaPhysicalPortConfig);
+        Assert.False(selector.EnablePhase);
+        Assert.True(selector.EnableGPS);
+        Assert.True(selector.EnableMLTReport);
+
+        string json = ReaderSettingsSerializer.SerializeToJson(new ReaderSettings { Inventory = edited }, [extension]);
+        var restored = ReaderSettingsSerializer.DeserializeFromJson(json, [extension]);
+        Assert.Equal(options, restored.Inventory!.Extensions[ZebraInventoryReportOptions.ExtensionKey]);
+    }
+
+    [Fact]
+    public void FluentBuilder_PreservesExplicitDisabledSelectorAndCallbackFailureIsIsolated()
+    {
+        var builder = new InventorySettingsBuilder().Zebra(z => z.IncludePhase());
+        Assert.Throws<InvalidOperationException>(() => builder.Zebra(z =>
+        {
+            z.IncludePhase(false);
+            throw new InvalidOperationException("Callback failed.");
+        }));
+        Assert.True(Assert.IsType<ZebraInventoryReportOptions>(
+            builder.Build().Extensions[ZebraInventoryReportOptions.ExtensionKey]).IncludePhase);
+        var disabled = builder.Zebra(z => z.IncludePhase(false)).Build();
+        Assert.Equal(new ZebraInventoryReportOptions(), disabled.Extensions[ZebraInventoryReportOptions.ExtensionKey]);
+        var extension = ZebraReaderExtension.Instance;
+        var wire = new InventoryExtensionBuilder();
+        extension.Contribute(new InventoryContributionContext(disabled,
+            new ReaderIdentity(ZebraReaderExtension.ManufacturerId, 96008, "3.32.37.0"), null!,
+            LlrpProtocolVersion.Version101), wire);
+        Assert.False(Assert.IsType<MotoTagReportContentSelector>(Assert.Single(wire.RoReportSpecCustomItems)).EnablePhase);
     }
 
     [Fact]

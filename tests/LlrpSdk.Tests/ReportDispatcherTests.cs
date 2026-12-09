@@ -143,6 +143,37 @@ public sealed class ReportDispatcherTests
     }
 
     [Fact]
+    public async Task MultiAccessSession_RoutesEachClaimedAccessAndRejectsForeignReports()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(new ScriptedLlrpTransport());
+        var controller = new InventoryController(reader, 4);
+        var dispatcher = new ReportDispatcher(reader, controller, 4, _ => true);
+        var session = controller.Create(null, 7, [8u, 9u], InventoryRuntimeState.Running);
+        controller.Activate(session);
+        TagReport Make(uint ro, uint access) => new(new byte[] { (byte)access }, ro, null, null, null, null, null, null, null, null, access);
+        try
+        {
+            await using var reports = dispatcher.ReadInventorySessionReports(session, timeout.Token).GetAsyncEnumerator(timeout.Token);
+            var move = reports.MoveNextAsync().AsTask();
+            dispatcher.Publish(Make(7, 10));
+            dispatcher.Publish(Make(99, 8));
+            dispatcher.Publish(Make(7, 8));
+            dispatcher.Publish(Make(7, 9));
+            Assert.True(await move.WaitAsync(timeout.Token));
+            Assert.Equal(8u, reports.Current.AccessSpecId);
+            Assert.True(await reports.MoveNextAsync());
+            Assert.Equal(9u, reports.Current.AccessSpecId);
+            controller.Complete(session);
+            Assert.False(await reports.MoveNextAsync());
+        }
+        finally
+        {
+            controller.CompleteCurrent();
+            dispatcher.Complete(null);
+        }
+    }
+    [Fact]
     public async Task SuccessorInventory_DiscardsOldConnectionStreamBacklog()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));

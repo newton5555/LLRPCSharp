@@ -32,6 +32,8 @@ public sealed class LlrpReaderBuilder
     private TimeSpan? _keepaliveTimeout;
     private uint _maximumFrameLength = LlrpFrameDecoder.DefaultMaximumFrameLength;
     private int _incomingMessageCapacity = LlrpReaderOptions.DefaultIncomingMessageCapacity;
+    private int _tagReportCapacity = LlrpReaderOptions.DefaultTagReportCapacity;
+    private int _readerEventCapacity = LlrpReaderOptions.DefaultReaderEventCapacity;
     private ILoggerFactory _loggerFactory = NullLoggerFactory.Instance;
     private ILlrpFrameObserver _frameObserver = NullLlrpFrameObserver.Instance;
     private LlrpProtocolVersionPolicy _protocolVersionPolicy = LlrpProtocolVersionPolicy.Auto;
@@ -126,6 +128,20 @@ public sealed class LlrpReaderBuilder
     public LlrpReaderBuilder WithIncomingMessageCapacity(int capacity)
     {
         _incomingMessageCapacity = capacity;
+        return this;
+    }
+
+    /// <summary>Sets the capacity of each tag report outlet independently of protocol messages and reader events.</summary>
+    public LlrpReaderBuilder WithTagReportCapacity(int capacity)
+    {
+        _tagReportCapacity = capacity;
+        return this;
+    }
+
+    /// <summary>Sets the capacity of the observational reader event queue independently of tag reports.</summary>
+    public LlrpReaderBuilder WithReaderEventCapacity(int capacity)
+    {
+        _readerEventCapacity = capacity;
         return this;
     }
 
@@ -263,6 +279,8 @@ public sealed class LlrpReaderBuilder
             _keepaliveTimeout,
             _maximumFrameLength,
             _incomingMessageCapacity,
+            _tagReportCapacity,
+            _readerEventCapacity,
             _loggerFactory,
             _frameObserver,
             _protocolVersionPolicy,
@@ -343,6 +361,18 @@ public sealed class LlrpReaderBuilder
                 nameof(_incomingMessageCapacity),
                 _incomingMessageCapacity,
                 "The incoming message capacity must be positive.");
+        }
+
+        if (_tagReportCapacity <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(_tagReportCapacity), _tagReportCapacity,
+                "The tag report capacity must be positive.");
+        }
+
+        if (_readerEventCapacity <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(_readerEventCapacity), _readerEventCapacity,
+                "The reader event capacity must be positive.");
         }
 
         if (!Enum.IsDefined(_protocolVersionPolicy))

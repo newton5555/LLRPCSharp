@@ -213,7 +213,7 @@
 覆盖托管 `LlrpReader` 的核心应用路径。全部非破坏性：不执行 Kill、不可逆 Lock 或标签/设备配置写入。已在 Impinj R420 (firmware 6.4.1.x, LLRP 1.0.1) 上验证。
 
 * **`[Fact] ManagedInventory_OnePhaseStart_ReportsTagsAndCleansUp`**
-  - **测试内容**：一段式 `StartInventoryAsync(settings)`（部署并启动）→ 采样真实标签 → `ClearManagedSettingsAsync` 清理。
+  - **测试内容**：一段式 `StartInventoryAsync(settings)`（部署并启动）→ 采样真实标签 → `ClearInventorySettingsAsync` 清理。
   - **输入条件**：从 `GetDefaultSettingsAsync` 取基线，天线取 `appsettings.local.json` 配置。**需要至少一枚标签在场**。
   - **OK 判定标准**：收到非空标签报告且 `EpcHex` 非空；清理后 `OperationState` 回到 `Idle`。
 * **`[Fact] ManagedInventory_TwoPhaseStart_StartsDeployedInventory`**

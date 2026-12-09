@@ -30,13 +30,9 @@ internal sealed class LiveInventoryHandler(
                         return;
                     }
                     LlrpReader reader = session.Reader!;
-                    // A fresh SDK connection intentionally does not query ROSpec resources during the connection
-                    // handshake. Refresh the managed snapshot here so an already-deployed SDK ROSpec (14150) can
-                    // be started directly from the CLI without requiring a prior `settings show` command.
-                    if (reader.CurrentInventorySettings is null)
-                    {
-                        await reader.QuerySettingsAsync(cancellationToken).ConfigureAwait(false);
-                    }
+                    // A resource read never adopts a previous client's definition.
+                    // Refresh actual state without querying unrelated device configuration.
+                    await reader.ObserveResourcesAsync(cancellationToken).ConfigureAwait(false);
                     if (reader.OperationState == ReaderOperationState.Inventorying)
                     {
                         console.MarkupLine("[yellow]SDK-managed inventory is already running.[/]");
@@ -69,7 +65,7 @@ internal sealed class LiveInventoryHandler(
                         // the explicit StartInventoryAsync below activates it.
                         await ManagedSettingsWorkflow.DeployAsync(reader, requested, cancellationToken, takeoverPolicy).ConfigureAwait(false);
                     }
-                    else if (reader.CurrentInventorySettings is null && reader.DesiredSettings?.Inventory is null)
+                    else if (reader.AppliedInventory is null && reader.DesiredSettings?.Inventory is null)
                     {
                         throw new CliUsageException("The reader has no deployed Inventory. Run 'settings apply <file> --yes' with Inventory or 'settings apply --defaults --yes', then 'inventory start'.");
                     }
@@ -82,10 +78,9 @@ internal sealed class LiveInventoryHandler(
                     }
 
                     bool startReplaceAll = tokens.Any(static token => token.Equals("--replace-all", StringComparison.OrdinalIgnoreCase));
-                    session.InventorySession = await reader.StartInventoryAsync(
-                        oneShot ? ResourceTakeoverPolicy.PreserveForeign :
-                            (startReplaceAll ? ResourceTakeoverPolicy.ReplaceAll : ResourceTakeoverPolicy.PreserveForeign),
-                        cancellationToken);
+                    session.InventorySession = !oneShot && startReplaceAll
+                        ? await reader.RedeployInventoryAsync(ResourceTakeoverPolicy.ReplaceAll, cancellationToken)
+                        : await reader.StartPreparedInventoryAsync(cancellationToken);
                     if (session.InventorySession.Settings is { } intent)
                     {
                         RenderStartedSummary(intent);
@@ -168,7 +163,7 @@ internal sealed class LiveInventoryHandler(
         }
         else if (session.Reader?.IsConnected == true && session.Reader.OperationState == ReaderOperationState.Inventorying)
         {
-            await session.Reader.StopAsync(cancellationToken).ConfigureAwait(false);
+            await session.Reader.StopInventoryAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -290,7 +285,7 @@ internal sealed class LiveInventoryHandler(
         string statusText = isRunning ? "[springgreen2]SDK-managed inventory is running.[/]" : $"[yellow]SDK-managed inventory is not running (state: {session.Reader.OperationState}).[/]";
         console.MarkupLine(statusText);
 
-        if (session.Reader.CurrentInventorySettings is { } settings)
+        if (session.Reader.AppliedInventory?.SourceSettings is { } settings)
         {
             string scope = settings.AntennaIds.Count == 1 && settings.AntennaIds[0] == 0 ? "All" : string.Join(',', settings.AntennaIds);
             console.MarkupLine($"  [dim]Antenna:[/] {scope} | [dim]Session:[/] {settings.Session} | [dim]Pop:[/] {settings.TagPopulationEstimate} | [dim]Mode:[/] {settings.ModeIndex} | [dim]Tari:[/] {settings.Tari}");

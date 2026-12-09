@@ -124,6 +124,7 @@ public sealed class LlrpReaderOperationException : Exception
 
         Operation = operation;
         StatusCode = statusCode;
+        StatusName = statusName;
         ErrorDescription = errorDescription ?? string.Empty;
         RawStatus = rawStatus;
     }
@@ -142,6 +143,9 @@ public sealed class LlrpReaderOperationException : Exception
     /// Gets the standard LLRP status code.
     /// </summary>
     public ushort StatusCode { get; }
+
+    /// <summary>The name resolved by the negotiated protocol adapter, or null when unavailable.</summary>
+    public string? StatusName { get; }
 
     /// <summary>
     /// Gets the reader-provided error description.
@@ -163,6 +167,47 @@ public sealed class LlrpReaderOperationException : Exception
             : $"{statusName} ({statusCode})";
         return $"Reader operation {operation} failed with LLRP status {status}: {description}";
     }
+}
+
+/// <summary>Describes the resource condition that prevented an SDK operation.</summary>
+public enum LlrpResourceConflictReason
+{
+    IdInUse,
+    DefinitionChanged,
+    ScopedPlanAuthority,
+    ConfirmedDeploymentExists,
+    ForeignResources,
+    ResourceNotDisabled,
+    AuthorityChanged,
+    MissingResource,
+    FiniteAccessSpec,
+}
+
+/// <summary>Indicates a resource conflict rather than a general invalid operation or capacity limit.</summary>
+/// <remarks>IDs identify resources involved in the conflict, not a grant of ownership. A conflict may be
+/// detected after earlier commands succeeded; inspect actual resources before retrying.</remarks>
+public sealed class LlrpResourceConflictException : InvalidOperationException
+{
+    public LlrpResourceConflictException(
+        LlrpResourceConflictReason reason,
+        string message,
+        IEnumerable<uint>? roSpecIds = null,
+        IEnumerable<uint>? accessSpecIds = null)
+        : base(message)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(message);
+        if (!Enum.IsDefined(reason))
+        {
+            throw new ArgumentOutOfRangeException(nameof(reason));
+        }
+        Reason = reason;
+        RoSpecIds = Array.AsReadOnly((roSpecIds ?? []).Distinct().Order().ToArray());
+        AccessSpecIds = Array.AsReadOnly((accessSpecIds ?? []).Distinct().Order().ToArray());
+    }
+
+    public LlrpResourceConflictReason Reason { get; }
+    public IReadOnlyList<uint> RoSpecIds { get; }
+    public IReadOnlyList<uint> AccessSpecIds { get; }
 }
 
 /// <summary>

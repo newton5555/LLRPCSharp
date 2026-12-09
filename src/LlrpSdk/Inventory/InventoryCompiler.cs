@@ -82,7 +82,7 @@ internal sealed class InventoryCompiler(
             WordPointer = options.WordPointer,
             WordCount = options.WordCount,
         };
-        return adapter.CompileTagAccess(accessSpecId, roSpecId, request);
+        return adapter.CompileAttachedRead(accessSpecId, roSpecId, request);
     }
 
     private InventoryCustomItems BuildInventoryCustomItems(InventorySettings settings, ReaderMetadataSnapshot metadata, LlrpProtocolVersion version)

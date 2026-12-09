@@ -23,12 +23,14 @@ public sealed class LlrpReaderOptionsTests
             .WithRequestTimeout(TimeSpan.FromSeconds(4))
             .WithMaximumFrameLength(4096)
             .WithIncomingMessageCapacity(64)
+            .WithTagReportCapacity(128)
+            .WithReaderEventCapacity(32)
             .WithLoggerFactory(NullLoggerFactory.Instance)
             .WithFrameObserver(NullLlrpFrameObserver.Instance)
             .WithTransportFactory(_ => transport);
 
         LlrpReaderOptions options = builder.BuildOptions();
-        builder.WithHost("different.local").WithPort(7000);
+        builder.WithHost("different.local").WithPort(7000).WithTagReportCapacity(256).WithReaderEventCapacity(16);
 
         Assert.Equal("reader.local", options.Host);
         Assert.Equal(6000, options.Port);
@@ -37,6 +39,8 @@ public sealed class LlrpReaderOptionsTests
         Assert.Equal(TimeSpan.FromSeconds(4), options.RequestTimeout);
         Assert.Equal(4096U, options.MaximumFrameLength);
         Assert.Equal(64, options.IncomingMessageCapacity);
+        Assert.Equal(128, options.TagReportCapacity);
+        Assert.Equal(32, options.ReaderEventCapacity);
         Assert.Same(NullLoggerFactory.Instance, options.LoggerFactory);
         Assert.Same(NullLlrpFrameObserver.Instance, options.FrameObserver);
         Assert.Same(transport, options.TransportFactory(options));
@@ -64,6 +68,8 @@ public sealed class LlrpReaderOptionsTests
         Assert.Equal(
             LlrpReaderOptions.DefaultIncomingMessageCapacity,
             options.IncomingMessageCapacity);
+        Assert.Equal(LlrpReaderOptions.DefaultTagReportCapacity, options.TagReportCapacity);
+        Assert.Equal(LlrpReaderOptions.DefaultReaderEventCapacity, options.ReaderEventCapacity);
     }
 
     [Fact]
@@ -73,6 +79,40 @@ public sealed class LlrpReaderOptionsTests
             .WithIncomingMessageCapacity(0);
 
         Assert.Throws<ArgumentOutOfRangeException>(() => builder.BuildOptions());
+    }
+
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(true, -1)]
+    [InlineData(false, 0)]
+    [InlineData(false, -1)]
+    public void Build_RejectsNonPositiveIndependentCapacity(bool tagReports, int capacity)
+    {
+        var builder = new LlrpReaderBuilder("reader.local");
+        if (tagReports)
+        {
+            builder.WithTagReportCapacity(capacity);
+        }
+        else
+        {
+            builder.WithReaderEventCapacity(capacity);
+        }
+        Assert.Throws<ArgumentOutOfRangeException>(() => builder.BuildOptions());
+    }
+
+    [Fact]
+    public void Build_CapacitySettingsAreIndependent()
+    {
+        var builder = new LlrpReaderBuilder("reader.local").WithIncomingMessageCapacity(3);
+        var first = builder.BuildOptions();
+        Assert.Equal(1024, first.TagReportCapacity);
+        Assert.Equal(1024, first.ReaderEventCapacity);
+        var second = builder.WithTagReportCapacity(7).WithReaderEventCapacity(2).BuildOptions();
+        Assert.Equal(3, second.IncomingMessageCapacity);
+        Assert.Equal(7, second.TagReportCapacity);
+        Assert.Equal(2, second.ReaderEventCapacity);
+        Assert.Equal(1024, first.TagReportCapacity);
+        Assert.Equal(1024, first.ReaderEventCapacity);
     }
 
     [Fact]

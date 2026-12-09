@@ -60,8 +60,8 @@ internal static class SettingsRenderer
 
     public static void RenderResources(IAnsiConsole console, ReaderSettingsSnapshot snapshot)
     {
-        RenderResourceParameters(console, "ROSpec", snapshot.RoSpecs);
-        RenderResourceParameters(console, "AccessSpec", snapshot.AccessSpecs);
+        RenderResourceParameters(console, "ROSpec", snapshot.Resources.RoSpecs);
+        RenderResourceParameters(console, "AccessSpec", snapshot.Resources.AccessSpecs);
     }
 
     private static void RenderResourceParameters(IAnsiConsole console, string title, IReadOnlyList<LlrpNet.Protocol.Parameters.ILlrpParameter> parameters)

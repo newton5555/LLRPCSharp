@@ -65,10 +65,7 @@ internal sealed class ResourceCoordinator(
         var protocol = adapter();
         var graph = claim.Graph;
         var ro = ros.SingleOrDefault(item => protocol.GetRoSpecId(item) == graph.RoSpecId);
-        var access = graph.AccessSpecId is uint id
-            ? accesses.SingleOrDefault(item => protocol.GetAccessSpecId(item) == id)
-            : null;
-        return ro is not null && graph.MatchesDefinition(ro, access, protocol.Version, registry) &&
+        return ro is not null && graph.MatchesDefinition(ro, accesses, protocol, registry) &&
             ReferenceEquals(Confirmed, claim);
     }
 
@@ -89,7 +86,7 @@ internal sealed class ResourceCoordinator(
             if (generation != deploymentGeneration ||
                 (deployment.IsCallerAuthored
                     ? scopedAuthority is null || scopedAuthority.RoSpecId != deployment.RoSpecId ||
-                        scopedAuthority.AccessSpecId != deployment.AccessSpecId
+                        !scopedAuthority.AccessSpecIds.SequenceEqual(deployment.AccessSpecIds)
                     : scopedAuthority is not null))
             {
                 throw new InvalidOperationException("Resource authority changed during deployment.");
@@ -100,7 +97,7 @@ internal sealed class ResourceCoordinator(
 
     // Identity and policy travel together; this lease survives report-session
     // replacement and uncertain deployment outcomes, but never a connection reset.
-    internal sealed record PlanAuthority(uint RoSpecId, uint? AccessSpecId, InventoryResourceLifetime Lifetime);
+    internal sealed record PlanAuthority(uint RoSpecId, IReadOnlyList<uint> AccessSpecIds, InventoryResourceLifetime Lifetime);
     private PlanAuthority? scopedAuthority;
     internal PlanAuthority? ScopedAuthority => Volatile.Read(ref scopedAuthority);
 
@@ -117,14 +114,16 @@ internal sealed class ResourceCoordinator(
 
     internal void EnsureUnclaimed()
     {
-        if (ScopedAuthority is not null)
+        if (ScopedAuthority is { } authority)
         {
-            throw new InvalidOperationException("A scoped plan holds or has uncertain resource authority. Stop it or explicitly release it.");
+            throw new LlrpResourceConflictException(LlrpResourceConflictReason.ScopedPlanAuthority,
+                "A scoped plan holds or has uncertain resource authority. Stop it or explicitly release it.",
+                [authority.RoSpecId], authority.AccessSpecIds);
         }
     }
 
     internal (PlanAuthority Authority, long Generation) BeginScopedDeployment(long expectedGeneration,
-        uint roSpecId, uint? accessSpecId, InventoryResourceLifetime lifetime)
+        uint roSpecId, IReadOnlyList<uint> accessSpecIds, InventoryResourceLifetime lifetime)
     {
         lock (deploymentGate)
         {
@@ -132,7 +131,7 @@ internal sealed class ResourceCoordinator(
             {
                 throw new InvalidOperationException("Plan authority changed during deployment preflight.");
             }
-            var authority = new PlanAuthority(roSpecId, accessSpecId, lifetime);
+            var authority = new PlanAuthority(roSpecId, Array.AsReadOnly(accessSpecIds.ToArray()), lifetime);
             Volatile.Write(ref confirmed, null);
             Volatile.Write(ref scopedAuthority, authority);
             return (authority, ++deploymentGeneration);
@@ -176,18 +175,30 @@ internal sealed class ResourceCoordinator(
         var ros = await roSpecs.GetAllCoreAsync(cancellationToken).ConfigureAwait(false);
         var accesses = await accessSpecs.GetAllCoreAsync(cancellationToken).ConfigureAwait(false);
         var ro = ros.SingleOrDefault(item => protocol.GetRoSpecId(item) == graph.RoSpecId);
-        var access = graph.AccessSpecId is uint id
-            ? accesses.SingleOrDefault(item => protocol.GetAccessSpecId(item) == id)
-            : null;
-
         // State fields are the only normalized fields; definition drift is not ownership.
-        if (ro is null || !graph.MatchesDefinition(ro, access, protocol.Version, registry) ||
-            (requireDisabled && (protocol.GetRoSpecRuntimeState(ro) != InventoryRuntimeState.Disabled ||
-                (access is not null && InventoryPlanGraph.AccessMetadata(access).State != 0))) ||
-            (requireExclusive && (ros.Count != 1 || accesses.Count != (graph.AccessSpecId.HasValue ? 1 : 0))) ||
-            !ReferenceEquals(Confirmed, claim))
+        if (!ReferenceEquals(Confirmed, claim))
         {
-            throw new InvalidOperationException("The device graph differs from the confirmed deployment.");
+            throw new LlrpResourceConflictException(LlrpResourceConflictReason.AuthorityChanged,
+                "Resource authority changed while verifying the graph.", [expected.RoSpecId], expected.AccessSpecIds);
+        }
+        if (ro is null || !graph.MatchesDefinition(ro, accesses, protocol, registry))
+        {
+            throw new LlrpResourceConflictException(LlrpResourceConflictReason.DefinitionChanged,
+                "The device graph differs from the confirmed deployment.", [expected.RoSpecId], expected.AccessSpecIds);
+        }
+        if (requireDisabled && (protocol.GetRoSpecRuntimeState(ro) != InventoryRuntimeState.Disabled ||
+            accesses.Any(item => graph.AccessSpecs.ContainsKey(protocol.GetAccessSpecId(item)) &&
+                InventoryPlanGraph.AccessMetadata(item).State != 0)))
+        {
+            throw new LlrpResourceConflictException(LlrpResourceConflictReason.ResourceNotDisabled,
+                "The confirmed graph is not fully disabled.", [expected.RoSpecId], expected.AccessSpecIds);
+        }
+        if (requireExclusive && (ros.Count != 1 || accesses.Count != graph.AccessSpecs.Count))
+        {
+            throw new LlrpResourceConflictException(LlrpResourceConflictReason.ForeignResources,
+                "The confirmed graph requires an exclusive resource set.",
+                ros.Select(protocol.GetRoSpecId).Where(id => id != expected.RoSpecId),
+                accesses.Select(protocol.GetAccessSpecId).Where(id => !expected.AccessSpecIds.Contains(id)));
         }
         return protocol.GetRoSpecRuntimeState(ro);
     }
@@ -196,9 +207,7 @@ internal sealed class ResourceCoordinator(
     {
         internal InventoryPlanGraph Graph { get; } = graph;
         internal bool RoAdded { get; set; }
-        internal bool RoEnabled { get; set; }
-        internal bool AccessAdded { get; set; }
-        internal bool AccessEnabled { get; set; }
+        internal HashSet<uint> AddedAccessIds { get; } = [];
     }
 
     internal async Task DeployAsync(Deployment deployment, bool enable, bool explicitStart,
@@ -207,50 +216,58 @@ internal sealed class ResourceCoordinator(
         var graph = deployment.Graph;
         await roSpecs.AddCoreAsync(graph.RoSpec, cancellationToken).ConfigureAwait(false);
         deployment.RoAdded = true;
-        if (graph.AccessSpec is { } access)
+        foreach (var pair in graph.AccessSpecs)
         {
-            await accessSpecs.AddCoreAsync(access, cancellationToken).ConfigureAwait(false);
-            deployment.AccessAdded = true;
+            await accessSpecs.AddCoreAsync(pair.Value, cancellationToken).ConfigureAwait(false);
+            deployment.AddedAccessIds.Add(pair.Key);
         }
         if (enable)
         {
-            await EnableAsync(graph.RoSpecId, graph.AccessSpecId, explicitStart, beforeStart,
+            await EnableAsync(graph.RoSpecId, graph.AccessSpecIds, explicitStart, beforeStart,
                 deployment, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    internal async Task EnableAsync(uint roSpecId, uint? accessSpecId, bool explicitStart,
+    internal async Task EnableAsync(uint roSpecId, IReadOnlyList<uint> accessSpecIds, bool explicitStart,
         Action? beforeStart, Deployment? deployment, CancellationToken cancellationToken)
     {
-        await roSpecs.EnableCoreAsync(roSpecId, cancellationToken).ConfigureAwait(false);
-        if (deployment is not null)
+        async Task EnableRoAsync()
         {
-            deployment.RoEnabled = true;
+            await roSpecs.EnableCoreAsync(roSpecId, cancellationToken).ConfigureAwait(false);
+
         }
-        if (accessSpecId is uint accessId)
-        {
-            await accessSpecs.EnableCoreAsync(accessId, cancellationToken).ConfigureAwait(false);
-            if (deployment is not null)
-            {
-                deployment.AccessEnabled = true;
-            }
-        }
+
+        // Explicit start can safely arm the ROSpec before the AccessSpec.
+        // Automatic triggers may execute as soon as ENABLE_ROSPEC reaches the reader;
+        // install access and report routing first.
         if (explicitStart)
         {
-            beforeStart?.Invoke();
+            await EnableRoAsync().ConfigureAwait(false);
+        }
+        foreach (uint accessId in accessSpecIds)
+        {
+            await accessSpecs.EnableCoreAsync(accessId, cancellationToken).ConfigureAwait(false);
+        }
+        beforeStart?.Invoke();
+        if (explicitStart)
+        {
             await roSpecs.StartCoreAsync(roSpecId, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await EnableRoAsync().ConfigureAwait(false);
         }
     }
 
 
     // A lost DISABLE response is ambiguous: query actual state before restoring.
-    internal async Task RestoreAttachedDataAsync(InventoryDeployment expected, LlrpCodecRegistry registry,
+    internal async Task RestoreSuspendedAccessAsync(InventoryDeployment expected, uint id, LlrpCodecRegistry registry,
         CancellationToken cancellationToken)
     {
         var claim = Confirmed;
-        if (!ReferenceEquals(claim?.Identity, expected) || expected.AccessSpecId is not uint id)
+        if (!ReferenceEquals(claim?.Identity, expected) || !expected.AccessSpecIds.Contains(id))
         {
-            throw new InvalidOperationException("No confirmed AttachedData deployment is available to restore.");
+            throw new InvalidOperationException("No matching confirmed AccessSpec is available to restore.");
         }
         var protocol = adapter();
         var current = (await accessSpecs.GetAllCoreAsync(cancellationToken).ConfigureAwait(false))
@@ -258,7 +275,7 @@ internal sealed class ResourceCoordinator(
         if (current is null || !claim!.Graph.MatchesAccessDefinition(current, protocol.Version, registry) ||
             !ReferenceEquals(Confirmed, claim))
         {
-            throw new InvalidOperationException("AttachedData definition or authority changed before restoration.");
+            throw new InvalidOperationException("AccessSpec definition or authority changed before restoration.");
         }
         if (InventoryPlanGraph.AccessMetadata(current).State == 0)
         {
@@ -266,7 +283,7 @@ internal sealed class ResourceCoordinator(
         }
         if (!ReferenceEquals(Confirmed, claim))
         {
-            throw new InvalidOperationException("AttachedData authority changed during restoration.");
+            throw new InvalidOperationException("AccessSpec authority changed during restoration.");
         }
     }
 
@@ -296,7 +313,7 @@ internal sealed class ResourceCoordinator(
         await accessSpecs.DeleteCoreAsync(id, cancellationToken).ConfigureAwait(false);
     }
 
-    internal async Task DisableGraphAsync(uint roSpecId, uint? accessSpecId, bool roAdded, bool accessAdded,
+    internal async Task DisableGraphAsync(uint roSpecId, IReadOnlyCollection<uint> accessSpecIds, bool roAdded,
         CancellationToken cancellationToken)
     {
         var protocol = adapter();
@@ -318,7 +335,7 @@ internal sealed class ResourceCoordinator(
                 }
             }
         }
-        if (accessAdded && accessSpecId is uint accessId)
+        foreach (uint accessId in accessSpecIds)
         {
             var access = (await accessSpecs.GetAllCoreAsync(cancellationToken).ConfigureAwait(false))
                 .SingleOrDefault(item => protocol.GetAccessSpecId(item) == accessId);
@@ -333,12 +350,12 @@ internal sealed class ResourceCoordinator(
         }
     }
 
-    internal async Task RemoveGraphAsync(uint roSpecId, uint? accessSpecId, bool roAdded, bool accessAdded,
+    internal async Task RemoveGraphAsync(uint roSpecId, IReadOnlyCollection<uint> accessSpecIds, bool roAdded,
         CancellationToken cancellationToken)
     {
-        await DisableGraphAsync(roSpecId, accessSpecId, roAdded, accessAdded, cancellationToken).ConfigureAwait(false);
+        await DisableGraphAsync(roSpecId, accessSpecIds, roAdded, cancellationToken).ConfigureAwait(false);
         var protocol = adapter();
-        if (accessAdded && accessSpecId is uint accessId)
+        foreach (uint accessId in accessSpecIds)
         {
             var remaining = await accessSpecs.GetAllCoreAsync(cancellationToken).ConfigureAwait(false);
             if (remaining.Any(item => protocol.GetAccessSpecId(item) == accessId))

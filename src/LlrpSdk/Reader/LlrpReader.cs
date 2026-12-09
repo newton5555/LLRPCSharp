@@ -135,9 +135,9 @@ public sealed class LlrpReader : IAsyncDisposable
         _configuration = new ConfigurationService(this, _connection, GetProtocolAdapter, _messageIds);
         _compiler = new InventoryCompiler(_connection, GetProtocolAdapter, () => Volatile.Read(ref _metadata),
             () => _extensions);
-        _inventory = new InventoryController(this, Options.IncomingMessageCapacity);
-        _events = new ReaderEventDispatcher(this, Options.IncomingMessageCapacity);
-        _reports = new ReportDispatcher(this, _inventory, Options.IncomingMessageCapacity,
+        _inventory = new InventoryController(this, Options.TagReportCapacity);
+        _events = new ReaderEventDispatcher(this, Options.ReaderEventCapacity);
+        _reports = new ReportDispatcher(this, _inventory, Options.TagReportCapacity,
             session => session.OwnsResource
                 ? ResourceMode == ReaderResourceMode.HighLevelRunning
                 : CanRouteMissingRoSpecId(session));
@@ -181,8 +181,6 @@ public sealed class LlrpReader : IAsyncDisposable
     /// <summary>Gets the most recent standard ROSpec/AccessSpec observation, if one was captured.</summary>
     public ReaderResourceSnapshot? LastResourceSnapshot => ResourceObservation.Snapshot;
 
-    /// <summary>Gets whether the last observation found resources outside the confirmed local deployment claim.</summary>
-    public bool HasForeignResources => LastResourceSnapshot?.HasForeignResources == true;
 
     /// <summary>
     /// Gets a value indicating whether the reader is Ready and its underlying session remains connected.
@@ -205,26 +203,12 @@ public sealed class LlrpReader : IAsyncDisposable
     /// </summary>
     public ReaderCapabilities? Capabilities => Volatile.Read(ref _metadata)?.Capabilities;
 
-    /// <summary>
-    /// Gets the settings for the SDK-managed inventory resource, or <see langword="null"/> when none is configured.
-    /// </summary>
-    public InventorySettings? CurrentInventorySettings => _state.CurrentInventory;
 
     /// <summary>Gets the last settings intent successfully or intentionally submitted to the managed API.</summary>
     public ReaderSettings? DesiredSettings => _state.Desired;
 
     /// <summary>Gets the confirmed local inventory deployment, including when stopped, or null when unconfirmed.</summary>
     public InventoryDeployment? AppliedInventory => IsConnected ? _resources.Applied : null;
-
-    /// <summary>
-    /// Gets whether the legacy managed Settings projection is synchronized.
-    /// </summary>
-    /// <remarks>
-    /// This flag is distinct from resource observation freshness. An observed enablement
-    /// mismatch in a confirmed Settings graph clears the flag without revoking its definition authority.
-    /// See <see cref="ResourceObservation"/>.
-    /// </remarks>
-    public bool IsManagedStateSynchronized => _state.ManagedSynchronized;
 
     /// <summary>
     /// Gets the ROSpec resource service for this reader.
@@ -484,7 +468,7 @@ public sealed class LlrpReader : IAsyncDisposable
             {
                 throw new InvalidOperationException("A managed inventory session already exists for this reader.");
             }
-            ValidateSettingsCore(new ReaderSettings { Inventory = settings }).ThrowIfInvalid();
+            ValidateInventoryCore(settings).ThrowIfInvalid();
             SetDesiredInventorySettings(settings);
             return (await StartManagedInventoryCoreAsync(settings, cancellationToken,
                 createSession: true, takeoverPolicy: takeoverPolicy).ConfigureAwait(false))!;
@@ -492,46 +476,88 @@ public sealed class LlrpReader : IAsyncDisposable
         finally { _connection.OperationGate.Release(); }
     }
 
-    /// <summary>Starts a confirmed retained inventory deployment.</summary>
-    /// <remarks>Unconfirmed resources are never rebuilt from DesiredSettings by this overload.
-    /// To redeploy, explicitly supply Settings or use the ReplaceAll overload.</remarks>
-    public Task<InventorySession> StartInventoryAsync(CancellationToken cancellationToken = default) =>
-        StartInventoryAsync(ResourceTakeoverPolicy.PreserveForeign, cancellationToken);
+    /// <summary>Deploys a disabled inventory graph without applying device configuration or starting inventory.</summary>
+    public Task PrepareInventoryAsync(InventorySettings settings, CancellationToken cancellationToken = default) =>
+        PrepareInventoryAsync(settings, ResourceTakeoverPolicy.PreserveForeign, cancellationToken);
 
-    /// <summary>
-    /// Starts a confirmed retained deployment, or explicitly redeploys DesiredSettings with ReplaceAll.
-    /// </summary>
-    /// <param name="takeoverPolicy">Preserve the reader's foreign resources, or explicitly replace all of them.</param>
-    /// <param name="cancellationToken">Cancels the resource operations.</param>
-    public async Task<InventorySession> StartInventoryAsync(
+    /// <summary>Prepares a disabled inventory graph using the specified resource takeover policy.</summary>
+    /// <remarks>Stop the active inventory first. The default policy preserves unclaimed resources.
+    /// ReplaceAll intentionally deletes every standard ROSpec and AccessSpec. A scoped Plan must be cleared or released first.
+    /// StartPreparedInventoryAsync starts the confirmed graph without rebuilding it.</remarks>
+    public async Task PrepareInventoryAsync(
+        InventorySettings settings,
         ResourceTakeoverPolicy takeoverPolicy,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(settings);
         ValidateTakeoverPolicy(takeoverPolicy);
+        EnsureProtocolAvailable();
+        await _connection.EnterOperationAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            EnsureProtocolAvailable();
+            EnsureNoPlanLifecycle();
+            if (_inventory.Active is not null || OperationState != ReaderOperationState.Idle)
+            {
+                throw new InvalidOperationException("Stop the active inventory before preparing a new graph.");
+            }
+            ValidateInventoryCore(settings).ThrowIfInvalid();
+            cancellationToken.ThrowIfCancellationRequested();
+            SetDesiredInventorySettings(settings);
+            await StartManagedInventoryCoreAsync(settings, cancellationToken,
+                startAfterDeployment: false, takeoverPolicy: takeoverPolicy).ConfigureAwait(false);
+        }
+        finally
+        {
+            _connection.OperationGate.Release();
+        }
+    }
+
+    /// <summary>Starts a confirmed retained inventory deployment without rebuilding its definition.</summary>
+    /// <remarks>Unconfirmed resources are never rebuilt from DesiredSettings by this overload.
+    /// Use RedeployInventoryAsync or explicitly supply inventory settings to rebuild.</remarks>
+    public async Task<InventorySession> StartPreparedInventoryAsync(CancellationToken cancellationToken = default)
+    {
+        EnsureProtocolAvailable();
         await _connection.EnterOperationAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             EnsureProtocolAvailable();
             if (_resources.ScopedAuthority is not null)
             {
-                if (takeoverPolicy != ResourceTakeoverPolicy.PreserveForeign)
-                {
-                    throw new InvalidOperationException("A retained plan cannot be restarted using a takeover policy.");
-                }
                 return await RestartRetainedPlanCoreAsync(cancellationToken).ConfigureAwait(false);
             }
             if (_inventory.Active is not null)
             {
                 throw new InvalidOperationException("A managed inventory session already exists for this reader.");
             }
-            if (takeoverPolicy == ResourceTakeoverPolicy.PreserveForeign)
-            {
-                return (await StartConfirmedSettingsCoreAsync(createSession: true, cancellationToken).ConfigureAwait(false))!;
-            }
+            return (await StartConfirmedSettingsCoreAsync(createSession: true, cancellationToken).ConfigureAwait(false))!;
+        }
+        finally { _connection.OperationGate.Release(); }
+    }
 
-            // ReplaceAll is an explicit request to reconstruct the retained Settings intent.
+    /// <summary>Rebuilds and starts inventory from the retained Settings intent.</summary>
+    /// <remarks>Requires an explicit takeover policy. PreserveForeign never deletes unclaimed definitions;
+    /// ReplaceAll deletes every standard ROSpec and AccessSpec. A retained caller-authored plan is not rebuilt.
+    /// Stop an active session before redeploying.</remarks>
+    public async Task<InventorySession> RedeployInventoryAsync(
+        ResourceTakeoverPolicy takeoverPolicy,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateTakeoverPolicy(takeoverPolicy);
+        EnsureProtocolAvailable();
+        await _connection.EnterOperationAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            EnsureProtocolAvailable();
+            EnsureNoPlanLifecycle();
+            if (_inventory.Active is not null)
+            {
+                throw new InvalidOperationException("A managed inventory session already exists for this reader.");
+            }
             var settings = _state.Desired?.Inventory
-                ?? throw new InvalidOperationException("No stopped SDK-managed inventory configuration is available to start.");
+                ?? throw new InvalidOperationException("No retained Settings inventory intent is available to redeploy.");
+            ValidateInventoryCore(settings).ThrowIfInvalid();
             return (await StartManagedInventoryCoreAsync(settings, cancellationToken,
                 createSession: true, takeoverPolicy: takeoverPolicy).ConfigureAwait(false))!;
         }
@@ -543,12 +569,25 @@ public sealed class LlrpReader : IAsyncDisposable
     /// </summary>
     /// <remarks>
     /// This is the bridge for an ROSpec created by <see cref="RoSpecs"/> or <see cref="Protocol"/>. The SDK does not
-    /// compile, delete, or replace the definition. Stopping the returned session stops the ROSpec but leaves it on
+    /// compile, delete, or replace the definition. Requires a Null start trigger and no confirmed SDK deployment. Stopping the returned session stops the ROSpec but leaves it on
     /// the reader for further expert or raw inspection.
     /// </remarks>
-    public async Task<InventorySession> StartExistingRoSpecAsync(
+    public Task<InventorySession> StartExistingRoSpecAsync(
         uint roSpecId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        AttachExistingRoSpecCoreAsync(roSpecId, observationOnly: false, cancellationToken);
+
+    /// <summary>Observes reports from an already running, externally managed ROSpec without controlling its execution.</summary>
+    /// <remarks>Requires no active local session or confirmed deployment. Performs read-only admission.
+    /// Stop/Dispose only detaches the local session; the device continues executing. The handle ends when
+    /// the execution ends, the definition changes, or a device mutation invalidates the observation.</remarks>
+    public Task<InventorySession> AttachInventoryAsync(
+        uint roSpecId,
+        CancellationToken cancellationToken = default) =>
+        AttachExistingRoSpecCoreAsync(roSpecId, observationOnly: true, cancellationToken);
+
+    private async Task<InventorySession> AttachExistingRoSpecCoreAsync(
+        uint roSpecId, bool observationOnly, CancellationToken cancellationToken)
     {
         if (roSpecId == 0)
         {
@@ -566,23 +605,55 @@ public sealed class LlrpReader : IAsyncDisposable
                 throw new InvalidOperationException("An inventory session already exists for this reader.");
             }
 
+            if (AppliedInventory is { } existingClaim)
+            {
+                throw new LlrpResourceConflictException(LlrpResourceConflictReason.ConfirmedDeploymentExists,
+                    "A confirmed deployment already exists. Use its managed session or explicitly clear or release its authority before attaching.",
+                    [existingClaim.RoSpecId], existingClaim.AccessSpecIds);
+            }
             var observation = await ObserveResourcesCoreAsync(reconcileRuntime: false, cancellationToken).ConfigureAwait(false);
-            ILlrpParameter roSpec = observation.RoSpecs.SingleOrDefault(item => GetProtocolAdapter().GetRoSpecId(item) == roSpecId)
+            var adapter = GetProtocolAdapter();
+            ILlrpParameter roSpec = observation.RoSpecs.SingleOrDefault(item => adapter.GetRoSpecId(item) == roSpecId)
                 ?? throw new InvalidOperationException($"ROSpec {roSpecId} was not found on the reader.");
-            InventoryRuntimeState currentState = GetProtocolAdapter().GetRoSpecRuntimeState(roSpec);
-            InventorySettings sessionSettings = CurrentInventorySettings ?? new InventorySettings();
+            InventoryRuntimeState currentState = adapter.GetRoSpecRuntimeState(roSpec);
+            if (observationOnly && currentState != InventoryRuntimeState.Running)
+            {
+                throw new InvalidOperationException("An observation-only session requires an already running ROSpec.");
+            }
+            if (!observationOnly && InventoryPlanGraph.GetStartTrigger(roSpec) != InventoryStartTriggerType.None)
+            {
+                throw new InvalidOperationException("Execution-control attachment requires an explicit (Null) start trigger. Enable automatic-trigger resources through RoSpecs and attach for observation of a running execution.");
+            }
+            var accessIds = observation.AccessSpecs
+                .Where(item => InventoryPlanGraph.AccessMetadata(item).Target is 0 || InventoryPlanGraph.AccessMetadata(item).Target == roSpecId)
+                .Select(adapter.GetAccessSpecId).ToArray();
             var session = _inventory.Create(
-                sessionSettings,
+                settings: null,
                 roSpecId,
-                accessSpecId: null,
+                accessIds,
                 currentState,
-                ownsResource: false,
+                mode: observationOnly ? InventorySessionMode.ObservationOnly : InventorySessionMode.AttachedControl,
                 attachedRoDefinition: InventoryPlanGraph.EncodeDefinition(roSpec, NegotiatedVersion, _registry));
             lock (_inventory.DeliveryGate)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+                EnsureProtocolAvailable();
+                if (ResourceObservation is not { State: ReaderObservedState.Synchronized } current ||
+                    !ReferenceEquals(current.Snapshot, observation))
+                {
+                    throw new InvalidOperationException("Resource observation changed before attaching. Retry the operation.");
+                }
                 _inventory.Activate(session);
-                _state.SetRuntime(ReaderOperationState.Starting, ReaderResourceMode.AttachedInventory);
-                _state.MarkObservationStale();
+                _state.SetRuntime(observationOnly ? ReaderOperationState.Inventorying : ReaderOperationState.Starting,
+                    ReaderResourceMode.AttachedInventory);
+                if (!observationOnly)
+                {
+                    _state.MarkObservationStale();
+                }
+            }
+            if (observationOnly)
+            {
+                return session;
             }
 
             try
@@ -621,6 +692,17 @@ public sealed class LlrpReader : IAsyncDisposable
     // Called only while holding _connection.OperationGate.
     private async Task StopAttachedInventoryCoreAsync(InventorySession session, CancellationToken cancellationToken)
     {
+        if (session.Mode == InventorySessionMode.ObservationOnly)
+        {
+            lock (_inventory.DeliveryGate)
+            {
+                if (_inventory.Complete(session, session.State))
+                {
+                    _state.SetRuntime(ReaderOperationState.Idle, ReaderResourceMode.Idle);
+                }
+            }
+            return;
+        }
         try
         {
             var ros = await _roSpecService.GetAllCoreAsync(cancellationToken).ConfigureAwait(false);
@@ -636,7 +718,8 @@ public sealed class LlrpReader : IAsyncDisposable
                 ReconcileAttachedRun(session, ro);
                 if (changed)
                 {
-                    throw new InvalidOperationException("The attached ROSpec definition has changed; refusing to stop its replacement.");
+                    throw new LlrpResourceConflictException(LlrpResourceConflictReason.DefinitionChanged,
+                        "The attached ROSpec definition has changed; refusing to stop its replacement.", [session.RoSpecId]);
                 }
                 if (!_inventory.IsCurrent(session))
                 {
@@ -650,7 +733,6 @@ public sealed class LlrpReader : IAsyncDisposable
             {
                 _inventory.Complete(session);
                 _state.SetRuntime(ReaderOperationState.Idle, ReaderResourceMode.Idle);
-                _state.ManagedSynchronized = false;
             }
         }
         catch
@@ -660,7 +742,6 @@ public sealed class LlrpReader : IAsyncDisposable
                 if (_inventory.Complete(session))
                 {
                     _state.SetRuntime(ReaderOperationState.Idle, ReaderResourceMode.StateUnknown);
-                    _state.ManagedSynchronized = false;
                 }
                 _state.MarkObservationStale();
             }
@@ -685,13 +766,11 @@ public sealed class LlrpReader : IAsyncDisposable
         {
             session.SetState(state);
             _state.SetRuntime(ReaderOperationState.Inventorying, ReaderResourceMode.AttachedInventory);
-            _state.ManagedSynchronized = true;
         }
         else
         {
             _inventory.Complete(session, state);
             _state.SetRuntime(ReaderOperationState.Idle, changed ? ReaderResourceMode.StateUnknown : ReaderResourceMode.Idle);
-            _state.ManagedSynchronized = false;
         }
     }
 
@@ -747,46 +826,6 @@ public sealed class LlrpReader : IAsyncDisposable
             {
                 PublishError(reportedError);
             }
-        }
-    }
-
-    /// <summary>
-    /// Clears every standard AccessSpec and ROSpec before an exclusive inventory takeover.
-    /// </summary>
-    /// <remarks>
-    /// This is a destructive resource operation: it uses the LLRP identifier-zero delete
-    /// semantics and therefore requires an explicit <see cref="ResourceTakeoverPolicy.ReplaceAll"/>
-    /// policy. It is intended for callers that must silence an already-running inventory before
-    /// querying the remaining resource graph and deploying a replacement.
-    /// </remarks>
-    public async Task PrepareInventoryTakeoverAsync(
-        ResourceTakeoverPolicy takeoverPolicy,
-        CancellationToken cancellationToken = default)
-    {
-        if (takeoverPolicy != ResourceTakeoverPolicy.ReplaceAll)
-        {
-            throw new ArgumentException(
-                "Preparing an exclusive inventory takeover requires ResourceTakeoverPolicy.ReplaceAll.",
-                nameof(takeoverPolicy));
-        }
-
-        EnsureProtocolAvailable();
-        await _connection.EnterOperationAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            PrepareForManagedTakeover();
-            _resources.InvalidateDeployment();
-            await DeleteAllStandardResourcesAsync(cancellationToken).ConfigureAwait(false);
-            _state.MarkObservationStale();
-        }
-        catch
-        {
-            MarkResourceObservationStale();
-            throw;
-        }
-        finally
-        {
-            _connection.OperationGate.Release();
         }
     }
 
@@ -940,32 +979,6 @@ public sealed class LlrpReader : IAsyncDisposable
     internal void ReleaseSessionTagReportOwnership(InventorySession? session) =>
         _reports.ReleaseSessionTagReportOwnership(session);
 
-    /// <summary>
-    /// Refreshes the reader's observed ROSpec and AccessSpec snapshot.
-    /// </summary>
-    /// <param name="cancellationToken">Cancels the synchronization queries.</param>
-    /// <returns>A task that completes after standard ROSpec and AccessSpec state has been queried.</returns>
-    /// <remarks>
-    /// Synchronization checks confirmed definitions against the device without adopting unclaimed resources, while
-    /// preserving <see cref="DesiredSettings"/>. A stale snapshot does not
-    /// block a later managed API call; managed deployment checks for conflicting resource IDs and requires explicit takeover when unclaimed.
-    /// </remarks>
-    public async Task SynchronizeStateAsync(CancellationToken cancellationToken = default)
-    {
-        EnsureProtocolAvailable();
-
-        await _connection.EnterOperationAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            EnsureProtocolAvailable();
-            await ObserveResourcesCoreAsync(reconcileRuntime: true, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            _connection.OperationGate.Release();
-        }
-    }
-
     // Caller holds both lifecycle and operation gates. No ownership is reconstructed
     // from a default ROSpec ID after losing the previous connection.
     private async Task ObserveResourcesOnReconnectAsync(CancellationToken cancellationToken)
@@ -977,8 +990,8 @@ public sealed class LlrpReader : IAsyncDisposable
     {
         try
         {
-            ReaderConfiguration configuration = await _configuration.QueryCoreAsync(cancellationToken).ConfigureAwait(false);
-            if (!configuration.HoldEventsAndReportsUponReconnect)
+            var readback = await _configuration.QueryCoreAsync(cancellationToken).ConfigureAwait(false);
+            if (!readback.Configuration.HoldEventsAndReportsUponReconnect)
             {
                 return;
             }
@@ -1022,7 +1035,7 @@ public sealed class LlrpReader : IAsyncDisposable
         await _connection.EnterOperationAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            ValidateSettingsCore(new ReaderSettings { Inventory = settings }).ThrowIfInvalid();
+            ValidateInventoryCore(settings).ThrowIfInvalid();
             if (OperationState != ReaderOperationState.Idle || _inventory.Active is not null)
             {
                 throw new InvalidOperationException("An inventory operation is already active.");
@@ -1037,11 +1050,12 @@ public sealed class LlrpReader : IAsyncDisposable
     }
 
     /// <summary>
-    /// Stops and disables the current SDK-managed inventory ROSpec while retaining its configuration.
+    /// Stops the current inventory according to its execution authority and resource lifetime.
+    /// Observation-only attachments detach locally; unclaimed device resources are not stopped.
     /// </summary>
     /// <param name="cancellationToken">Cancels the resource operations.</param>
     /// <returns>A task that completes after the managed ROSpec is stopped and disabled.</returns>
-    public Task StopAsync(CancellationToken cancellationToken = default) =>
+    public Task StopInventoryAsync(CancellationToken cancellationToken = default) =>
         StopInventoryCoreAsync(expectedSession: null, cancellationToken);
 
     private async Task StopInventoryCoreAsync(InventorySession? expectedSession, CancellationToken cancellationToken)
@@ -1080,7 +1094,7 @@ public sealed class LlrpReader : IAsyncDisposable
                 }
                 if (_inventory.Active is not { OwnsResource: true } planSession ||
                     planSession.RoSpecId != authority.RoSpecId ||
-                    planSession.AttachedDataAccessSpecId != authority.AccessSpecId)
+                    !planSession.AccessSpecIds.SequenceEqual(authority.AccessSpecIds))
                 {
                     throw new InvalidOperationException("Plan authority is uncertain; inspect resources and explicitly release it.");
                 }
@@ -1152,8 +1166,10 @@ public sealed class LlrpReader : IAsyncDisposable
 
     /// <summary>Deploys the exact caller-authored graph with an explicit resource lifetime.</summary>
     /// <remarks>
-    /// The first scoped lifecycle requires an empty standard resource set, one disabled ROSpec with a Null
-    /// start trigger and at most one disabled AccessSpec targeting it. Stop/Dispose follows the selected lifetime.
+    /// Requires an empty standard resource set or an exclusively confirmed, fully disabled Settings graph.
+    /// A stopped Settings graph is replaced by its exact resource IDs, never by an all-resource deletion.
+    /// The new graph must contain one disabled ROSpec with a supported standard start trigger
+    /// and zero or more disabled AccessSpecs targeting it (subject to reader capacity). Stop/Dispose follows the selected lifetime.
     /// It does not reverse-compile Settings or automatically restore the plan after an uncertain outcome.
     /// </remarks>
     public async Task<InventorySession> StartInventoryPlanAsync(
@@ -1177,29 +1193,59 @@ public sealed class LlrpReader : IAsyncDisposable
             var adapter = GetProtocolAdapter();
             var graph = InventoryPlanGraph.Create(plan, adapter, _registry);
             long preflightGeneration = _resources.CurrentGeneration;
-            var observation = await ObserveResourcesCoreAsync(reconcileRuntime: false, cancellationToken).ConfigureAwait(false);
+            var previous = _resources.Confirmed;
+            var observation = await ObserveResourcesCoreAsync(reconcileRuntime: true, cancellationToken).ConfigureAwait(false);
             var existingRos = observation.RoSpecs;
             var existingAccess = observation.AccessSpecs;
-            if (existingRos.Count != 0 || existingAccess.Count != 0)
+            bool replaceSettings = existingRos.Count != 0 || existingAccess.Count != 0;
+            if (replaceSettings &&
+                (previous is not { Identity.IsCallerAuthored: false } ||
+                 !ReferenceEquals(_resources.Confirmed, previous) ||
+                 !observation.HasManagedInventory || observation.HasForeignResources ||
+                 observation.ManagedRoSpecState != InventoryRuntimeState.Disabled ||
+                 observation.ManagedAccessSpecStates.Values.Any(enabled => enabled)))
             {
-                throw new InvalidOperationException("The scoped plan requires an empty resource set; existing resources are not replaced.");
+                var reason = previous is not null && !ReferenceEquals(_resources.Confirmed, previous)
+                    ? LlrpResourceConflictReason.AuthorityChanged
+                    : observation.HasForeignResources || !observation.HasManagedInventory
+                        ? LlrpResourceConflictReason.ForeignResources
+                        : LlrpResourceConflictReason.ResourceNotDisabled;
+                throw new LlrpResourceConflictException(reason,
+                    "A scoped Plan requires an empty resource set or an exclusively confirmed and fully disabled Settings graph. Stop the Settings inventory or resolve foreign resources first.",
+                    existingRos.Select(adapter.GetRoSpecId), existingAccess.Select(adapter.GetAccessSpecId));
             }
 
             var limits = Capabilities?.ResourceLimits ?? ReaderResourceLimits.Unknown;
             EnsureCapacity("ROSpec", limits.MaxNumROSpecs, 0, 1, ResourceTakeoverPolicy.PreserveForeign,
                 "The plan requires one ROSpec.");
-            EnsureCapacity("AccessSpec", limits.MaxNumAccessSpecs, 0, graph.AccessSpec is null ? 0u : 1u,
-                ResourceTakeoverPolicy.PreserveForeign, "The plan requires an attached AccessSpec.");
+            EnsureCapacity("AccessSpec", limits.MaxNumAccessSpecs, 0, (uint)graph.AccessSpecs.Count,
+                ResourceTakeoverPolicy.PreserveForeign, "The plan requires its configured AccessSpecs.");
 
             cancellationToken.ThrowIfCancellationRequested();
             EnsureProtocolAvailable();
             var (_, generation) = _resources.BeginScopedDeployment(preflightGeneration,
-                graph.RoSpecId, graph.AccessSpecId, lifetime);
+                graph.RoSpecId, graph.AccessSpecIds, lifetime);
             return (await DeployInventoryGraphCoreAsync(plan, graph, generation, settings: null,
-                startAfterDeployment: true, createSession: true, prepare: () =>
+                startAfterDeployment: true, createSession: true, prepare: async () =>
                 {
+                    if (replaceSettings)
+                    {
+                        // The complete old graph was verified disabled and exclusively claimed
+                        // before reserving Plan authority. Never stop, disable or delete ID zero.
+                        var old = previous!.Identity;
+                        foreach (uint accessId in old.AccessSpecIds)
+                        {
+                            await _accessSpecService.DeleteCoreAsync(accessId, cancellationToken).ConfigureAwait(false);
+                        }
+                        EnsureProtocolAvailable();
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (!_resources.IsCurrentGeneration(generation))
+                        {
+                            throw new InvalidOperationException("Plan authority changed during Settings replacement.");
+                        }
+                        await _roSpecService.DeleteCoreAsync(old.RoSpecId, cancellationToken).ConfigureAwait(false);
+                    }
                     ClearDesiredManagedState();
-                    return Task.CompletedTask;
                 }, cancellationToken).ConfigureAwait(false))!;
         }
         finally { _connection.OperationGate.Release(); }
@@ -1237,13 +1283,11 @@ public sealed class LlrpReader : IAsyncDisposable
             _state.MarkObservationStale();
             if (retain)
             {
-                await _resources.DisableGraphAsync(applied.RoSpecId, applied.AccessSpecId, true,
-                    applied.AccessSpecId.HasValue, cancellationToken).ConfigureAwait(false);
+                await _resources.DisableGraphAsync(applied.RoSpecId, applied.AccessSpecIds, true, cancellationToken).ConfigureAwait(false);
             }
             else
             {
-                await _resources.RemoveGraphAsync(applied.RoSpecId, applied.AccessSpecId, true,
-                    applied.AccessSpecId.HasValue, cancellationToken).ConfigureAwait(false);
+                await _resources.RemoveGraphAsync(applied.RoSpecId, applied.AccessSpecIds, true, cancellationToken).ConfigureAwait(false);
             }
             if (!ReferenceEquals(AppliedInventory, applied) ||
                 !ReferenceEquals(_resources.ScopedAuthority, authority) ||
@@ -1261,7 +1305,6 @@ public sealed class LlrpReader : IAsyncDisposable
             }
             _state.SetRuntime(ReaderOperationState.Idle, (retain ? ReaderResourceMode.HighLevelConfigured : ReaderResourceMode.Idle));
             _state.MarkObservationStale();
-            _state.ManagedSynchronized = !applied.IsCallerAuthored;
         }
         catch
         {
@@ -1278,7 +1321,12 @@ public sealed class LlrpReader : IAsyncDisposable
         {
             throw new InvalidOperationException("No confirmed retained plan is available. Inspect resources and explicitly release uncertain authority.");
         }
-        if (_inventory.Active is not null || OperationState != ReaderOperationState.Idle)
+        if (_inventory.Active is not null || OperationState == ReaderOperationState.Inventorying)
+        {
+            throw new LlrpResourceConflictException(LlrpResourceConflictReason.ResourceNotDisabled,
+                "Stop the current run before restarting or clearing its retained plan.", [applied.RoSpecId], applied.AccessSpecIds);
+        }
+        if (OperationState != ReaderOperationState.Idle)
         {
             throw new InvalidOperationException("Stop the current run before restarting or clearing its retained plan.");
         }
@@ -1305,16 +1353,21 @@ public sealed class LlrpReader : IAsyncDisposable
         var snapshot = await ObserveResourcesCoreAsync(reconcileRuntime: true, cancellationToken).ConfigureAwait(false);
         if (!snapshot.HasManagedInventory || !ReferenceEquals(AppliedInventory, applied))
         {
-            throw new InvalidOperationException("The retained plan definition changed. Inspect resources and explicitly release uncertain authority.");
+            throw new LlrpResourceConflictException(LlrpResourceConflictReason.DefinitionChanged,
+                "The retained plan definition changed. Inspect resources and explicitly release uncertain authority.", [applied.RoSpecId], applied.AccessSpecIds);
         }
         if (snapshot.ManagedRoSpecState != InventoryRuntimeState.Disabled ||
-            snapshot.ManagedAccessSpecEnabled == true)
+            snapshot.ManagedAccessSpecStates.Values.Any(enabled => enabled))
         {
-            throw new InvalidOperationException("The retained plan is not disabled. Explicitly stop it before restarting or clearing it.");
+            throw new LlrpResourceConflictException(LlrpResourceConflictReason.ResourceNotDisabled,
+                "The retained plan is not disabled. Explicitly stop it before restarting or clearing it.", [applied.RoSpecId], applied.AccessSpecIds);
         }
         if (snapshot.HasForeignResources)
         {
-            throw new InvalidOperationException("The retained plan requires an exclusive resource set.");
+            throw new LlrpResourceConflictException(LlrpResourceConflictReason.ForeignResources,
+                "The retained plan requires an exclusive resource set.",
+                snapshot.RoSpecs.Select(GetProtocolAdapter().GetRoSpecId).Where(id => id != applied.RoSpecId),
+                snapshot.AccessSpecs.Select(GetProtocolAdapter().GetAccessSpecId).Where(id => !applied.AccessSpecIds.Contains(id)));
         }
     }
 
@@ -1339,7 +1392,7 @@ public sealed class LlrpReader : IAsyncDisposable
             try
             {
                 _state.MarkObservationStale();
-                await _resources.RemoveGraphAsync(applied.RoSpecId, applied.AccessSpecId, true, applied.AccessSpecId.HasValue, cancellationToken).ConfigureAwait(false);
+                await _resources.RemoveGraphAsync(applied.RoSpecId, applied.AccessSpecIds, true, cancellationToken).ConfigureAwait(false);
                 if (!_resources.ReleaseScoped(owner))
                 {
                     throw new InvalidOperationException("Plan authority changed during removal.");
@@ -1359,7 +1412,7 @@ public sealed class LlrpReader : IAsyncDisposable
     /// <summary>
     /// Deletes the SDK-managed inventory ROSpec and AttachedData AccessSpec, releasing the high-level resource domain.
     /// </summary>
-    public async Task ClearManagedSettingsAsync(CancellationToken cancellationToken = default)
+    public async Task ClearInventorySettingsAsync(CancellationToken cancellationToken = default)
     {
         EnsureProtocolAvailable();
         await _connection.EnterOperationAsync(cancellationToken).ConfigureAwait(false);
@@ -1368,7 +1421,6 @@ public sealed class LlrpReader : IAsyncDisposable
             EnsureNoPlanLifecycle();
             ReaderSettings? desiredSettings = _state.Desired;
             if (AppliedInventory is null &&
-                CurrentInventorySettings is null &&
                 desiredSettings?.Inventory is null)
             {
                 return;
@@ -1383,13 +1435,11 @@ public sealed class LlrpReader : IAsyncDisposable
             {
                 await VerifyConfirmedDeploymentAsync(applied, requireDisabled: false, cancellationToken).ConfigureAwait(false);
                 _state.MarkObservationStale();
-                await _resources.RemoveGraphAsync(roSpecId, applied.AccessSpecId, true,
-                    applied.AccessSpecId.HasValue, cancellationToken).ConfigureAwait(false);
+                await _resources.RemoveGraphAsync(roSpecId, applied.AccessSpecIds, true, cancellationToken).ConfigureAwait(false);
                 _inventory.CompleteCurrent();
                 _resources.InvalidateDeployment();
                 ClearDesiredManagedState();
                 _state.SetResourceMode(ReaderResourceMode.Idle);
-                _state.ManagedSynchronized = true;
             }
             catch
             {
@@ -1402,9 +1452,9 @@ public sealed class LlrpReader : IAsyncDisposable
 
     /// <summary>Explicitly deletes all standard ROSpec and AccessSpec resources.</summary>
     /// <remarks>
-    /// This is the only reader-level operation whose contract is to remove foreign standard resources. The desired
-    /// managed settings remain available for a later managed deployment unless <see cref="ClearManagedSettingsAsync"/>
-    /// is also called.
+    /// Requires ReplaceAll, and no active or uncertain scoped Plan authority. Stop and clear a Plan, or explicitly
+    /// release its authority, before using this destructive operation. Does not read resources before deletion.
+    /// Retains desired Settings intent. Once deletion is attempted, even partial failure revokes the local claim.
     /// </remarks>
     public async Task DeleteAllResourcesAsync(
         ResourceTakeoverPolicy takeoverPolicy,
@@ -1421,8 +1471,19 @@ public sealed class LlrpReader : IAsyncDisposable
         await _connection.EnterOperationAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await DeleteAllStandardResourcesAsync(cancellationToken).ConfigureAwait(false);
-            MarkResourceObservationStale();
+            EnsureProtocolAvailable();
+            EnsureNoPlanLifecycle();
+            cancellationToken.ThrowIfCancellationRequested();
+            PrepareForManagedTakeover();
+            _resources.InvalidateDeployment();
+            try
+            {
+                await DeleteAllStandardResourcesAsync(cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                MarkResourceObservationStale();
+            }
         }
         finally
         {
@@ -1447,6 +1508,46 @@ public sealed class LlrpReader : IAsyncDisposable
         }
     }
 
+    /// <summary>Reads device configuration without querying or reconciling inventory resources.</summary>
+    /// <remarks>Returns separate configuration and peripheral status from a single readback, not desired intent.</remarks>
+    public async Task<ReaderConfigurationSnapshot> QueryConfigurationAsync(CancellationToken cancellationToken = default)
+    {
+        EnsureProtocolAvailable();
+        await _connection.EnterOperationAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            EnsureProtocolAvailable();
+            return await _configuration.QueryCoreAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _connection.OperationGate.Release();
+        }
+    }
+
+    /// <summary>Applies device configuration independently of any inventory definition.</summary>
+    /// <remarks>This is a full high-level configuration write, not a sparse patch. Standard read-only status
+    /// fields are not sent. Inventory resources are not redeployed. A reader may reject configuration
+    /// changes while inventory is running. Use SetGpoAsync for a single-port update.</remarks>
+    public async Task ApplyConfigurationAsync(ReaderConfiguration configuration, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        EnsureProtocolAvailable();
+        await _connection.EnterOperationAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            EnsureProtocolAvailable();
+            var settings = new ReaderSettings { Configuration = configuration };
+            ValidateSettingsCore(settings).ThrowIfInvalid();
+            await ApplyConfigurationIntentCoreAsync(configuration, _state.Desired?.Extensions ?? settings.Extensions,
+                cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _connection.OperationGate.Release();
+        }
+    }
+
     /// <summary>Reads the high-level configuration and, when currently managed, the SDK inventory snapshot.</summary>
     public async Task<ReaderSettingsSnapshot> QuerySettingsAsync(CancellationToken cancellationToken = default)
     {
@@ -1454,17 +1555,15 @@ public sealed class LlrpReader : IAsyncDisposable
         await _connection.EnterOperationAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            ReaderConfiguration configuration = await _configuration.QueryCoreAsync(cancellationToken).ConfigureAwait(false);
+            var configuration = await _configuration.QueryCoreAsync(cancellationToken).ConfigureAwait(false);
             var observation = await ObserveResourcesCoreAsync(reconcileRuntime: true, cancellationToken).ConfigureAwait(false);
             var roSpecs = observation.RoSpecs;
             var accessSpecs = observation.AccessSpecs;
             ManagedRoSpecSnapshot? snapshot = ProjectConfirmedSettingsObservation(roSpecs, accessSpecs);
             InventorySettings? inventory = snapshot?.Inventory;
-            return new ReaderSettingsSnapshot(new ReaderSettings { Configuration = configuration, Inventory = inventory }, snapshot)
-            {
-                RoSpecs = roSpecs,
-                AccessSpecs = accessSpecs,
-            };
+            return new ReaderSettingsSnapshot(
+                new ReaderSettings { Configuration = configuration.Configuration, Inventory = inventory },
+                configuration.Status, observation);
         }
         finally
         {
@@ -1553,6 +1652,34 @@ public sealed class LlrpReader : IAsyncDisposable
         }
     }
 
+    /// <summary>Validates device configuration without querying or writing device resources.</summary>
+    public Task<SettingsValidationResult> ValidateConfigurationAsync(
+        ReaderConfiguration configuration, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        return ValidateSettingsAsync(new ReaderSettings { Configuration = configuration }, cancellationToken);
+    }
+
+    /// <summary>Validates inventory intent against initialized capabilities, protocol and active extensions.</summary>
+    /// <remarks>Does not validate unrelated device configuration, send messages or reserve resources.
+    /// Success does not guarantee current resource availability or firmware acceptance.</remarks>
+    public async Task<SettingsValidationResult> ValidateInventoryAsync(
+        InventorySettings settings, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        EnsureProtocolAvailable();
+        await _connection.EnterOperationAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            EnsureProtocolAvailable();
+            return ValidateInventoryCore(settings);
+        }
+        finally
+        {
+            _connection.OperationGate.Release();
+        }
+    }
+
     /// <summary>Starts the previously applied SDK-managed inventory configuration without an isolated report session.</summary>
     /// <remarks>Internal: public entry points are the <c>StartInventoryAsync</c> overloads.</remarks>
     internal async Task StartAsync(CancellationToken cancellationToken = default)
@@ -1595,14 +1722,7 @@ public sealed class LlrpReader : IAsyncDisposable
             ValidateSettingsCore(settings).ThrowIfInvalid();
             if (settings.Inventory is null)
             {
-                await _configuration.ApplyCoreAsync(settings.Configuration, cancellationToken).ConfigureAwait(false);
-                ReaderSettings? existingDesired = _state.Desired;
-                _state.Desired = new ReaderSettings
-                {
-                    Configuration = settings.Configuration,
-                    Inventory = existingDesired?.Inventory,
-                    Extensions = settings.Extensions,
-                };
+                await ApplyConfigurationIntentCoreAsync(settings.Configuration, settings.Extensions, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -1617,9 +1737,26 @@ public sealed class LlrpReader : IAsyncDisposable
         }
     }
 
+    // Both configuration entrypoints share the same validated write and intent publication.
+    // The caller holds OperationGate.
+    private async Task ApplyConfigurationIntentCoreAsync(ReaderConfiguration configuration,
+        IReadOnlyDictionary<string, object?> extensions, CancellationToken cancellationToken)
+    {
+        EnsureProtocolAvailable();
+        cancellationToken.ThrowIfCancellationRequested();
+        await _configuration.ApplyCoreAsync(configuration, cancellationToken).ConfigureAwait(false);
+        EnsureProtocolAvailable();
+        _state.Desired = new ReaderSettings
+        {
+            Configuration = configuration,
+            Inventory = _state.Desired?.Inventory,
+            Extensions = extensions,
+        };
+    }
+
     private SettingsValidationResult ValidateSettingsCore(ReaderSettings settings)
     {
-        var diagnostics = ReaderSettingsValidator.Validate(settings, Capabilities, NegotiatedVersion);
+        var diagnostics = ReaderSettingsValidator.Validate(settings with { Inventory = null }, Capabilities, NegotiatedVersion);
         if (settings.Configuration is not null)
         {
             TryCompileSettingsPart(
@@ -1628,28 +1765,27 @@ public sealed class LlrpReader : IAsyncDisposable
                 "configuration.extensions",
                 diagnostics);
         }
-
-        if (settings.Inventory is { } inventory &&
-            !diagnostics.Any(static item => item.Severity == SettingsDiagnosticSeverity.Error))
+        if (settings.Inventory is { } inventory)
         {
-            TryCompileSettingsPart(
-                () => _ = _compiler.CompileRoSpec(inventory),
-                "SET-INV-031",
-                "inventory",
-                diagnostics);
-            if (inventory.AttachedData?.Enabled == true)
+            diagnostics.AddRange(ValidateInventoryCore(inventory).Diagnostics);
+        }
+        return new SettingsValidationResult { Diagnostics = diagnostics.AsReadOnly() };
+    }
+
+    private SettingsValidationResult ValidateInventoryCore(InventorySettings settings)
+    {
+        var diagnostics = ReaderSettingsValidator.ValidateInventoryOnly(settings, Capabilities, NegotiatedVersion);
+        if (!diagnostics.Any(static item => item.Severity == SettingsDiagnosticSeverity.Error))
+        {
+            TryCompileSettingsPart(() => _ = _compiler.CompileRoSpec(settings),
+                "SET-INV-031", "inventory", diagnostics);
+            if (settings.AttachedData?.Enabled == true)
             {
-                TryCompileSettingsPart(
-                    () => _ = _compiler.CompileAttachedData(
-                        ManagedInventoryAttachedDataAccessSpecId,
-                        ManagedInventoryRoSpecId,
-                        inventory.AttachedData),
-                    "SET-INV-032",
-                    "inventory.attachedData",
-                    diagnostics);
+                TryCompileSettingsPart(() => _ = _compiler.CompileAttachedData(
+                    ManagedInventoryAttachedDataAccessSpecId, ManagedInventoryRoSpecId, settings.AttachedData),
+                    "SET-INV-032", "inventory.attachedData", diagnostics);
             }
         }
-
         return new SettingsValidationResult { Diagnostics = diagnostics.AsReadOnly() };
     }
 
@@ -1698,24 +1834,33 @@ public sealed class LlrpReader : IAsyncDisposable
         var access = accessSpecs.SingleOrDefault(item => IsManagedAccessSpecId(item, ManagedInventoryAttachedDataAccessSpecId));
         if (!ReferenceEquals(claim, AppliedInventory))
         {
-            throw new InvalidOperationException("Resource authority changed during deployment preflight.");
+            throw new LlrpResourceConflictException(LlrpResourceConflictReason.AuthorityChanged,
+                "Resource authority changed during deployment preflight.",
+                claim is null ? [] : [claim.RoSpecId], claim?.AccessSpecIds);
         }
 
         var confirmed = _resources.Confirmed;
         bool ownsRo = ro is not null && claim?.RoSpecId == ManagedInventoryRoSpecId &&
             ReferenceEquals(confirmed?.Identity, claim) &&
             confirmed!.Graph.MatchesRoDefinition(ro, NegotiatedVersion, _registry);
-        bool ownsAccess = access is not null && claim?.AccessSpecId == ManagedInventoryAttachedDataAccessSpecId &&
+        bool ownsAccess = access is not null && claim?.AccessSpecIds.Contains(ManagedInventoryAttachedDataAccessSpecId) == true &&
             ReferenceEquals(confirmed?.Identity, claim) &&
             confirmed!.Graph.MatchesAccessDefinition(access, NegotiatedVersion, _registry);
         if ((ro is not null && claim?.RoSpecId == ManagedInventoryRoSpecId && !ownsRo) ||
-            (access is not null && claim?.AccessSpecId == ManagedInventoryAttachedDataAccessSpecId && !ownsAccess))
+            (access is not null && claim?.AccessSpecIds.Contains(ManagedInventoryAttachedDataAccessSpecId) == true && !ownsAccess))
         {
-            throw new InvalidOperationException("A confirmed inventory ID now contains a different definition. Explicit takeover is required.");
+            throw new LlrpResourceConflictException(LlrpResourceConflictReason.DefinitionChanged,
+                "A confirmed inventory ID now contains a different definition. Explicit takeover is required.",
+                ro is not null && claim?.RoSpecId == ManagedInventoryRoSpecId && !ownsRo ? [ManagedInventoryRoSpecId] : [],
+                access is not null && claim?.AccessSpecIds.Contains(ManagedInventoryAttachedDataAccessSpecId) == true && !ownsAccess
+                    ? [ManagedInventoryAttachedDataAccessSpecId] : []);
         }
         if ((ro is not null && !ownsRo) || (settings.AttachedData.Enabled && access is not null && !ownsAccess))
         {
-            throw new InvalidOperationException("The default inventory resource ID is already in use by an unclaimed resource. Use explicit takeover or a custom plan.");
+            throw new LlrpResourceConflictException(LlrpResourceConflictReason.IdInUse,
+                "The default inventory resource ID is already in use by an unclaimed resource. Use explicit takeover or a custom plan.",
+                ro is not null && !ownsRo ? [ManagedInventoryRoSpecId] : [],
+                settings.AttachedData.Enabled && access is not null && !ownsAccess ? [ManagedInventoryAttachedDataAccessSpecId] : []);
         }
 
         uint requiredRoSpecs = checked((uint)roSpecs.Count - (ownsRo ? 1u : 0u) + 1u);
@@ -1770,7 +1915,7 @@ public sealed class LlrpReader : IAsyncDisposable
         EnsureNoPlanLifecycle();
         ValidateTakeoverPolicy(takeoverPolicy);
         InventoryPlan plan = _compiler.CompilePlan(settings);
-        var graph = InventoryPlanGraph.Create(plan, GetProtocolAdapter(), _registry, requireExplicitStart: false);
+        var graph = InventoryPlanGraph.Create(plan, GetProtocolAdapter(), _registry);
         long preflightGeneration = _resources.CurrentGeneration;
         var replacement = await PreflightManagedDeploymentAsync(settings, takeoverPolicy, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
@@ -1809,7 +1954,7 @@ public sealed class LlrpReader : IAsyncDisposable
         {
             _state.MarkObservationStale();
             await prepare().ConfigureAwait(false);
-            bool explicitStart = callerAuthored || settings!.StartTrigger.Type == InventoryStartTriggerType.None;
+            bool explicitStart = graph.StartTrigger == InventoryStartTriggerType.None;
             lock (_inventory.DeliveryGate)
             {
                 if (!_resources.IsCurrentGeneration(generation))
@@ -1825,7 +1970,7 @@ public sealed class LlrpReader : IAsyncDisposable
                 if (createSession)
                 {
                     // Install the outlet before any first reports can arrive.
-                    session = _inventory.Create(settings, graph.RoSpecId, graph.AccessSpecId,
+                    session = _inventory.Create(settings, graph.RoSpecId, graph.AccessSpecIds,
                         InventoryRuntimeState.Enabled);
                     _inventory.Activate(session);
                 }
@@ -1844,16 +1989,14 @@ public sealed class LlrpReader : IAsyncDisposable
                     throw new InvalidOperationException("The inventory session changed during deployment.");
                 }
                 _resources.ConfirmDeployment(generation, new InventoryDeployment(plan.ProtocolVersion,
-                    graph.RoSpecId, graph.AccessSpecId, callerAuthored, DateTimeOffset.UtcNow), graph);
-                if (!callerAuthored)
+                    graph.RoSpecId, graph.AccessSpecIds, callerAuthored, DateTimeOffset.UtcNow)
                 {
-                    _state.CurrentInventory = settings;
-                }
+                    SourceSettings = settings,
+                }, graph);
                 var fallback = !startAfterDeployment ? InventoryRuntimeState.Disabled
                     : explicitStart ? InventoryRuntimeState.Running : InventoryRuntimeState.Enabled;
                 PublishStartedInventory(session, callerAuthored, pending?.LatestEvent?.State ?? fallback,
-                    pending?.LatestEvent?.ExecutionEnded == true, settings);
-                _state.ManagedSynchronized = !callerAuthored;
+                    pending?.LatestEvent?.ExecutionEnded == true, graph.StartTrigger);
                 _state.MarkObservationStale();
                 _pendingInventoryStart = null;
                 return session;
@@ -1873,8 +2016,7 @@ public sealed class LlrpReader : IAsyncDisposable
 
     private async Task<InventorySession?> StartConfirmedSettingsCoreAsync(bool createSession, CancellationToken cancellationToken)
     {
-        if (AppliedInventory is not { IsCallerAuthored: false } applied ||
-            _state.CurrentInventory is not { } settings)
+        if (AppliedInventory is not { IsCallerAuthored: false, SourceSettings: { } settings } applied)
         {
             throw new InvalidOperationException("No stopped SDK-managed inventory configuration is available to start.");
         }
@@ -1885,6 +2027,12 @@ public sealed class LlrpReader : IAsyncDisposable
         InventorySettings? settings, bool createSession, CancellationToken cancellationToken)
     {
         var authority = _resources.ScopedAuthority;
+        var confirmed = _resources.Confirmed;
+        if (!ReferenceEquals(confirmed?.Identity, applied))
+        {
+            throw new InvalidOperationException("No matching confirmed inventory definition.");
+        }
+        var startTrigger = confirmed!.Graph.StartTrigger;
         InventoryRuntimeState observed;
         if (applied.IsCallerAuthored)
         {
@@ -1915,7 +2063,7 @@ public sealed class LlrpReader : IAsyncDisposable
                 _pendingInventoryStart = pending;
                 if (createSession)
                 {
-                    session = _inventory.Create(settings, applied.RoSpecId, applied.AccessSpecId,
+                    session = _inventory.Create(settings, applied.RoSpecId, applied.AccessSpecIds,
                         observed == InventoryRuntimeState.Running ? observed : InventoryRuntimeState.Enabled);
                     _inventory.Activate(session);
                 }
@@ -1931,8 +2079,8 @@ public sealed class LlrpReader : IAsyncDisposable
             }
             if (observed == InventoryRuntimeState.Disabled)
             {
-                bool explicitStart = applied.IsCallerAuthored || settings!.StartTrigger.Type == InventoryStartTriggerType.None;
-                await _resources.EnableAsync(applied.RoSpecId, applied.AccessSpecId, explicitStart,
+                bool explicitStart = startTrigger == InventoryStartTriggerType.None;
+                await _resources.EnableAsync(applied.RoSpecId, applied.AccessSpecIds, explicitStart,
                     beforeStart: applied.IsCallerAuthored
                         ? () => _state.SetResourceMode(ReaderResourceMode.HighLevelRunning)
                         : null, deployment: null, cancellationToken).ConfigureAwait(false);
@@ -1948,8 +2096,7 @@ public sealed class LlrpReader : IAsyncDisposable
                     throw new InvalidOperationException("Resource authority changed during restart.");
                 }
                 PublishStartedInventory(session, applied.IsCallerAuthored, pending.LatestEvent?.State ?? observed,
-                    pending.LatestEvent?.ExecutionEnded == true, settings);
-                _state.ManagedSynchronized = !applied.IsCallerAuthored;
+                    pending.LatestEvent?.ExecutionEnded == true, startTrigger);
                 _pendingInventoryStart = null;
                 return session;
             }
@@ -1969,11 +2116,10 @@ public sealed class LlrpReader : IAsyncDisposable
     // report session; periodic/GPI inventory remains armed until explicit Stop.
     // A scoped Plan retains its cleanup handle even when execution ends.
     private void PublishStartedInventory(InventorySession? session, bool callerAuthored, InventoryRuntimeState state,
-        bool executionEnded, InventorySettings? settings)
+        bool executionEnded, InventoryStartTriggerType startTrigger)
     {
         session?.SetState(state);
-        bool awaitingTrigger = !callerAuthored &&
-            settings?.StartTrigger.Type is InventoryStartTriggerType.Periodic or InventoryStartTriggerType.Gpi;
+        bool awaitingTrigger = startTrigger is InventoryStartTriggerType.Periodic or InventoryStartTriggerType.Gpi;
         bool idle = state == InventoryRuntimeState.Disabled || (executionEnded && !awaitingTrigger);
         if (idle && !callerAuthored && session is not null)
         {
@@ -2059,7 +2205,7 @@ public sealed class LlrpReader : IAsyncDisposable
     /// <summary>
     /// Actively requests tag reports from the physical reader's buffer via GET_REPORT.
     /// </summary>
-    public async Task<IReadOnlyList<TagReport>> GetTagReportsAsync(
+    public async Task<IReadOnlyList<TagReport>> RequestTagReportsAsync(
         CancellationToken cancellationToken = default)
     {
         EnsureProtocolAvailable();
@@ -2118,6 +2264,9 @@ public sealed class LlrpReader : IAsyncDisposable
     /// <summary>
     /// Executes one standard C1G2 tag access operation (Read, Write, Lock, Kill, BlockErase).
     /// </summary>
+    /// <remarks>Can borrow a running, exclusively confirmed Plan; only enabled continuous Plan AccessSpecs
+    /// are temporarily suspended and restored. Enabled finite Plan AccessSpecs and foreign attachments are rejected.
+    /// A temporary AccessSpec slot is required.</remarks>
     public async Task<TagAccessResult> ExecuteTagAccessAsync(
         TagAccessRequest request,
         TimeSpan? timeout = null,
@@ -2157,208 +2306,258 @@ public sealed class LlrpReader : IAsyncDisposable
         await _connection.EnterOperationAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            EnsureProtocolAvailable();
-            EnsureNoPlanLifecycle();
-            if (_inventory.Active is { OwnsResource: false } || ResourceMode == ReaderResourceMode.AttachedInventory)
-            {
-                throw new InvalidOperationException("Tag access requires a confirmed Settings inventory, not an attached foreign resource.");
-            }
-            EnsureTagAccessSequenceCapacity(operations.Length);
-            var protocol = GetProtocolAdapter();
-            var accesses = await PreflightTagAccessCapacityAsync(cancellationToken).ConfigureAwait(false);
-            var initial = AppliedInventory;
-            uint roSpecId = initial?.RoSpecId ?? ManagedInventoryRoSpecId;
-            uint accessSpecId;
-            do
-            {
-                accessSpecId = NextManagedAccessSpecId();
-            }
-            while (accesses.Any(item => protocol.GetAccessSpecId(item) == accessSpecId));
-            bool useBlockWrite = operations.Any(static operation => operation is WriteTagRequest { WriteData.Count: > 1 }) &&
-                Capabilities?.IsMultiwordBlockWriteAvailable == true;
-            // Compile before suspending AttachedData or creating a temporary ROSpec.
-            ILlrpParameter accessSpec = sequence
-                ? protocol.CompileTagAccessSequence(accessSpecId, roSpecId, operations, useBlockWrite)
-                : protocol.CompileTagAccess(accessSpecId, roSpecId, operations[0], useBlockWrite);
-
-            InventoryDeployment? lease = null;
-            ReaderSettings? previousDesired = _state.Desired;
-            bool removeInventory = false;
-            bool stopInventory = false;
-            bool added = false;
-            bool addAttempted = false;
-            bool suspendAttempted = false;
-            Exception? primaryFailure = null;
-            try
-            {
-                if (initial is not null)
-                {
-                    if (initial.IsCallerAuthored)
-                    {
-                        throw new InvalidOperationException("Tag access requires a confirmed Settings inventory.");
-                    }
-                    var runtime = await VerifyConfirmedDeploymentAsync(initial, requireDisabled: false, cancellationToken).ConfigureAwait(false);
-                    if (runtime == InventoryRuntimeState.Disabled)
-                    {
-                        await StartConfirmedSettingsCoreAsync(createSession: false, cancellationToken).ConfigureAwait(false);
-                        stopInventory = true;
-                    }
-                    else if (runtime != InventoryRuntimeState.Running)
-                    {
-                        throw new InvalidOperationException("The confirmed inventory is not running.");
-                    }
-                    lease = initial;
-                }
-                else
-                {
-                    if (OperationState != ReaderOperationState.Idle)
-                    {
-                        throw new InvalidOperationException("No confirmed idle inventory is available for tag access.");
-                    }
-                    var temporarySettings = new InventorySettings();
-                    await StartManagedInventoryCoreAsync(temporarySettings, cancellationToken).ConfigureAwait(false);
-                    lease = AppliedInventory ?? throw new InvalidOperationException("Temporary inventory deployment was not confirmed.");
-                    removeInventory = true;
-                }
-
-                if (!ReferenceEquals(AppliedInventory, lease))
-                {
-                    throw new InvalidOperationException("Inventory authority changed before tag access.");
-                }
-                // Recheck capacity and ID after acquiring inventory.
-                accesses = await PreflightTagAccessCapacityAsync(cancellationToken).ConfigureAwait(false);
-                if (accesses.Any(item => protocol.GetAccessSpecId(item) == accessSpecId))
-                {
-                    throw new InvalidOperationException("The temporary AccessSpec ID is already in use.");
-                }
-                if (lease.AccessSpecId is uint attachedId)
-                {
-                    var attached = accesses.SingleOrDefault(item => protocol.GetAccessSpecId(item) == attachedId)
-                        ?? throw new InvalidOperationException("The confirmed AttachedData AccessSpec is missing.");
-                    var confirmed = _resources.Confirmed;
-                    if (confirmed is null || !ReferenceEquals(confirmed.Identity, lease) ||
-                        !confirmed.Graph.MatchesAccessDefinition(attached, protocol.Version, _registry))
-                    {
-                        throw new InvalidOperationException("The AttachedData definition changed before tag access.");
-                    }
-                    if (InventoryPlanGraph.AccessMetadata(attached).State != 0)
-                    {
-                        suspendAttempted = true;
-                        _state.MarkObservationStale();
-                        await _accessSpecService.DisableCoreAsync(attachedId, cancellationToken).ConfigureAwait(false);
-                    }
-                }
-
-                var completion = new TaskCompletionSource<TagAccessSequenceResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-                using IDisposable waiter = _reports.RegisterTagReportWaiter(report => report.AccessSpecId == accessSpecId, report =>
-                {
-                    var results = report.AccessOperationResults;
-                    if (results is not null &&
-                        Enumerable.Range(1, operations.Length).All(id => results.Any(result => result.OpSpecID == id)))
-                    {
-                        completion.TrySetResult(new TagAccessSequenceResult(report,
-                            results.Where(result => result.OpSpecID >= 1 && result.OpSpecID <= operations.Length)
-                                .GroupBy(result => result.OpSpecID).Select(group => group.First())
-                                .OrderBy(result => result.OpSpecID).ToArray()));
-                    }
-                });
-                _state.MarkObservationStale();
-                addAttempted = true;
-                await _accessSpecService.AddCoreAsync(accessSpec, cancellationToken).ConfigureAwait(false);
-                added = true;
-                await _accessSpecService.EnableCoreAsync(accessSpecId, cancellationToken).ConfigureAwait(false);
-                var connectionCompletion = _session.ConnectionCompletion;
-                var completed = await Task.WhenAny(completion.Task, connectionCompletion)
-                    .WaitAsync(timeout ?? Options.RequestTimeout, cancellationToken).ConfigureAwait(false);
-                if (ReferenceEquals(completed, connectionCompletion))
-                {
-                    var termination = await connectionCompletion.ConfigureAwait(false);
-                    throw termination.Error ?? new LlrpSessionDisconnectedException(ConnectionId,
-                        "The reader disconnected while waiting for a tag access report.");
-                }
-                return await completion.Task.ConfigureAwait(false);
-            }
-            catch (Exception exception)
-            {
-                primaryFailure = exception;
-                throw;
-            }
-            finally
-            {
-                if (lease is not null && IsConnected && ReferenceEquals(AppliedInventory, lease))
-                {
-                    try
-                    {
-                        // Cleanup must not inherit cancellation of the customer's operation.
-                        // The operation gate prevents new-connection operations until this finishes.
-                        if (added)
-                        {
-                            await _resources.RemoveTemporaryAccessAsync(lease, accessSpec, _registry, CancellationToken.None).ConfigureAwait(false);
-                        }
-                        if (addAttempted && !added)
-                        {
-                            // Absence permits ordinary inventory recovery. Presence does
-                            // not establish ownership, even if the definition matches.
-                            var remaining = await _accessSpecService.GetAllCoreAsync(CancellationToken.None).ConfigureAwait(false);
-                            if (!ReferenceEquals(AppliedInventory, lease))
-                            {
-                                throw new InvalidOperationException("Inventory authority changed during tag access recovery.");
-                            }
-                            if (remaining.Any(item => protocol.GetAccessSpecId(item) == accessSpecId))
-                            {
-                                if (removeInventory || stopInventory)
-                                {
-                                    await VerifyConfirmedDeploymentAsync(lease, requireDisabled: false, CancellationToken.None).ConfigureAwait(false);
-                                    // Stop the inventory we started, but retain definitions
-                                    // while the unacknowledged AccessSpec remains unresolved.
-                                    await _resources.DisableGraphAsync(lease.RoSpecId, lease.AccessSpecId, true,
-                                        lease.AccessSpecId.HasValue, CancellationToken.None).ConfigureAwait(false);
-                                }
-                                throw new InvalidOperationException("Temporary AccessSpec ADD was not confirmed; inspect resources.");
-                            }
-                        }
-                        InventoryRuntimeState? recoveryRuntime = null;
-                        if (removeInventory || stopInventory || suspendAttempted)
-                        {
-                            recoveryRuntime = await VerifyConfirmedDeploymentAsync(lease, requireDisabled: false, CancellationToken.None).ConfigureAwait(false);
-                        }
-                        if (removeInventory)
-                        {
-                            await _resources.RemoveGraphAsync(lease.RoSpecId, lease.AccessSpecId, true,
-                                lease.AccessSpecId.HasValue, CancellationToken.None).ConfigureAwait(false);
-                            _resources.InvalidateDeployment();
-                            ClearDesiredManagedState();
-                            _state.Desired = previousDesired;
-                            _state.SetResourceMode(ReaderResourceMode.Idle);
-                            _state.ManagedSynchronized = true;
-                        }
-                        else if (stopInventory)
-                        {
-                            await _resources.DisableGraphAsync(lease.RoSpecId, lease.AccessSpecId, true,
-                                lease.AccessSpecId.HasValue, CancellationToken.None).ConfigureAwait(false);
-                            _state.SetRuntime(ReaderOperationState.Idle, ReaderResourceMode.HighLevelConfigured);
-                        }
-                        else if (suspendAttempted && recoveryRuntime == InventoryRuntimeState.Running)
-                        {
-                            await _resources.RestoreAttachedDataAsync(lease, _registry, CancellationToken.None).ConfigureAwait(false);
-                        }
-                        _state.MarkObservationStale();
-                    }
-                    catch (Exception cleanupFailure)
-                    {
-                        MarkResourceObservationStale();
-                        _logger.LogWarning(cleanupFailure, "Tag access resource cleanup was not confirmed.");
-                        if (primaryFailure is null)
-                        {
-                            throw;
-                        }
-                    }
-                }
-            }
+            return await ExecuteTagAccessGateHeldAsync(operations, sequence, timeout, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             _connection.OperationGate.Release();
+        }
+    }
+
+    // The caller owns the operation gate, including across a compound EPC read/write.
+    private async Task<TagAccessSequenceResult> ExecuteTagAccessGateHeldAsync(
+        TagAccessRequest[] operations, bool sequence, TimeSpan? timeout, CancellationToken cancellationToken)
+    {
+        EnsureProtocolAvailable();
+        if (_inventory.Active is { OwnsResource: false } || ResourceMode == ReaderResourceMode.AttachedInventory)
+        {
+            throw new InvalidOperationException("Tag access requires a confirmed deployment, not an attached foreign resource.");
+        }
+        if (_resources.ScopedAuthority is not null && AppliedInventory is not { IsCallerAuthored: true })
+        {
+            throw new InvalidOperationException("Plan authority is uncertain; inspect and release it before tag access.");
+        }
+        EnsureTagAccessSequenceCapacity(operations.Length);
+        var protocol = GetProtocolAdapter();
+        var accesses = await PreflightTagAccessCapacityAsync(cancellationToken).ConfigureAwait(false);
+        var initial = AppliedInventory;
+        uint roSpecId = initial?.RoSpecId ?? ManagedInventoryRoSpecId;
+        uint accessSpecId;
+        do
+        {
+            accessSpecId = NextManagedAccessSpecId();
+        }
+        while (accesses.Any(item => protocol.GetAccessSpecId(item) == accessSpecId));
+        bool useBlockWrite = operations.Any(static operation => operation is WriteTagRequest { WriteData.Count: > 1 }) &&
+            Capabilities?.IsMultiwordBlockWriteAvailable == true;
+        // Compile before suspending AttachedData or creating a temporary ROSpec.
+        ILlrpParameter accessSpec = sequence
+            ? protocol.CompileTagAccessSequence(accessSpecId, roSpecId, operations, useBlockWrite)
+            : protocol.CompileTagAccess(accessSpecId, roSpecId, operations[0], useBlockWrite);
+
+        InventoryDeployment? lease = null;
+        ReaderSettings? previousDesired = _state.Desired;
+        bool removeInventory = false;
+        bool stopInventory = false;
+        bool added = false;
+        bool addAttempted = false;
+        var suspendedIds = new List<uint>();
+        Exception? primaryFailure = null;
+        try
+        {
+            if (initial is not null)
+            {
+                InventoryRuntimeState runtime;
+                if (initial.IsCallerAuthored)
+                {
+                    var observed = await ObserveResourcesCoreAsync(reconcileRuntime: true, cancellationToken).ConfigureAwait(false);
+                    if (!ReferenceEquals(AppliedInventory, initial) || !observed.HasManagedInventory ||
+                        observed.HasForeignResources || observed.ManagedRoSpecState != InventoryRuntimeState.Running ||
+                        _inventory.Active is not { OwnsResource: true, IsCompleted: false })
+                    {
+                        throw new InvalidOperationException("Plan tag access requires a running, exclusively confirmed Plan session.");
+                    }
+                    runtime = InventoryRuntimeState.Running;
+                }
+                else
+                {
+                    runtime = await VerifyConfirmedDeploymentAsync(initial, requireDisabled: false, cancellationToken).ConfigureAwait(false);
+                }
+                if (runtime == InventoryRuntimeState.Disabled)
+                {
+                    await StartConfirmedSettingsCoreAsync(createSession: false, cancellationToken).ConfigureAwait(false);
+                    stopInventory = true;
+                }
+                else if (runtime != InventoryRuntimeState.Running)
+                {
+                    throw new InvalidOperationException("The confirmed inventory is not running.");
+                }
+                lease = initial;
+            }
+            else
+            {
+                if (OperationState != ReaderOperationState.Idle)
+                {
+                    throw new InvalidOperationException("No confirmed idle inventory is available for tag access.");
+                }
+                var temporarySettings = new InventorySettings();
+                await StartManagedInventoryCoreAsync(temporarySettings, cancellationToken).ConfigureAwait(false);
+                lease = AppliedInventory ?? throw new InvalidOperationException("Temporary inventory deployment was not confirmed.");
+                removeInventory = true;
+            }
+
+            if (!ReferenceEquals(AppliedInventory, lease))
+            {
+                throw new InvalidOperationException("Inventory authority changed before tag access.");
+            }
+            // Recheck capacity and ID after acquiring inventory.
+            accesses = await PreflightTagAccessCapacityAsync(cancellationToken).ConfigureAwait(false);
+            if (accesses.Any(item => protocol.GetAccessSpecId(item) == accessSpecId))
+            {
+                throw new LlrpResourceConflictException(LlrpResourceConflictReason.IdInUse,
+                    "The temporary AccessSpec ID is already in use.", accessSpecIds: [accessSpecId]);
+            }
+            if (lease.IsCallerAuthored && accesses.Count != lease.AccessSpecIds.Count)
+            {
+                throw new LlrpResourceConflictException(LlrpResourceConflictReason.ForeignResources,
+                    "Foreign AccessSpecs appeared before Plan tag access.",
+                    accessSpecIds: accesses.Select(protocol.GetAccessSpecId).Where(id => !lease.AccessSpecIds.Contains(id)));
+            }
+            var toSuspend = new List<uint>();
+            var confirmed = _resources.Confirmed;
+            foreach (uint attachedId in lease.AccessSpecIds)
+            {
+                var attached = accesses.SingleOrDefault(item => protocol.GetAccessSpecId(item) == attachedId)
+                    ?? throw new LlrpResourceConflictException(LlrpResourceConflictReason.MissingResource,
+                        "A confirmed AccessSpec is missing.", accessSpecIds: [attachedId]);
+                if (confirmed is null || !ReferenceEquals(confirmed.Identity, lease))
+                {
+                    throw new LlrpResourceConflictException(LlrpResourceConflictReason.AuthorityChanged,
+                        "AccessSpec authority changed before tag access.", accessSpecIds: [attachedId]);
+                }
+                if (!confirmed.Graph.MatchesAccessDefinition(attached, protocol.Version, _registry))
+                {
+                    throw new LlrpResourceConflictException(LlrpResourceConflictReason.DefinitionChanged,
+                        "A confirmed AccessSpec definition changed before tag access.", accessSpecIds: [attachedId]);
+                }
+                if (InventoryPlanGraph.AccessMetadata(attached).State != 0)
+                {
+                    // Re-enabling a caller-authored finite AccessSpec could reset its
+                    // operation count. Reject instead of altering the caller's policy.
+                    if (lease.IsCallerAuthored && !InventoryPlanGraph.IsContinuousAccess(attached))
+                    {
+                        throw new LlrpResourceConflictException(LlrpResourceConflictReason.FiniteAccessSpec,
+                            "Plan tag access cannot suspend an enabled finite AccessSpec. Use an explicit AccessSpec sequence or stop the Plan first.",
+                            [lease.RoSpecId], [attachedId]);
+                    }
+                    toSuspend.Add(attachedId);
+                }
+            }
+            foreach (uint attachedId in toSuspend)
+            {
+                suspendedIds.Add(attachedId); // track even a lost DISABLE acknowledgement
+                _state.MarkObservationStale();
+                await _accessSpecService.DisableCoreAsync(attachedId, cancellationToken).ConfigureAwait(false);
+            }
+
+            var completion = new TaskCompletionSource<TagAccessSequenceResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using IDisposable waiter = _reports.RegisterTagReportWaiter(report => report.AccessSpecId == accessSpecId, report =>
+            {
+                var results = report.AccessOperationResults;
+                if (Enumerable.Range(1, operations.Length).All(id => results.Any(result => result.OpSpecID == id)))
+                {
+                    completion.TrySetResult(new TagAccessSequenceResult(TagTidProjector.Project(report, accessSpec),
+                        results.Where(result => result.OpSpecID >= 1 && result.OpSpecID <= operations.Length)
+                            .GroupBy(result => result.OpSpecID).Select(group => group.First())
+                            .OrderBy(result => result.OpSpecID).ToArray()));
+                }
+            });
+            _state.MarkObservationStale();
+            addAttempted = true;
+            await _accessSpecService.AddCoreAsync(accessSpec, cancellationToken).ConfigureAwait(false);
+            added = true;
+            await _accessSpecService.EnableCoreAsync(accessSpecId, cancellationToken).ConfigureAwait(false);
+            var connectionCompletion = _session.ConnectionCompletion;
+            var completed = await Task.WhenAny(completion.Task, connectionCompletion)
+                .WaitAsync(timeout ?? Options.RequestTimeout, cancellationToken).ConfigureAwait(false);
+            if (ReferenceEquals(completed, connectionCompletion))
+            {
+                var termination = await connectionCompletion.ConfigureAwait(false);
+                throw termination.Error ?? new LlrpSessionDisconnectedException(ConnectionId,
+                    "The reader disconnected while waiting for a tag access report.");
+            }
+            return await completion.Task.ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            primaryFailure = exception;
+            throw;
+        }
+        finally
+        {
+            if (lease is not null && IsConnected && ReferenceEquals(AppliedInventory, lease))
+            {
+                try
+                {
+                    // Cleanup must not inherit cancellation of the customer's operation.
+                    // The operation gate prevents new-connection operations until this finishes.
+                    if (added)
+                    {
+                        await _resources.RemoveTemporaryAccessAsync(lease, accessSpec, _registry, CancellationToken.None).ConfigureAwait(false);
+                    }
+                    if (addAttempted && !added)
+                    {
+                        // Absence permits ordinary inventory recovery. Presence does
+                        // not establish ownership, even if the definition matches.
+                        var remaining = await _accessSpecService.GetAllCoreAsync(CancellationToken.None).ConfigureAwait(false);
+                        if (!ReferenceEquals(AppliedInventory, lease))
+                        {
+                            throw new InvalidOperationException("Inventory authority changed during tag access recovery.");
+                        }
+                        if (remaining.Any(item => protocol.GetAccessSpecId(item) == accessSpecId))
+                        {
+                            if (removeInventory || stopInventory)
+                            {
+                                await VerifyConfirmedDeploymentAsync(lease, requireDisabled: false, CancellationToken.None).ConfigureAwait(false);
+                                // Stop the inventory we started, but retain definitions
+                                // while the unacknowledged AccessSpec remains unresolved.
+                                await _resources.DisableGraphAsync(lease.RoSpecId, lease.AccessSpecIds, true, CancellationToken.None).ConfigureAwait(false);
+                            }
+                            throw new InvalidOperationException("Temporary AccessSpec ADD was not confirmed; inspect resources.");
+                        }
+                    }
+                    InventoryRuntimeState? recoveryRuntime = null;
+                    if (removeInventory || stopInventory || suspendedIds.Count != 0)
+                    {
+                        recoveryRuntime = await VerifyConfirmedDeploymentAsync(lease, requireDisabled: false, CancellationToken.None).ConfigureAwait(false);
+                    }
+                    if (removeInventory)
+                    {
+                        await _resources.RemoveGraphAsync(lease.RoSpecId, lease.AccessSpecIds, true, CancellationToken.None).ConfigureAwait(false);
+                        _resources.InvalidateDeployment();
+                        ClearDesiredManagedState();
+                        _state.Desired = previousDesired;
+                        _state.SetResourceMode(ReaderResourceMode.Idle);
+                    }
+                    else if (stopInventory)
+                    {
+                        await _resources.DisableGraphAsync(lease.RoSpecId, lease.AccessSpecIds, true, CancellationToken.None).ConfigureAwait(false);
+                        _state.SetRuntime(ReaderOperationState.Idle, ReaderResourceMode.HighLevelConfigured);
+                    }
+                    else if (suspendedIds.Count != 0 &&
+                        (recoveryRuntime == InventoryRuntimeState.Running ||
+                         lease.IsCallerAuthored && recoveryRuntime == InventoryRuntimeState.Enabled))
+                    {
+                        foreach (uint id in suspendedIds)
+                        {
+                            await _resources.RestoreSuspendedAccessAsync(lease, id, _registry, CancellationToken.None).ConfigureAwait(false);
+                        }
+                    }
+                    if (addAttempted || removeInventory || stopInventory || suspendedIds.Count != 0)
+                    {
+                        _state.MarkObservationStale();
+                    }
+                }
+                catch (Exception cleanupFailure)
+                {
+                    MarkResourceObservationStale();
+                    _logger.LogWarning(cleanupFailure, "Tag access resource cleanup was not confirmed.");
+                    if (primaryFailure is null)
+                    {
+                        throw;
+                    }
+                }
+            }
         }
     }
 
@@ -2392,12 +2591,120 @@ public sealed class LlrpReader : IAsyncDisposable
         CancellationToken cancellationToken = default) =>
         ExecuteTagAccessAsync(request, timeout, cancellationToken);
 
+    /// <summary>Reads TID memory once from a matching Gen2 tag.</summary>
+    /// <remarks>Uses the same temporary AccessSpec lifecycle and result contract as ReadTagMemoryAsync.
+    /// The selection identifies eligible tags; a non-unique selection does not guarantee a particular tag.</remarks>
+    public Task<TagAccessResult> ReadTidAsync(
+        TagSelection selection,
+        ushort words = 6,
+        ushort wordPointer = 0,
+        ushort antennaId = 0,
+        string accessPassword = "00000000",
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default) =>
+        ReadTagMemoryAsync(new ReadTagRequest
+        {
+            Selection = selection,
+            MemoryBank = TagMemoryBank.Tid,
+            WordCount = words,
+            WordPointer = wordPointer,
+            AntennaId = antennaId,
+            AccessPassword = accessPassword,
+        }, timeout, cancellationToken);
+
     /// <summary>Writes memory to matching Gen2 RFID tags.</summary>
     public Task<TagAccessResult> WriteTagMemoryAsync(
         WriteTagRequest request,
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default) =>
         ExecuteTagAccessAsync(request, timeout, cancellationToken);
+
+    /// <summary>Writes EPC payload words and adjusts the stored PC length when needed.</summary>
+    /// <remarks>Requires a caller-selected unique tag. Reads PC before writing; preserves non-length bits,
+    /// and leaves PC untouched for same-length writes. Supports 1-29 complete words conservatively for XPC
+    /// compatibility. Read and write use separate access operations under one SDK gate, not an atomic RF
+    /// transaction. A partial write or lost acknowledgement can leave the tag changed; inspect before retrying.
+    /// Timeout applies to each access phase. No readback verification or automatic rollback is implied.</remarks>
+    public async Task<TagAccessResult> WriteEpcAsync(
+        TagSelection selection,
+        string newEpc,
+        ushort antennaId = 0,
+        string accessPassword = "00000000",
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(selection);
+        ArgumentException.ThrowIfNullOrWhiteSpace(newEpc);
+        if (newEpc.Length % 4 != 0 || newEpc.Length > 29 * 4)
+        {
+            throw new ArgumentException("EPC must contain 1 to 29 complete hexadecimal words.", nameof(newEpc));
+        }
+        byte[] bytes = Convert.FromHexString(newEpc);
+        var words = new ushort[bytes.Length / 2];
+        for (int i = 0; i < words.Length; i++)
+        {
+            words[i] = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(i * 2, 2));
+        }
+
+        // Freeze the selector across both operations; reject an unrestricted or negative selector.
+        var target = selection with { Mask = selection.Mask.ToArray(), Data = selection.Data.ToArray() };
+        int bits = target.BitLength == 0 ? target.Mask.Length * 8 : target.BitLength;
+        if (!target.Match || bits <= 0 || bits > target.Mask.Length * 8 || bits > target.Data.Length * 8 ||
+            !Enumerable.Range(0, bits).Any(i => (target.Mask.Span[i / 8] & (0x80 >> (i % 8))) != 0))
+        {
+            throw new ArgumentException("EPC writing requires an explicit positive tag selection with meaningful mask bits.", nameof(selection));
+        }
+        if (timeout.HasValue && timeout.Value <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(timeout), "Tag access timeout must be positive when specified.");
+        }
+
+        EnsureProtocolAvailable();
+        await _connection.EnterOperationAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var read = await ExecuteTagAccessGateHeldAsync([new ReadTagRequest
+            {
+                Selection = target, AntennaId = antennaId, AccessPassword = accessPassword,
+                MemoryBank = TagMemoryBank.ElectronicProductCode, WordPointer = 1, WordCount = 1,
+            }], sequence: false, timeout, cancellationToken).ConfigureAwait(false);
+            var pcResult = read.Operations.Single(static op => op.OpSpecID == 1);
+            if (!pcResult.Success || pcResult.ReadData.Count != 1)
+            {
+                return new TagAccessResult(read.Tag, pcResult with
+                {
+                    Success = false,
+                    Error = "PC read failed; EPC write was not attempted. " + pcResult.Error,
+                });
+            }
+
+            ushort pc = pcResult.ReadData[0];
+            int oldLength = pc >> 11;
+            ushort pointer = 2;
+            IReadOnlyList<ushort> payload = words;
+            if (oldLength != words.Length)
+            {
+                pointer = 1;
+                payload = [(ushort)((pc & 0x07ff) | (words.Length << 11)), .. words];
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            var written = await ExecuteTagAccessGateHeldAsync([new WriteTagRequest
+            {
+                Selection = target, AntennaId = antennaId, AccessPassword = accessPassword,
+                MemoryBank = TagMemoryBank.ElectronicProductCode, WordPointer = pointer, WriteData = payload,
+            }], sequence: false, timeout, cancellationToken).ConfigureAwait(false);
+            var result = written.Operations.Single(static op => op.OpSpecID == 1);
+            if (result.Success && result.WordsWritten != payload.Count)
+            {
+                result = result with { Success = false, Error = "EPC write reported an incomplete word count; inspect the tag before retrying." };
+            }
+            return new TagAccessResult(written.Tag, result);
+        }
+        finally
+        {
+            _connection.OperationGate.Release();
+        }
+    }
 
     /// <summary>Locks memory or passwords on matching Gen2 RFID tags.</summary>
     public Task<TagAccessResult> LockTagMemoryAsync(
@@ -3273,16 +3580,6 @@ public sealed class LlrpReader : IAsyncDisposable
         }
     }
 
-    private void EnsureManagedStateSynchronized()
-    {
-        if (!IsManagedStateSynchronized)
-        {
-            throw new InvalidOperationException(
-                "The reader resource observation is not synchronized. Call " +
-                $"{nameof(SynchronizeStateAsync)} when an up-to-date observation is required.");
-        }
-    }
-
     private static void ValidateTakeoverPolicy(ResourceTakeoverPolicy takeoverPolicy)
     {
         if (takeoverPolicy is not ResourceTakeoverPolicy.PreserveForeign and not ResourceTakeoverPolicy.ReplaceAll)
@@ -3296,7 +3593,6 @@ public sealed class LlrpReader : IAsyncDisposable
         _resources.InvalidateDeployment();
         CompleteActiveInventorySession();
         _state.SetRuntime(ReaderOperationState.Idle, ReaderResourceMode.StateUnknown);
-        _state.ManagedSynchronized = false;
         _state.MarkObservationStale();
 
     }
@@ -3327,7 +3623,6 @@ public sealed class LlrpReader : IAsyncDisposable
         EnsureNoPlanLifecycle();
         CompleteActiveInventorySession();
         _state.SetRuntime(ReaderOperationState.Idle, ReaderResourceMode.StateUnknown);
-        _state.ManagedSynchronized = false;
         _state.MarkObservationStale();
 
     }
@@ -3423,7 +3718,6 @@ public sealed class LlrpReader : IAsyncDisposable
 
     private void ClearDesiredManagedState()
     {
-        _state.CurrentInventory = null;
         ReaderSettings? desired = _state.Desired;
         _state.Desired = desired is null ? null : desired with { Inventory = null };
         _state.SetOperation(ReaderOperationState.Idle);
@@ -3453,10 +3747,8 @@ public sealed class LlrpReader : IAsyncDisposable
             _reports.ResetConnection();
             _events.ResetConnection();
             CompleteActiveInventorySession();
-            _state.ManagedSynchronized = false;
             _state.ResetObservation();
             _state.SetRuntime(ReaderOperationState.Idle, ReaderResourceMode.Idle);
-            _state.CurrentInventory = null;
         }
     }
 
@@ -3518,17 +3810,17 @@ public sealed class LlrpReader : IAsyncDisposable
             bool hasForeign = !matches
                 ? roSpecs.Count != 0 || accessSpecs.Count != 0
                 : roSpecs.Any(item => adapter.GetRoSpecId(item) != claim!.Identity.RoSpecId) ||
-                    accessSpecs.Any(item => adapter.GetAccessSpecId(item) != claim!.Identity.AccessSpecId);
+                    accessSpecs.Any(item => !claim!.Identity.AccessSpecIds.Contains(adapter.GetAccessSpecId(item)));
             InventoryRuntimeState? managedRoState = null;
-            bool? managedAccessEnabled = null;
+            var managedAccessStates = new Dictionary<uint, bool>();
             if (matches)
             {
                 var ro = roSpecs.Single(item => adapter.GetRoSpecId(item) == claim!.Identity.RoSpecId);
                 managedRoState = adapter.GetRoSpecRuntimeState(ro);
-                if (claim!.Identity.AccessSpecId is uint accessId)
+                foreach (uint accessId in claim!.Identity.AccessSpecIds)
                 {
                     var access = accessSpecs.Single(item => adapter.GetAccessSpecId(item) == accessId);
-                    managedAccessEnabled = InventoryPlanGraph.AccessMetadata(access).State != 0;
+                    managedAccessStates.Add(accessId, InventoryPlanGraph.AccessMetadata(access).State != 0);
                 }
             }
             var snapshot = new ReaderResourceSnapshot(
@@ -3539,7 +3831,7 @@ public sealed class LlrpReader : IAsyncDisposable
                 DateTimeOffset.UtcNow)
             {
                 ManagedRoSpecState = managedRoState,
-                ManagedAccessSpecEnabled = managedAccessEnabled,
+                ManagedAccessSpecStates = new System.Collections.ObjectModel.ReadOnlyDictionary<uint, bool>(managedAccessStates),
             };
             if (!_state.TryPublishObservation(observationGeneration, snapshot))
             {
@@ -3550,20 +3842,13 @@ public sealed class LlrpReader : IAsyncDisposable
             // graph is still useful evidence of a foreign or missing definition.
             if (claim is not null && !matches && _resources.TryInvalidateConfirmed(claim))
             {
-                _state.CurrentInventory = null;
-                _state.ManagedSynchronized = false;
                 if (_inventory.Active is not { OwnsResource: false })
                 {
                     CompleteActiveInventorySession();
                     _state.SetRuntime(ReaderOperationState.Idle, ReaderResourceMode.StateUnknown);
                 }
             }
-            if (reconcileRuntime && _resources.Confirmed?.Identity is not { IsCallerAuthored: false })
-            {
-                // A previous expert write can have revoked authority before this readback.
-                // Do not retain the old Settings projection after explicit observation.
-                _state.CurrentInventory = null;
-            }
+
             if (attachedStart is not null)
             {
                 // A START acknowledgement or a later readback must not resurrect
@@ -3595,10 +3880,8 @@ public sealed class LlrpReader : IAsyncDisposable
                         // A Plan retains its cleanup handle even when its execution ends
                         // or the reader disables it. Triggered Settings remain armed.
                         PublishStartedInventory(session, callerAuthored, state,
-                            executionEnded: state == InventoryRuntimeState.Enabled, _state.CurrentInventory);
-                        // Definition authority and actual inventory execution are independent of
-                        // whether the confirmed AttachedData AccessSpec is still enabled.
-                        _state.ManagedSynchronized = !callerAuthored && !snapshot.HasManagedAccessStateMismatch;
+                            executionEnded: state == InventoryRuntimeState.Enabled, claim.Graph.StartTrigger);
+
                     }
                 }
             }
@@ -3619,7 +3902,7 @@ public sealed class LlrpReader : IAsyncDisposable
 
         var adapter = GetProtocolAdapter();
         var ro = roSpecs.Single(item => adapter.GetRoSpecId(item) == claim.RoSpecId);
-        var ownedAccess = accessSpecs.Where(item => adapter.GetAccessSpecId(item) == claim.AccessSpecId).ToArray();
+        var ownedAccess = accessSpecs.Where(item => claim.AccessSpecIds.Contains(adapter.GetAccessSpecId(item))).ToArray();
         var actual = adapter.ParseManagedRoSpec(this, ro, ownedAccess);
         if (!ReferenceEquals(AppliedInventory, claim))
         {
@@ -3634,7 +3917,7 @@ public sealed class LlrpReader : IAsyncDisposable
     private async Task RollbackDeploymentAsync(ResourceCoordinator.Deployment deployment, long generation)
     {
         if (!IsConnected || !_resources.IsCurrentGeneration(generation) ||
-            (!deployment.RoAdded && !deployment.AccessAdded))
+            (!deployment.RoAdded && deployment.AddedAccessIds.Count == 0))
         {
             return;
         }
@@ -3642,23 +3925,27 @@ public sealed class LlrpReader : IAsyncDisposable
         {
             var graph = deployment.Graph;
             var adapter = GetProtocolAdapter();
-            bool removeRo = false, removeAccess = false;
+            bool removeRo = false;
+            var removeAccessIds = new List<uint>();
             if (deployment.RoAdded)
             {
                 var ro = (await _roSpecService.GetAllCoreAsync(CancellationToken.None).ConfigureAwait(false))
                     .SingleOrDefault(item => adapter.GetRoSpecId(item) == graph.RoSpecId);
                 removeRo = ro is not null && graph.MatchesRoDefinition(ro, adapter.Version, _registry);
             }
-            if (deployment.AccessAdded && graph.AccessSpecId is uint accessId)
+            foreach (uint accessId in deployment.AddedAccessIds)
             {
                 var access = (await _accessSpecService.GetAllCoreAsync(CancellationToken.None).ConfigureAwait(false))
                     .SingleOrDefault(item => adapter.GetAccessSpecId(item) == accessId);
-                removeAccess = access is not null && graph.MatchesAccessDefinition(access, adapter.Version, _registry);
+                if (access is not null && graph.MatchesAccessDefinition(access, adapter.Version, _registry))
+                {
+                    removeAccessIds.Add(accessId);
+                }
             }
             if (IsConnected && _resources.IsCurrentGeneration(generation))
             {
-                await _resources.RemoveGraphAsync(graph.RoSpecId, graph.AccessSpecId,
-                    removeRo, removeAccess, CancellationToken.None).ConfigureAwait(false);
+                await _resources.RemoveGraphAsync(graph.RoSpecId, removeAccessIds,
+                    removeRo, CancellationToken.None).ConfigureAwait(false);
             }
         }
         catch (Exception cleanupFailure)
@@ -3785,11 +4072,11 @@ public sealed class LlrpReader : IAsyncDisposable
             uint? roSpecId = notification.RoSpecId;
             if (_resources.ScopedAuthority is { } authority)
             {
-                if (authority.RoSpecId == roSpecId && AppliedInventory is { IsCallerAuthored: true } &&
+                if (authority.RoSpecId == roSpecId && _resources.Confirmed is { Identity.IsCallerAuthored: true } planClaim &&
                     (session is { OwnsResource: true } && session.RoSpecId == roSpecId ||
                      session is null && authority.Lifetime == InventoryResourceLifetime.RetainOnStop))
                 {
-                    PublishStartedInventory(session, callerAuthored: true, nextState, notification.ExecutionEnded, settings: null);
+                    PublishStartedInventory(session, callerAuthored: true, nextState, notification.ExecutionEnded, planClaim.Graph.StartTrigger);
                 }
                 return;
             }
@@ -3812,13 +4099,13 @@ public sealed class LlrpReader : IAsyncDisposable
                 return;
             }
 
-            if (AppliedInventory is not { IsCallerAuthored: false } claim || claim.RoSpecId != roSpecId ||
+            if (_resources.Confirmed is not { Identity.IsCallerAuthored: false } claim || claim.Identity.RoSpecId != roSpecId ||
                 (session is not null && session.RoSpecId != roSpecId))
             {
                 return;
             }
 
-            PublishStartedInventory(session, callerAuthored: false, nextState, notification.ExecutionEnded, _state.CurrentInventory);
+            PublishStartedInventory(session, callerAuthored: false, nextState, notification.ExecutionEnded, claim.Graph.StartTrigger);
         }
     }
 
@@ -3887,7 +4174,18 @@ public sealed class LlrpReader : IAsyncDisposable
             contributor.Contribute(context, values);
         }
 
-        return translated.Report with { Extensions = values.Build() };
+        var report = translated.Report with { Extensions = values.Build() };
+        var confirmed = _resources.Confirmed;
+        if (confirmed is not null && report.AccessSpecId is uint id &&
+            confirmed.Graph.AccessSpecs.TryGetValue(id, out var definition))
+        {
+            var projected = TagTidProjector.Project(report, definition);
+            if (ReferenceEquals(confirmed, _resources.Confirmed))
+            {
+                return projected;
+            }
+        }
+        return report;
     }
 
     private void ThrowIfDisposed()

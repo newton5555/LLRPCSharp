@@ -34,7 +34,7 @@ await foreach (TagReport report in session.ReadReportsAsync())
     Console.WriteLine(report.Epc);
 }
 
-await reader.StopAsync();
+await reader.StopInventoryAsync();
 ```
 
 `ValidateSettingsAsync()` can be called before `ApplySettingsAsync()` and does

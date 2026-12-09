@@ -56,10 +56,7 @@ public sealed class ImpinjExtensionTests
                     {
                         GpiDebounce = [new ImpinjGpiDebounceSetting(1, 250)],
                     },
-                    [ImpinjReaderFacts.ExtensionKey] = new ImpinjReaderFacts
-                    {
-                        TemperatureCelsius = 35,
-                    },
+
                 },
             },
             Inventory = new InventorySettings
@@ -84,8 +81,7 @@ public sealed class ImpinjExtensionTests
 
         Assert.Contains("\"schemaVersion\": 1", json, StringComparison.Ordinal);
         Assert.IsType<ImpinjReaderConfiguration>(restored.Configuration.Extensions[ImpinjReaderConfiguration.ExtensionKey]);
-        var facts = Assert.IsType<ImpinjReaderFacts>(restored.Configuration.Extensions[ImpinjReaderFacts.ExtensionKey]);
-        Assert.Equal((short)35, facts.TemperatureCelsius);
+        Assert.DoesNotContain(ImpinjReaderFacts.ExtensionKey, restored.Configuration.Extensions.Keys);
         var reports = Assert.IsType<ImpinjInventoryReportOptions>(restored.Inventory!.Extensions[ImpinjInventoryReportOptions.ExtensionKey]);
         Assert.True(reports.IncludeSerializedTid);
         Assert.True(reports.IncludePeakRssi);
@@ -93,6 +89,49 @@ public sealed class ImpinjExtensionTests
         Assert.Equal(ImpinjInventorySearchType.Single_Target, control.InventorySearchMode);
     }
 
+    [Fact]
+    public void ReaderConfigurationReadback_SeparatesImpinjFactsAndWritableSettings()
+    {
+        var extension = ImpinjReaderExtension.Instance;
+        var builder = new ReaderConfigurationReadbackBuilder();
+        extension.ContributeQuery(new ReaderSettingsContributionContext(new ReaderConfiguration(),
+            [new ImpinjReaderTemperature(35, []), new ImpinjSubRegulatoryRegion((ImpinjRegulatoryRegion)1, []),
+             new ImpinjGPIDebounceConfiguration(1, 250, [])]), builder);
+
+        var configuration = new ReaderConfiguration { Extensions = builder.BuildConfiguration() };
+        var status = builder.BuildStatus();
+        var facts = Assert.IsType<ImpinjReaderFacts>(status[ImpinjReaderFacts.ExtensionKey]);
+        Assert.Equal((short)35, facts.TemperatureCelsius);
+        Assert.Equal((ImpinjRegulatoryRegion)1, facts.RegulatoryRegion);
+        Assert.DoesNotContain(ImpinjReaderFacts.ExtensionKey, configuration.Extensions.Keys);
+        Assert.DoesNotContain(ImpinjReaderConfiguration.ExtensionKey, status.Keys);
+        var parameter = Assert.IsType<ImpinjGPIDebounceConfiguration>(Assert.Single(extension.BuildApplyParameters(configuration)));
+        Assert.Equal(250u, parameter.GPIDebounceTimerMSec);
+        var json = ReaderSettingsSerializer.SerializeToJson(new ReaderSettings { Configuration = configuration }, [extension]);
+        Assert.DoesNotContain(ImpinjReaderFacts.ExtensionKey, json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ReaderFacts_AreRejectedInWritableSettingsAndLegacyJson()
+    {
+        var extension = ImpinjReaderExtension.Instance;
+        var configuration = new ReaderConfiguration
+        {
+            Extensions = new Dictionary<string, object?>
+            {
+                [ImpinjReaderFacts.ExtensionKey] = new ImpinjReaderFacts { TemperatureCelsius = 35 },
+            },
+        };
+        Assert.Throws<ArgumentException>(() => extension.BuildApplyParameters(configuration));
+        Assert.Throws<NotSupportedException>(() =>
+            ReaderSettingsSerializer.SerializeToJson(new ReaderSettings { Configuration = configuration }, [extension]));
+
+        var json = ReaderSettingsSerializer.SerializeToJson(new ReaderSettings(), [extension]);
+        var document = System.Text.Json.Nodes.JsonNode.Parse(json)!;
+        document["settings"]!["configuration"]!["extensions"]![ImpinjReaderFacts.ExtensionKey] =
+            System.Text.Json.Nodes.JsonNode.Parse("""{"version":1,"value":{"temperatureCelsius":35}}""");
+        Assert.Throws<NotSupportedException>(() => ReaderSettingsSerializer.DeserializeFromJson(document.ToJsonString(), [extension]));
+    }
     [Fact]
     public void ReaderConfiguration_CompilesTypedImpinjExtensionParameters()
     {

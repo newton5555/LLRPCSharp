@@ -1,5 +1,79 @@
 # 当前状态
 
+### V3 final public API design freeze review
+
+Zebra typed inventory builder completes the vendor entrypoint alignment. Source declaration index regenerated (165 public types, 2332 lines). Full solution Release build clean; all 16 non-hardware projects 735 passing, no failures/skips. Public-only external consumer examples compiled cleanly. Public design ready as freeze baseline, with explicit maintainer review required for subsequent contract changes. Independent review, CLI/Demo acceptance, dedicated cross-version and physical device/tag testing, packaging and release approval remain open. No physical execution or source commit/push.
+
+### V3 independent buffers and concurrency contract
+
+Independent positive TagReportCapacity and ReaderEventCapacity options and builder methods; all three defaults remain 1024. Reader/session report and observational event capacity wiring verified. Public guide documents overflow policies, ownership, threading, cancellation and reconnect. SDK/Interop/CLI/Impinj/Zebra 298/63/37/34/6 (438 passing); full solution clean. Prior full baseline 726, remaining tests not rerun and hardware not executed.
+
+### V3 structured errors
+
+Added LlrpResourceConflictException with reason and implicated ID lists; protocol operation exceptions expose nullable StatusName. Error/recovery guide distinguishes tag results, task exceptions and background events. All 16 non-hardware test projects passed (726 tests); complete solution builds cleanly. Hardware not executed.
+
+### V3 independent validation and settings observation
+
+Independent configuration and inventory validation APIs share diagnostics with combined settings validation. ReaderSettingsSnapshot uses Settings, Status and Resources; internal reverse projection remains. SDK/Interop/CLI/Impinj/Zebra 289/63/37/34/6 (429 passing), complete solution clean; hardware not run.
+
+### V3 tag report convenience
+
+Tid/TidHex project only known matching successful zero-offset TID reads. Unknown, failed or ambiguous reads retain raw results with empty TID; vendor serialized TID is separate. AccessOperationResults and Extensions normalize null to empty. TagTimestamp adds nullable UTC and uptime conversions. SDK/Interop/CLI 288/63/37 (388 passing); complete solution builds cleanly, hardware not executed.
+
+### V3 inventory entrypoint review
+
+PrepareInventoryAsync deploys disabled Settings resources without applying device configuration. Reader-level StopInventoryAsync and RequestTagReportsAsync replace the less explicit names; session/ROSpec StopAsync remain. SDK/Interop/CLI 282/63/37 (382 passing), full solution build clean; hardware not run.
+
+### V3 tag selection and EPC convenience
+
+TagSelection factories, result projections and WriteEpcAsync are implemented. EPC writing reads PC, preserves non-length bits and uses a conservative 29-word limit, with no atomic write or verification guarantee. All 16 non-hardware suites passed (714 tests, no skips/failures); solution builds cleanly. No hardware execution.
+
+### V3 TID convenience API
+
+ReadTidAsync is the one-shot TID read wrapper over ReadTagMemoryAsync. WithTid replaces the inventory builder ReadTid method and configures continuous attached reads. SDK/Interop/CLI 273/63/37 (373 passing, no skips). Physical tag coverage is not verified.
+
+### V3 ordinary API usability corrections
+
+StartPreparedInventoryAsync replaces the no-argument/CT-only StartInventoryAsync overload. AttachedData/ReadTid uses continuous AccessSpecs and inventory-report timing across all three wire versions; one-shot tag access remains finite. Added eight fluent RF and trigger/duration methods. StartExistingRoSpecAsync rejects confirmed deployments and non-Null start triggers; automatic expert resources can use observation-only attachment when running. API guide and declaration index updated. SDK 271, Interop 63, CLI 37 (371 passed, zero skips); complete solution build zero warnings/errors. Prior 698-test complete software baseline was not fully rerun; hardware not executed.
+
+### V3 public API design review
+
+The three-level public contract (Simple, Advanced, Expert) is enumerated in [V3 public API](guides/v3-public-api.md) and the [complete declaration index](guides/v3-public-api-reference.md). Plans support multiple AccessSpecs by ID; running exclusive Plans can borrow safe temporary tag access; AttachInventoryAsync observes one existing external execution without device writes on stop. The public identity and observation collections replace singular access members. All 16 non-hardware test projects passed (698 tests, zero failures/skips); complete solution build passed with zero warnings/errors. Hardware not run. The interface inventory is ready for maintainer review, with documented finite-resource, device-race and cross-version limitations. Independent review, CLI/Demo and physical acceptance remain release gates.
+
+### V3 Settings to Plan transition
+
+StartInventoryPlanAsync can replace an exclusive, fully disabled confirmed Settings graph by exact IDs without requiring a second ROSpec slot or deleting foreign resources. Foreign, changed and running graphs reject before mutation. Partial old-graph deletion prevents new deployment, retains old intent and requires explicit release of uncertain Plan authority. SDK/Interop/CLI 254/63/37 (354 passing). Hardware and remaining three-layer compatibility work are pending.
+
+### V3 Simple/Advanced trigger parity
+
+Managed Plans now support the same four standard start trigger kinds as Settings. Lifecycle decisions derive from the accepted protocol graph. Automatic triggers arm associated access before enabling the ROSpec, without explicit START_ROSPEC; repeating executions stay armed. Six new scripted 1.0.1 red/green cases passed; SDK/Interop/CLI 248/63/37 (348). Multiple AccessSpecs, tag access on scoped plans, transitions and hardware acceptance remain open.
+
+### V3 vendor configuration and observations
+
+Impinj reader facts are projected to ReaderPeripheralStatus.Extensions, not ReaderConfiguration.Extensions. Impinj facts are no longer valid settings JSON or writable configuration values. Zebra readback projects its existing configuration fields; Seuic defaults remain unchanged. SDK/Interop/CLI/Impinj/Zebra extension suites passed 242/63/37/34/6 (382 total); solution builds cleanly. The Simple/Advanced/Expert interoperability review remains open before API freeze, including trigger parity, explicit resource transitions and high-level tag access on caller-authored plans.
+
+### V3 resource API consolidation
+
+ObserveResourcesAsync is the sole paired observation API; DeleteAllResourcesAsync(ReplaceAll) is the explicit all-resource deletion API; ClearInventorySettingsAsync replaces ClearManagedSettingsAsync. Removed legacy synchronization flag and exposed InventorySession.IsCompleted. Combined delete rejects scoped Plan authority before mutation and invalidates claims on partial failure. SDK 242, Interop 63, CLI 37 passing (342 total); five duplicate removed-interface cases consolidated and two regressions added. Complete solution builds without warnings/errors. Vendor contract and final API freeze remain pending; no hardware run.
+
+### V3 configuration and peripheral status
+
+QueryConfigurationAsync now returns ReaderConfigurationSnapshot with Configuration and Status from one GET_READER_CONFIG. QuerySettingsAsync also returns Status. The three standard protocol adapters project antenna RF configuration separately from antenna properties and GPI state. Only the writable projection is accepted by ApplyConfigurationAsync; standard antenna properties/GPI configuration writes remain outside that API. Vendor extension facts are still a separate review topic. Current regression: SDK 245, Interop 63, CLI 37, all passing. LiveSmoke and the complete solution compile in Windows Release with zero errors/warnings; hardware tests were not run.
+
+
+### V3 applied and observed state
+
+On next/v3, AppliedInventory.SourceSettings carries the submitted high-level inventory intent with the confirmed deployment claim. CurrentInventorySettings and its separate store are removed. Claim loss immediately removes the applied source without deleting DesiredSettings. Plan and attached sessions do not fabricate Settings. ResourceObservation.HasForeignResources is nullable and only reports a value for a synchronized observation; stale historical facts remain in Snapshot. CLI status consumes grouped RuntimeState and ResourceObservation records. SDK/Interop/CLI: 344 passing tests (244/63/37), no skips; full solution and physical acceptance remain pending.
+
+### V3 explicit inventory redeployment
+
+On next/v3, StartInventoryAsync() starts only a confirmed retained deployment. RedeployInventoryAsync(policy) explicitly rebuilds retained Settings intent with a required takeover policy. The former policy-only StartInventoryAsync overload is removed; Live Shell uses the new redeploy API for --replace-all without a new Settings source. PreserveForeign rejects unclaimed same-ID definitions, and a missing intent rejects before sending commands. The SDK/Interop/CLI regression total is 340 passing tests (240/63/37), no skips; no full solution or physical acceptance is implied.
+
+### V3 independent configuration API
+
+On the development branch next/v3 (not released), QueryConfigurationAsync reads only device configuration, and ApplyConfigurationAsync validates and writes configuration independently of inventory. The combined Settings workflow remains available. These paths share the existing ConfigurationService. Neither deploys or takes over ROSpec/AccessSpec resources. Standard read-only status fields are not transmitted on apply. Desired configuration is updated only after success, while existing inventory intent is retained. The current scripted SDK/Interop/CLI regression result is 337 passing tests, zero skipped; this is not full solution or physical acceptance.
+
+
 > 基准日期：2026-08-31
 
 本文档只记录当前实现事实。开发计划见 [roadmap.md](roadmap.md)，用户入口见
@@ -100,8 +174,8 @@ LLRP 服务。
   `ResourceTakeoverPolicy.PreserveForeign`，只替换 SDK 自有 ROSpec 14150、
   AccessSpec 14151 和可追踪临时资源；Raw/专家写入只使观测 Stale/Unknown，
   不清空 DesiredState。显式 `ReplaceAll` 才使用 LLRP id=0 删除全部标准资源。
-  `SynchronizeStateAsync()` 只刷新设备快照，不是托管 API 的前置条件。
-- `PrepareInventoryTakeoverAsync(ResourceTakeoverPolicy.ReplaceAll)` 提供显式的
+  `ObserveResourcesAsync()` 只刷新设备快照，不是托管 API 的前置条件。
+- `DeleteAllResourcesAsync(ResourceTakeoverPolicy.ReplaceAll)` 提供显式的
   全量盘点接管前置步骤：先用 LLRP id=0 清理全部标准 ROSpec/AccessSpec，再交给上层
   查询或部署新的托管盘点；传入 `PreserveForeign` 会直接拒绝，避免误用破坏性接管。
 - 高层事务的默认请求超时为 30 秒；超时异常会包含请求消息 ID、请求/期望响应类型和

@@ -1,4 +1,48 @@
 # Reader SDK Programmer’s Guide (`LlrpSdk`)
+For the next/v3 design review, see [V3 public API](v3-public-api.md) and the [complete declaration index](v3-public-api-reference.md).
+
+
+### V3 resource API consolidation
+
+- ObserveResourcesAsync replaces SynchronizeStateAsync. It returns the observed resource graph while reconciling local runtime and definition authority. It does not claim foreign resources or overwrite desired intent.
+- DeleteAllResourcesAsync(ResourceTakeoverPolicy.ReplaceAll) replaces PrepareInventoryTakeoverAsync. Stop and clear a scoped Plan or explicitly release it first. The operation sends destructive standard resource deletion commands without a preliminary GET; partial failure invalidates the local claim, retains desired Settings, and marks observation stale.
+- ClearInventorySettingsAsync replaces ClearManagedSettingsAsync; it removes the confirmed Settings graph and clears its retained inventory intent, not device configuration.
+- IsManagedStateSynchronized is removed. Inspect AppliedInventory, ResourceObservation.State and Snapshot.HasManagedAccessStateMismatch independently; a stale observation cannot be treated as a current mismatch result.
+- InventorySession.IsCompleted is public. Completion describes the local handle, not proof of device resource removal; buffered reports can remain.
+
+### V3 state access
+
+Use the four distinct state contracts rather than treating device readback as editable intent:
+
+| Property | Meaning |
+|---|---|
+| DesiredSettings | Retained requested intent, not proof of deployment |
+| AppliedInventory | Confirmed local deployment claim, including SourceSettings for SDK-compiled intent |
+| ResourceObservation | Last resource snapshot with its freshness; HasForeignResources is nullable |
+| RuntimeState | Coherent local operation and resource mode |
+
+CurrentInventorySettings is removed: use reader.AppliedInventory?.SourceSettings. A lost claim no longer leaves a separate stale source-settings projection. Caller-authored Plans and attached ROSpec sessions have no high-level source intent. Read-only observations are independent of the stored intent, and each record is a separate publication rather than one atomic device-state snapshot.
+
+
+### V3 independent configuration API
+
+Available on next/v3, not the v2 release line. Use the independent configuration APIs when you do not intend to deploy or inspect inventory:
+
+```csharp
+ReaderConfigurationSnapshot readback = await reader.QueryConfigurationAsync();
+ReaderConfiguration configuration = readback.Configuration;
+await reader.ApplyConfigurationAsync(configuration with
+{
+    Keepalive = new KeepaliveConfiguration
+    {
+        TriggerType = KeepaliveTriggerType.Periodic,
+        IntervalMs = 5000,
+    },
+});
+```
+
+This is a full high-level configuration write, not a sparse patch. Standard peripheral observations are separate: readback.Status.Antennas and readback.Status.Gpis. QuerySettingsAsync also returns Status. Apply only Configuration, never Status. Antenna properties without an RF configuration do not create writable antenna entries. Vendor observations are available in readback.Status.Extensions. ImpinjReaderFacts is no longer a writable configuration extension; remove impinj.facts from older settings exports before importing. Use SetGpoAsync for a targeted single-port write. QuerySettingsAsync/ApplySettingsAsync remain the combined workflow; ObserveResourcesAsync reads the resource graph. Device configuration can affect RF/reporting behavior, and a reader may reject a write during inventory. No ROSpec/AccessSpec redeployment or implicit ownership transfer is performed by these independent APIs.
+
 
 `LlrpSdk` 是参考 **Impinj Octane SDK** 理念重新实现的托管高层 API。通过 `LlrpReader`，应用程序可直接管理连接、配置天线/功率、启动盘点以及执行标签内存操作，无需手动组装底层的 `ROSpec` 或 `AccessSpec` 消息。
 
@@ -27,7 +71,7 @@ Console.WriteLine($"默认盘点天线列表: {string.Join(", ", defaults.Settin
 await reader.ApplySettingsAsync(defaults.Settings);
 
 // 3. 启动盘点并消费标签数据
-await using var session = await reader.StartInventoryAsync();
+await using var session = await reader.StartPreparedInventoryAsync();
 await foreach (TagReport tag in session.ReadReportsAsync())
 {
     Console.WriteLine($"[天线 {tag.AntennaId}] EPC: {tag.EpcHex} | RSSI: {tag.PeakRssi} dBm");
@@ -88,10 +132,10 @@ await reader.ApplySettingsAsync(customSettings);
 
 ## 4. 标签实时盘点 (Inventory Stream)
 
-通过 `StartInventoryAsync()` 获取独立的 `InventorySession`，该会话支持通过 `await foreach` 异步迭代器实时消费 `TagReport`：
+通过 `StartPreparedInventoryAsync()` 获取独立的 `InventorySession`，该会话支持通过 `await foreach` 异步迭代器实时消费 `TagReport`：
 
 ```csharp
-await using InventorySession session = await reader.StartInventoryAsync();
+await using InventorySession session = await reader.StartPreparedInventoryAsync();
 
 await foreach (TagReport tag in session.ReadReportsAsync())
 {
@@ -145,9 +189,9 @@ await using var session = await reader.StartInventoryAsync(saved);
 
 ```csharp
 ReaderSettingsSnapshot snapshot = await reader.QuerySettingsAsync();
-if (snapshot.ManagedRoSpec is { } managed)
+if (snapshot.Settings.Inventory is { } inventory)
 {
-    await using var session = await reader.StartInventoryAsync(managed.Inventory);
+    await using var session = await reader.StartInventoryAsync(inventory);
 }
 ```
 
@@ -155,14 +199,15 @@ if (snapshot.ManagedRoSpec is { } managed)
 
 ```csharp
 await reader.ApplySettingsAsync(settings);          // 部署（含 Inventory 意图），不启动
-await using var session = await reader.StartInventoryAsync();  // 启动已部署资源
+await using var session = await reader.StartPreparedInventoryAsync();  // 启动已部署资源
 ```
 
 **④ 设备断电重启后的恢复**：
 
 设备上的 ROSpec/AccessSpec 是易失资源（LLRP 不强制设备持久化，Impinj 实测断电重启后不保留）。如果仍使用同一个
-`LlrpReader` 实例，SDK 会保留 `DesiredSettings`；重连同步发现 14150 消失后，无参 `StartInventoryAsync()` 会按该意图
-重新部署并启动。若是新建了 SDK 实例或 DesiredSettings 已被清除，则需要从本地配置重新部署：
+`LlrpReader` 实例，SDK 会保留 `DesiredSettings`，但重连后不会自动认领残留资源。V3 的`StartPreparedInventoryAsync()`
+仅启动已经确认的部署；需要重建时，显式调用 `RedeployInventoryAsync(ResourceTakeoverPolicy.PreserveForeign)`。
+若需要删除全部标准资源，必须显式选择 `ReplaceAll`。若是新建 SDK 实例或 DesiredSettings 已被清除，则从本地配置重新部署：
 
 ```csharp
 // 设备重启后：从本地文件重新部署并启动
@@ -170,7 +215,7 @@ InventorySettings saved = InventorySettingsSerializer.LoadFromFile("inventory.js
 await using var session = await reader.StartInventoryAsync(saved);
 ```
 
-> ⚠️ 注意：带 Inventory 意图的部署默认使用 `ResourceTakeoverPolicy.PreserveForeign`，只替换 SDK 保留的 ROSpec 14150、AttachedData AccessSpec 14151 及 SDK 自己的临时资源，保留其他应用资源。无参 `StartInventoryAsync()` 会启动、恢复或按保留的 DesiredSettings 重建 SDK 托管资源，但不会隐式全量删除。
+> 注意：带 Inventory 意图的部署默认使用 `ResourceTakeoverPolicy.PreserveForeign`，只替换具有已确认管理权的资源，保留其他应用资源。固定 ID 本身不代表管理权。`StartPreparedInventoryAsync()` 不重建资源；原有 `StartInventoryAsync(ResourceTakeoverPolicy)` 重载在 V3 中已删除。需要从保留意图重建时使用 `RedeployInventoryAsync(policy)`。
 
 **⑤ 非托管操作后的观测与恢复**：如果应用通过 `reader.Protocol`、`reader.RoSpecs` 或
 `reader.AccessSpecs` 使用了修改类资源接口，SDK 会把设备观测标为 Stale/Unknown，但保留 DesiredState。
@@ -178,10 +223,10 @@ await using var session = await reader.StartInventoryAsync(saved);
 
 专家接口允许直接操作 `LlrpReader.ManagedInventoryRoSpecId`（14150）和
 `ManagedInventoryAttachedDataAccessSpecId`（14151）；它们不是专家控制面的禁用 ID，但写入会立即结束当前
-托管 session 并使观测失效。下一次托管启动会根据保留的 DesiredSettings 重新协调或重建这些资源。
+托管 session 并使观测失效。只有显式重新部署才会根据保留的 DesiredSettings 重建资源；查询不会重新获得管理权。
 
-- 需要查看设备现状：调用 `SynchronizeStateAsync()`，它只刷新 ROSpec/AccessSpec 快照和
-  `CurrentInventorySettings`，不清空 DesiredState，也不会把 foreign/专家资源静默变成 SDK 所有；
+- 需要查看设备现状：调用 `ObserveResourcesAsync()`，它只刷新 ROSpec/AccessSpec 快照和
+  资源运行状态，不清空 DesiredSettings，也不会把 foreign/专家资源静默变成 SDK 所有；
 - 需要继续托管盘点：直接调用 `StartInventoryAsync(desiredInventory)` 或带 `Inventory` 的 `ApplySettingsAsync(desiredSettings)`，不需要先同步，默认保留 foreign 资源；
 - 需要验证专家/Raw 创建的 ROSpec：调用 `StartExistingRoSpecAsync(roSpecId)`，会检查、Enable、Start 指定 ID，并返回正常 `InventorySession`，停止时保留该 ROSpec。
 
@@ -192,7 +237,7 @@ ROSpec/AccessSpec。仅修改 Reader 全局配置而不提供 `Inventory` 不会
 如果设备上已有正在运行的盘点，而应用必须在查询或重新部署前先静音并全量接管，可以显式调用：
 
 ```csharp
-await reader.PrepareInventoryTakeoverAsync(ResourceTakeoverPolicy.ReplaceAll);
+await reader.DeleteAllResourcesAsync(ResourceTakeoverPolicy.ReplaceAll);
 ReaderSettingsSnapshot snapshot = await reader.QuerySettingsAsync();
 ```
 
@@ -210,9 +255,9 @@ ReaderSettingsSnapshot snapshot = await reader.QuerySettingsAsync();
 |---|---|---|
 | **快速/临时盘点** | `StartInventoryAsync(InventorySettings)` | 部署并启动 SDK ROSpec；默认只替换 SDK 自有资源并保留 foreign ROSpec/AccessSpec |
 | **显式全量接管** | `StartInventoryAsync(settings, ReplaceAll)` 或 `ApplySettingsAsync(settings, ReplaceAll)` | 明确确认后删除全部标准资源，再部署 SDK 资源；适合设备资源确实由当前应用独占的场景 |
-| **接管正在运行的盘点** | `PrepareInventoryTakeoverAsync(ReplaceAll)` → 查询/部署 | 先静音并清理全部标准资源，再查询或部署；仅适合当前应用明确独占设备的场景 |
-| **受控部署 + 显式启动** | `ApplySettingsAsync(ReaderSettings)` → `StartInventoryAsync()` | 写入 Reader 配置并部署 SDK 资源（默认 PreserveForeign，保持停止），随后显式启动 |
-| **恢复（断电重启/新会话）** | 见 4.1 三种来源 + 显式传入 | 设备重启后 ROSpec 丢失，无参 `StartInventoryAsync()` 会报错，需应用从本地/default 重新部署 |
+| **接管正在运行的盘点** | `DeleteAllResourcesAsync(ReplaceAll)` → 查询/部署 | 先静音并清理全部标准资源，再查询或部署；仅适合当前应用明确独占设备的场景 |
+| **受控部署 + 显式启动** | `ApplySettingsAsync(ReaderSettings)` → `StartPreparedInventoryAsync()` | 写入 Reader 配置并部署 SDK 资源（默认 PreserveForeign，保持停止），随后显式启动 |
+| **恢复（断电重启/新会话）** | 见 4.1 三种来源 + 显式传入 | 设备重启后 ROSpec 丢失，`StartPreparedInventoryAsync()` 会报错，需应用从本地/default 重新部署 |
 
 两段式对应 Octane 官方用法：`Connect` → `QueryDefaultSettings` → `ApplySettings(settings)`（部署，保持停止）→ `Start()`（显式启动）→ `Stop()`。`Stop` 默认只停用 SDK 会话/ROSpec，不删除 foreign 资源。专家资源 API 在连接 Ready 后直接可用，不需要额外的模式切换。
 
@@ -226,14 +271,7 @@ ReaderSettingsSnapshot snapshot = await reader.QuerySettingsAsync();
 
 ```csharp
 // 先构造标签选择条件:按 EPC 全匹配(96 位,12 字节)
-TagSelection selection = new()
-{
-    MemoryBank = TagMemoryBank.ElectronicProductCode,
-    BitPointer = 32,
-    BitLength = 96,
-    Mask = Enumerable.Repeat((byte)0xFF, 12).ToArray(),
-    Data = Convert.FromHexString("E28011910000000000000001"),
-};
+TagSelection selection = TagSelection.ByEpc("E28011910000000000000001");
 
 TagAccessResult result = await reader.ReadTagMemoryAsync(new ReadTagRequest
 {
@@ -315,7 +353,7 @@ ReaderSettings settings = ReaderSettings.Create(builder => builder
 
 await reader.ApplySettingsAsync(settings);
 
-await using var session = await reader.StartInventoryAsync();
+await using var session = await reader.StartPreparedInventoryAsync();
 await foreach (TagReport tag in session.ReadReportsAsync())
 {
     Console.WriteLine($"EPC: {tag.EpcHex}, TID: {tag.GetSerializedTidHex()}");

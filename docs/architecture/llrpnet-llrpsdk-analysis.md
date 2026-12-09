@@ -357,7 +357,7 @@ builder.TryGetExtension(ImpinjInventoryControlOptions.ExtensionKey, out ImpinjIn
 var settings = new InventorySettingsBuilder()
     .Antennas(1, 2)                          // 天线 1、2
     .ReportEvery(1)                          // 每 N 个标签报告一次(默认 UponNTagsOrEndOfAiSpec 触发)
-    .ReadTid(words: 6)                       // 附带读取 TID(attached data)
+    .WithTid(words: 6)                       // 附带读取 TID(attached data)
     .Build();
 
 // 报告细节(触发方式、包含字段)通过 with 调整:Report 是 InventoryReportSettings record

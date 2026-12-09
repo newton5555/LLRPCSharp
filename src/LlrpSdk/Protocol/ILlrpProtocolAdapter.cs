@@ -30,6 +30,8 @@ internal interface ILlrpProtocolAdapter
 
     public ILlrpParameter CompileTagAccess(uint accessSpecId, uint roSpecId, TagAccessRequest request, bool useBlockWrite = false);
 
+    public ILlrpParameter CompileAttachedRead(uint accessSpecId, uint roSpecId, ReadTagRequest request);
+
     public ILlrpParameter CompileTagAccessSequence(
         uint accessSpecId,
         uint roSpecId,

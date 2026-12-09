@@ -34,6 +34,40 @@ public sealed record TagSelection
 
     /// <summary>Gets whether a matching tag must equal the selected data.</summary>
     public bool Match { get; init; } = true;
+
+    /// <summary>Matches the supplied EPC bits starting after CRC and PC. Does not prove tag uniqueness or EPC length.</summary>
+    public static TagSelection ByEpc(string epc) => MatchHex(epc, TagMemoryBank.ElectronicProductCode, 32);
+
+    /// <summary>Matches the supplied TID bits from word zero. A partial TID may match several tags.</summary>
+    public static TagSelection ByTid(string tid) => MatchHex(tid, TagMemoryBank.Tid, 0);
+
+    /// <summary>Matches any eligible tag. Use only when arbitrary tag selection is intended.</summary>
+    public static TagSelection MatchAll() => new()
+    {
+        BitLength = 1,
+        Mask = new byte[] { 0 },
+        Data = new byte[] { 0 },
+    };
+
+    private static TagSelection MatchHex(string hex, TagMemoryBank bank, ushort pointer)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(hex);
+        if (hex.Length > ushort.MaxValue / 4 || hex.Length % 2 != 0)
+        {
+            throw new ArgumentException("Selection must contain complete hexadecimal bytes within the wire bit-count limit.", nameof(hex));
+        }
+        byte[] data = Convert.FromHexString(hex);
+        byte[] mask = new byte[data.Length];
+        Array.Fill(mask, (byte)0xff);
+        return new TagSelection
+        {
+            MemoryBank = bank,
+            BitPointer = pointer,
+            BitLength = checked((ushort)(data.Length * 8)),
+            Mask = mask,
+            Data = data,
+        };
+    }
 }
 
 /// <summary>Base type for one version-independent, standard C1G2 tag access operation.</summary>
@@ -148,7 +182,14 @@ public sealed record TagAccessOperationResult(
 /// <summary>Represents one tag and the result of the requested access operation.</summary>
 public sealed record TagAccessResult(
     TagReport Tag,
-    TagAccessOperationResult Operation);
+    TagAccessOperationResult Operation)
+{
+    public bool Success => Operation.Success;
+    public IReadOnlyList<ushort> ReadData => Operation.ReadData;
+    /// <summary>Read words in memory order, four uppercase hexadecimal digits per word.</summary>
+    public string ReadDataHex => string.Concat(ReadData.Select(static word => word.ToString("X4", System.Globalization.CultureInfo.InvariantCulture)));
+    public string? Error => Operation.Error;
+}
 
 /// <summary>Represents one tag and all result entries from a completed AccessSpec operation sequence.</summary>
 public sealed record TagAccessSequenceResult(

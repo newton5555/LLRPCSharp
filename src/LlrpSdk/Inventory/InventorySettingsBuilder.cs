@@ -51,6 +51,95 @@ public sealed class InventorySettingsBuilder
         return this;
     }
 
+    /// <summary>Sets the complete RF transmitter tuple for an inventory antenna; indexes are reader-specific.</summary>
+    public InventorySettingsBuilder TransmitPower(ushort antennaId, ushort powerIndex, ushort hopTableId, ushort channelIndex)
+    {
+        return ConfigureAntenna(antennaId, value => value with
+        {
+            TransmitPowerIndex = powerIndex,
+            HopTableId = hopTableId,
+            ChannelIndex = channelIndex,
+        });
+    }
+
+    /// <summary>Sets an inventory antenna's receiver sensitivity index.</summary>
+    public InventorySettingsBuilder ReceiveSensitivity(ushort antennaId, ushort sensitivityIndex) =>
+        ConfigureAntenna(antennaId, value => value with { ReceiverSensitivityIndex = sensitivityIndex });
+
+    private InventorySettingsBuilder ConfigureAntenna(ushort antennaId, Func<InventoryAntennaConfiguration, InventoryAntennaConfiguration> configure)
+    {
+        var antennas = settings.AntennaConfigurations.ToList();
+        int index = antennas.FindIndex(item => item.AntennaId == antennaId);
+        var value = index >= 0 ? antennas[index] : new InventoryAntennaConfiguration { AntennaId = antennaId };
+        if (index < 0)
+        {
+            antennas.Add(configure(value));
+        }
+        else
+        {
+            antennas[index] = configure(value);
+        }
+        settings = settings with { AntennaConfigurations = Array.AsReadOnly(antennas.ToArray()) };
+        return this;
+    }
+
+    /// <summary>Uses explicit START_ROSPEC rather than an automatic trigger.</summary>
+    public InventorySettingsBuilder StartExplicitly()
+    {
+        settings = settings with { StartTrigger = new InventoryStartTrigger() };
+        return this;
+    }
+
+    /// <summary>Starts when the ROSpec is enabled.</summary>
+    public InventorySettingsBuilder StartImmediately()
+    {
+        settings = settings with { StartTrigger = new InventoryStartTrigger { Type = InventoryStartTriggerType.Immediate } };
+        return this;
+    }
+
+    /// <summary>Arms a periodic start trigger.</summary>
+    public InventorySettingsBuilder StartPeriodically(uint periodMilliseconds, uint offsetMilliseconds = 0, DateTimeOffset? startAtUtc = null)
+    {
+        settings = settings with { StartTrigger = new InventoryStartTrigger
+        {
+            Type = InventoryStartTriggerType.Periodic,
+            PeriodMilliseconds = periodMilliseconds,
+            OffsetMilliseconds = offsetMilliseconds,
+            StartAtUtc = startAtUtc,
+        } };
+        return this;
+    }
+
+    /// <summary>Arms a GPI start trigger.</summary>
+    public InventorySettingsBuilder StartOnGpi(ushort portNumber, bool state = true, uint timeoutMilliseconds = 0)
+    {
+        settings = settings with { StartTrigger = new InventoryStartTrigger
+        {
+            Type = InventoryStartTriggerType.Gpi,
+            GpiPortNumber = portNumber,
+            GpiState = state,
+            TimeoutMilliseconds = timeoutMilliseconds,
+        } };
+        return this;
+    }
+
+    /// <summary>Ends each execution after the specified duration in milliseconds.</summary>
+    public InventorySettingsBuilder StopAfter(uint durationMilliseconds)
+    {
+        settings = settings with { StopTrigger = new InventoryStopTrigger
+        {
+            Type = InventoryStopTriggerType.Duration,
+            DurationMilliseconds = durationMilliseconds,
+        } };
+        return this;
+    }
+
+    /// <summary>Uses no automatic stop condition.</summary>
+    public InventorySettingsBuilder StopManually()
+    {
+        settings = settings with { StopTrigger = new InventoryStopTrigger() };
+        return this;
+    }
     public InventorySettingsBuilder ReportEveryTag() => ReportEvery(1);
 
     public InventorySettingsBuilder ReportEvery(ushort tagCount)
@@ -73,7 +162,8 @@ public sealed class InventorySettingsBuilder
         return this;
     }
 
-    public InventorySettingsBuilder ReadTid(
+    /// <summary>Includes continuous TID reads in inventory reports, not a one-shot tag access operation.</summary>
+    public InventorySettingsBuilder WithTid(
         ushort words = 6,
         ushort wordPointer = 0,
         string accessPassword = "00000000") =>

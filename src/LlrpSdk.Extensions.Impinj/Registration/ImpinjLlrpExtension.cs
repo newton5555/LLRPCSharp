@@ -158,8 +158,7 @@ public sealed class ImpinjReaderExtension :
         {
             (ReaderSettingsExtensionScope.Configuration, ImpinjReaderConfiguration.ExtensionKey) =>
                 value is null or ImpinjReaderConfiguration,
-            (ReaderSettingsExtensionScope.Configuration, ImpinjReaderFacts.ExtensionKey) =>
-                value is null or ImpinjReaderFacts,
+
             (ReaderSettingsExtensionScope.Inventory, ImpinjInventoryReportOptions.ExtensionKey) =>
                 value is null or ImpinjInventoryReportOptions,
             (ReaderSettingsExtensionScope.Inventory, ImpinjInventoryControlOptions.ExtensionKey) =>
@@ -176,8 +175,7 @@ public sealed class ImpinjReaderExtension :
         {
             (ReaderSettingsExtensionScope.Configuration, ImpinjReaderConfiguration.ExtensionKey)
                 when value is ImpinjReaderConfiguration configuration => configuration,
-            (ReaderSettingsExtensionScope.Configuration, ImpinjReaderFacts.ExtensionKey)
-                when value is ImpinjReaderFacts facts => facts,
+
             (ReaderSettingsExtensionScope.Inventory, ImpinjInventoryReportOptions.ExtensionKey)
                 when value is ImpinjInventoryReportOptions report => report,
             (ReaderSettingsExtensionScope.Inventory, ImpinjInventoryControlOptions.ExtensionKey)
@@ -204,9 +202,7 @@ public sealed class ImpinjReaderExtension :
             (ReaderSettingsExtensionScope.Configuration, ImpinjReaderConfiguration.ExtensionKey) =>
                 document["value"]!.Deserialize<ImpinjReaderConfiguration>(JsonOptions)
                     ?? throw new JsonException("Impinj configuration cannot be null."),
-            (ReaderSettingsExtensionScope.Configuration, ImpinjReaderFacts.ExtensionKey) =>
-                document["value"]!.Deserialize<ImpinjReaderFacts>(JsonOptions)
-                    ?? throw new JsonException("Impinj reader facts cannot be null."),
+
             (ReaderSettingsExtensionScope.Inventory, ImpinjInventoryReportOptions.ExtensionKey) =>
                 document["value"]!.Deserialize<ImpinjInventoryReportOptions>(JsonOptions)
                     ?? throw new JsonException("Impinj inventory report options cannot be null."),
@@ -231,7 +227,7 @@ public sealed class ImpinjReaderExtension :
     ];
 
     /// <inheritdoc />
-    public void ContributeQuery(ReaderSettingsContributionContext context, ReaderConfigurationExtensionBuilder extensions)
+    public void ContributeQuery(ReaderSettingsContributionContext context, ReaderConfigurationReadbackBuilder extensions)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(extensions);
@@ -263,8 +259,8 @@ public sealed class ImpinjReaderExtension :
                 .OrderBy(static item => item.GpoPortNumber).ToArray(),
         };
 
-        extensions.Add(ImpinjReaderConfiguration.ExtensionKey, configuration);
-        extensions.Add(ImpinjReaderFacts.ExtensionKey, new ImpinjReaderFacts
+        extensions.AddConfiguration(ImpinjReaderConfiguration.ExtensionKey, configuration);
+        extensions.AddStatus(ImpinjReaderFacts.ExtensionKey, new ImpinjReaderFacts
         {
             RegulatoryRegion = region?.RegulatoryRegion,
             TemperatureCelsius = temperature?.Temperature,
@@ -277,6 +273,10 @@ public sealed class ImpinjReaderExtension :
         ReaderConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
+        if (configuration.Extensions.ContainsKey(ImpinjReaderFacts.ExtensionKey))
+        {
+            throw new ArgumentException("Impinj reader facts are observations, not writable configuration. Remove impinj.facts.", nameof(configuration));
+        }
         if (!configuration.Extensions.TryGetValue(ImpinjReaderConfiguration.ExtensionKey, out object? value) || value is null)
         {
             return [];

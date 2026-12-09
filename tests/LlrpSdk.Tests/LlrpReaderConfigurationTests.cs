@@ -103,7 +103,7 @@ public sealed class LlrpReaderConfigurationTests
                 .Session(2)
                 .Population(64)
                 .ReportEveryTag()
-                .ReadTid(words: 6)));
+                .WithTid(words: 6)));
 
         Assert.Equal(new ushort[] { 1, 2 }, created.Inventory!.AntennaIds);
         Assert.Equal((byte)2, created.Inventory.Session);
@@ -161,6 +161,42 @@ public sealed class LlrpReaderConfigurationTests
         Assert.Contains(result.Diagnostics, static item => item.Path == "inventory.session");
         Assert.Contains(result.Diagnostics, static item => item.Path == "inventory.tagPopulationEstimate");
         Assert.False(settingsWriteSent);
+    }
+
+    [Fact]
+    public async Task IndependentValidation_MatchesCombinedDiagnosticsWithoutWireOrIntentChanges()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        await using LlrpReader reader = CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        var configuration = new ReaderConfiguration
+        {
+            Keepalive = new KeepaliveConfiguration { TriggerType = KeepaliveTriggerType.Periodic },
+        };
+        var inventory = new InventorySettings { Session = 4, TagPopulationEstimate = 0 };
+        int before = transport.SentFrames.Count;
+        var desired = reader.DesiredSettings;
+        var applied = reader.AppliedInventory;
+        var observation = reader.ResourceObservation;
+        var configResult = await reader.ValidateConfigurationAsync(configuration, timeout.Token);
+        var inventoryResult = await reader.ValidateInventoryAsync(inventory, timeout.Token);
+        var combined = await reader.ValidateSettingsAsync(new ReaderSettings
+        {
+            Configuration = configuration,
+            Inventory = inventory,
+        }, timeout.Token);
+        Assert.False(configResult.IsValid);
+        Assert.False(inventoryResult.IsValid);
+        Assert.All(configResult.Diagnostics, d => Assert.StartsWith("configuration", d.Path));
+        Assert.All(inventoryResult.Diagnostics, d => Assert.StartsWith("inventory", d.Path));
+        Assert.Equal(configResult.Diagnostics.Concat(inventoryResult.Diagnostics), combined.Diagnostics);
+        Assert.True((await reader.ValidateInventoryAsync(new InventorySettings(), timeout.Token)).IsValid);
+        Assert.True((await reader.ValidateConfigurationAsync(new ReaderConfiguration(), timeout.Token)).IsValid);
+        Assert.Equal(before, transport.SentFrames.Count);
+        Assert.Same(desired, reader.DesiredSettings);
+        Assert.Same(applied, reader.AppliedInventory);
+        Assert.Same(observation, reader.ResourceObservation);
     }
 
     [Fact]
@@ -257,7 +293,7 @@ public sealed class LlrpReaderConfigurationTests
         Assert.Equal(ResourceTakeoverPolicy.PreserveForeign, exception.TakeoverPolicy);
         Assert.False(mutationSent);
         Assert.NotNull(reader.DesiredSettings?.Inventory);
-        Assert.Null(reader.CurrentInventorySettings);
+        Assert.Null(reader.AppliedInventory?.SourceSettings);
         Assert.Null(reader.AppliedInventory);
     }
 
@@ -472,8 +508,10 @@ public sealed class LlrpReaderConfigurationTests
         Assert.Equal("1.0.0", identity.FirmwareVersion);
     }
 
-    [Fact]
-    public async Task QuerySettings_SendsGetReaderConfigAndReturnsConfiguration()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QueryConfiguration_SeparatesPeripheralStatusFromWritableConfiguration(bool combined)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var transport = new ScriptedLlrpTransport();
@@ -492,7 +530,8 @@ public sealed class LlrpReaderConfigurationTests
                 var keepaliveSpec = new KeepaliveSpec(global::LlrpNet.Protocol.Enumerations.V1_0_1.KeepaliveTriggerType.Periodic, 10000);
                 var antennaProps = new List<AntennaProperties>
                 {
-                    new(AntennaConnected: true, AntennaID: 1, AntennaGain: 15)
+                    new(AntennaConnected: true, AntennaID: 1, AntennaGain: 15),
+                    new(AntennaConnected: false, AntennaID: 2, AntennaGain: 25),
                 };
                 var antennaConfigs = new List<AntennaConfiguration>
                 {
@@ -552,7 +591,22 @@ public sealed class LlrpReaderConfigurationTests
             return ValueTask.CompletedTask;
         };
 
-        ReaderConfiguration config = (await reader.QuerySettingsAsync(timeout.Token)).Settings.Configuration;
+        ReaderConfiguration config;
+        ReaderPeripheralStatus status;
+        int before = transport.SentFrames.Count;
+        if (combined)
+        {
+            var snapshot = await reader.QuerySettingsAsync(timeout.Token);
+            config = snapshot.Settings.Configuration;
+            status = snapshot.Status;
+        }
+        else
+        {
+            var snapshot = await reader.QueryConfigurationAsync(timeout.Token);
+            config = snapshot.Configuration;
+            status = snapshot.Status;
+        }
+        Assert.Equal(combined ? 3 : 1, transport.SentFrames.Count - before);
 
         Assert.NotNull(config);
         Assert.Equal(KeepaliveTriggerType.Periodic, config.Keepalive.TriggerType);
@@ -561,8 +615,23 @@ public sealed class LlrpReaderConfigurationTests
         Assert.Single(config.Antennas);
         var ant = config.Antennas[0];
         Assert.Equal((ushort)1, ant.AntennaId);
-        Assert.True(ant.IsConnected);
-        Assert.Equal((short)15, ant.Gain);
+        Assert.Collection(status.Antennas,
+            first =>
+            {
+                Assert.Equal((ushort)1, first.AntennaId);
+                Assert.True(first.IsConnected);
+                Assert.Equal((short)15, first.Gain);
+            },
+            second =>
+            {
+                Assert.Equal((ushort)2, second.AntennaId);
+                Assert.False(second.IsConnected);
+                Assert.Equal((short)25, second.Gain);
+            });
+        Assert.NotEqual(default, status.CapturedAtUtc);
+        Assert.Null(typeof(ReaderConfiguration).GetProperty("Gpis"));
+        Assert.Null(typeof(AntennaConfigurationSettings).GetProperty("IsConnected"));
+        Assert.Null(typeof(AntennaConfigurationSettings).GetProperty("Gain"));
         Assert.Equal((ushort)60, ant.TransmitPowerIndex);
         Assert.Equal((ushort)7, ant.HopTableId);
         Assert.Equal((ushort)80, ant.ReceiverSensitivityIndex);
@@ -572,10 +641,10 @@ public sealed class LlrpReaderConfigurationTests
         Assert.Equal((ushort)2, config.Gpos[0].GpoPortNumber);
         Assert.True(config.Gpos[0].GpoData);
 
-        Assert.Single(config.Gpis);
-        Assert.Equal((ushort)3, config.Gpis[0].GpiPortNumber);
-        Assert.True(config.Gpis[0].Configured);
-        Assert.Equal(GpiState.High, config.Gpis[0].State);
+        Assert.Single(status.Gpis);
+        Assert.Equal((ushort)3, status.Gpis[0].GpiPortNumber);
+        Assert.True(status.Gpis[0].Configured);
+        Assert.Equal(GpiState.High, status.Gpis[0].State);
 
         Assert.True(config.Events.GpiEventEnabled);
         Assert.False(config.Events.RoSpecEventEnabled);
@@ -629,7 +698,8 @@ public sealed class LlrpReaderConfigurationTests
         {
             deployed = deployed! with { Priority = 3 };
             int before = requests.Count;
-            await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ClearManagedSettingsAsync(timeout.Token));
+            var resourceConflict = await Assert.ThrowsAsync<LlrpResourceConflictException>(() => reader.ClearInventorySettingsAsync(timeout.Token));
+            Assert.Equal(LlrpResourceConflictReason.DefinitionChanged, resourceConflict.Reason);
             Assert.NotNull(deployed);
             Assert.Equal((byte)3, deployed!.Priority);
             Assert.DoesNotContain(requests.Skip(before), request =>
@@ -637,7 +707,7 @@ public sealed class LlrpReaderConfigurationTests
         }
         else
         {
-            await reader.ClearManagedSettingsAsync(timeout.Token);
+            await reader.ClearInventorySettingsAsync(timeout.Token);
             Assert.Null(deployed);
         }
         Assert.Null(reader.AppliedInventory);
@@ -707,11 +777,13 @@ public sealed class LlrpReaderConfigurationTests
         int before = requests.Count;
         if (running)
         {
-            await Assert.ThrowsAsync<InvalidOperationException>(() => reader.StopAsync(timeout.Token));
+            var resourceConflict = await Assert.ThrowsAsync<LlrpResourceConflictException>(() => reader.StopInventoryAsync(timeout.Token));
+            Assert.Equal(LlrpResourceConflictReason.DefinitionChanged, resourceConflict.Reason);
         }
         else
         {
-            await Assert.ThrowsAsync<InvalidOperationException>(() => reader.StartInventoryAsync(timeout.Token));
+            var resourceConflict = await Assert.ThrowsAsync<LlrpResourceConflictException>(() => reader.StartPreparedInventoryAsync(timeout.Token));
+            Assert.Equal(LlrpResourceConflictReason.DefinitionChanged, resourceConflict.Reason);
         }
         Assert.Equal((byte)3, deployed!.Priority);
         Assert.DoesNotContain(requests.Skip(before), request =>
@@ -789,7 +861,6 @@ public sealed class LlrpReaderConfigurationTests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(1)]
     [InlineData(2)]
     public async Task ObservationQueries_PreserveDesiredInventoryAndRequireExplicitTakeoverOnDefinitionDrift(int query)
     {
@@ -888,19 +959,17 @@ public sealed class LlrpReaderConfigurationTests
         {
             case 0:
                 var settingsSnapshot = await reader.QuerySettingsAsync(timeout.Token);
-                Assert.Null(settingsSnapshot.ManagedRoSpec);
                 Assert.Null(settingsSnapshot.Settings.Inventory);
-                Assert.Single(settingsSnapshot.RoSpecs);
+                Assert.Null(settingsSnapshot.Settings.Inventory);
+                Assert.Single(settingsSnapshot.Resources.RoSpecs);
                 break;
-            case 1:
-                await reader.SynchronizeStateAsync(timeout.Token);
-                break;
+
             default:
                 await reader.ObserveResourcesAsync(timeout.Token);
                 break;
         }
         Assert.Null(reader.AppliedInventory);
-        Assert.Null(reader.CurrentInventorySettings);
+        Assert.Null(reader.AppliedInventory?.SourceSettings);
         Assert.Equal(ReaderOperationState.Idle, reader.OperationState);
         Assert.Equal(ReaderObservedState.Synchronized, reader.ObservedState);
         Assert.False(reader.LastResourceSnapshot!.HasManagedInventory);
@@ -908,14 +977,14 @@ public sealed class LlrpReaderConfigurationTests
         Assert.Same(desired, reader.DesiredSettings!.Inventory);
 
         int beforeRejectedRestart = transport.SentFrames.Count;
-        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.StartInventoryAsync(timeout.Token));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.StartPreparedInventoryAsync(timeout.Token));
         Assert.Null(reader.AppliedInventory);
         Assert.Same(desired, reader.DesiredSettings!.Inventory);
         Assert.DoesNotContain(transport.SentFrames.Skip(beforeRejectedRestart),
             frame => LlrpMessageHeader.Decode(frame).MessageType is STOP_ROSPEC.MessageType or
                 DISABLE_ROSPEC.MessageType or DELETE_ROSPEC.MessageType or ADD_ROSPEC.MessageType or
                 DELETE_ACCESSSPEC.MessageType);
-        await using InventorySession recovered = await reader.StartInventoryAsync(ResourceTakeoverPolicy.ReplaceAll, timeout.Token);
+        await using InventorySession recovered = await reader.RedeployInventoryAsync(ResourceTakeoverPolicy.ReplaceAll, timeout.Token);
         drift = false;
         Assert.Same(desired, recovered.Settings);
         Assert.Same(desired, reader.DesiredSettings!.Inventory);
@@ -988,7 +1057,7 @@ public sealed class LlrpReaderConfigurationTests
 
         await reader.ApplySettingsAsync(new ReaderSettings { Configuration = config }, timeout.Token);
         Assert.True(setConfigSent);
-        Assert.False(reader.IsManagedStateSynchronized);
+        Assert.Null(reader.AppliedInventory);
         Assert.Equal(ReaderObservedState.Unknown, reader.ObservedState);
     }
 

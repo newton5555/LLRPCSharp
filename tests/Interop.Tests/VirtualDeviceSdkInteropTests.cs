@@ -79,9 +79,9 @@ public sealed class VirtualDeviceSdkInteropTests
         Assert.True(observed.HasManagedInventory);
         Assert.False(observed.HasForeignResources);
         Assert.Equal(ReaderObservedState.Synchronized, reader.ObservedState);
-        Assert.False(reader.IsManagedStateSynchronized);
+        Assert.True(reader.AppliedInventory!.IsCallerAuthored);
         Assert.Null(reader.DesiredSettings?.Inventory);
-        Assert.Null(reader.CurrentInventorySettings);
+        Assert.Null(reader.AppliedInventory?.SourceSettings);
         Assert.Equal(ReaderOperationState.Inventorying, reader.OperationState);
 
         await reader.ReleaseInventoryPlanAsync(timeout.Token);
@@ -114,7 +114,7 @@ public sealed class VirtualDeviceSdkInteropTests
         await reader.ReconnectAsync(timeout.Token);
         Assert.True(reader.IsConnected);
         Assert.Null(reader.AppliedInventory);
-        Assert.Null(reader.CurrentInventorySettings);
+        Assert.Null(reader.AppliedInventory?.SourceSettings);
         Assert.Equal(ReaderOperationState.Idle, reader.OperationState);
         Assert.Equal(ReaderObservedState.Synchronized, reader.ObservedState);
         var observed = Assert.IsType<ReaderResourceSnapshot>(reader.LastResourceSnapshot);
@@ -145,15 +145,15 @@ public sealed class VirtualDeviceSdkInteropTests
         Assert.Equal(ReaderObservedState.Synchronized, reader.ObservedState);
         Assert.Equal(ROSpecState.Disabled, Assert.IsType<ROSpec>(Assert.Single(stopped.RoSpecs)).CurrentState);
 
-        await using var session = await reader.StartInventoryAsync(timeout.Token);
+        await using var session = await reader.StartPreparedInventoryAsync(timeout.Token);
         Assert.Equal(ReaderObservedState.Stale, reader.ObservedState);
         Assert.Same(stopped, reader.LastResourceSnapshot);
-        Assert.True(reader.IsManagedStateSynchronized);
+        Assert.NotNull(reader.AppliedInventory?.SourceSettings);
         var running = await reader.ObserveResourcesAsync(timeout.Token);
         Assert.Equal(ROSpecState.Active, Assert.IsType<ROSpec>(Assert.Single(running.RoSpecs)).CurrentState);
         await session.StopAsync(timeout.Token);
         Assert.Equal(ReaderObservedState.Stale, reader.ObservedState);
-        await reader.ClearManagedSettingsAsync(timeout.Token);
+        await reader.ClearInventorySettingsAsync(timeout.Token);
         Assert.Equal(ReaderObservedState.Stale, reader.ObservedState);
         Assert.Same(running, reader.LastResourceSnapshot);
         Assert.Null(reader.AppliedInventory);
@@ -187,7 +187,7 @@ public sealed class VirtualDeviceSdkInteropTests
         observed = await reader.ObserveResourcesAsync(timeout.Token);
         Assert.False(observed.HasManagedInventory);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.StartInventoryAsync(timeout.Token));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.StartPreparedInventoryAsync(timeout.Token));
         Assert.Empty(await reader.RoSpecs.GetAllAsync(timeout.Token));
         Assert.Null(reader.AppliedInventory);
         await using var restarted = await reader.StartInventoryAsync(settings, timeout.Token);
@@ -208,17 +208,17 @@ public sealed class VirtualDeviceSdkInteropTests
         var plan = await reader.CompileInventoryPlanAsync(new InventorySettings(), timeout.Token);
         await reader.RoSpecs.AddAsync(plan.RoSpec, timeout.Token);
         var settings = await reader.QuerySettingsAsync(timeout.Token);
-        Assert.Null(settings.ManagedRoSpec);
+        Assert.False(settings.Resources.HasManagedInventory);
         Assert.Null(settings.Settings.Inventory);
-        Assert.Single(settings.RoSpecs);
-        await reader.SynchronizeStateAsync(timeout.Token);
-        Assert.Null(reader.CurrentInventorySettings);
+        Assert.Single(settings.Resources.RoSpecs);
+        await reader.ObserveResourcesAsync(timeout.Token);
+        Assert.Null(reader.AppliedInventory?.SourceSettings);
         Assert.Null(reader.AppliedInventory);
         Assert.Null(reader.DesiredSettings);
         Assert.Equal(ReaderOperationState.Idle, reader.OperationState);
         Assert.True(reader.LastResourceSnapshot!.HasForeignResources);
         Assert.False(reader.LastResourceSnapshot.HasManagedInventory);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.StartInventoryAsync(timeout.Token));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.StartPreparedInventoryAsync(timeout.Token));
     }
     [Fact]
     public async Task SettingsPreserveForeign_RejectsUnclaimedDefaultIdAndExplicitReplaceAllWorks()
@@ -232,11 +232,15 @@ public sealed class VirtualDeviceSdkInteropTests
         var foreign = Assert.IsType<ROSpec>(plan.RoSpec) with { Priority = 3 };
         await reader.RoSpecs.AddAsync(foreign, timeout.Token);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var conflict = await Assert.ThrowsAsync<LlrpResourceConflictException>(() =>
             reader.StartInventoryAsync(new InventorySettings(), timeout.Token));
+        Assert.Equal(LlrpResourceConflictReason.IdInUse, conflict.Reason);
+        Assert.Equal(foreign.ROSpecID, Assert.Single(conflict.RoSpecIds));
+        Assert.Empty(conflict.AccessSpecIds);
         Assert.Equal((byte)3, Assert.IsType<ROSpec>(Assert.Single(await reader.RoSpecs.GetAllAsync(timeout.Token))).Priority);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var applyConflict = await Assert.ThrowsAsync<LlrpResourceConflictException>(() =>
             reader.ApplySettingsAsync(new ReaderSettings { Inventory = new InventorySettings() }, timeout.Token));
+        Assert.Equal(LlrpResourceConflictReason.IdInUse, applyConflict.Reason);
         Assert.Equal((byte)3, Assert.IsType<ROSpec>(Assert.Single(await reader.RoSpecs.GetAllAsync(timeout.Token))).Priority);
         Assert.Null(reader.AppliedInventory);
 
@@ -267,8 +271,8 @@ public sealed class VirtualDeviceSdkInteropTests
         Assert.Same(applied, reader.AppliedInventory);
         Assert.Equal(ROSpecState.Disabled, Assert.IsType<ROSpec>(Assert.Single(await reader.RoSpecs.GetAllAsync(timeout.Token))).CurrentState);
         Assert.Single(await reader.AccessSpecs.GetAllAsync(timeout.Token));
-        await reader.StopAsync(timeout.Token); // idempotent when stopped
-        await using var second = await reader.StartInventoryAsync(timeout.Token);
+        await reader.StopInventoryAsync(timeout.Token); // idempotent when stopped
+        await using var second = await reader.StartPreparedInventoryAsync(timeout.Token);
         await first.StopAsync(timeout.Token);
         Assert.Equal(ReaderOperationState.Inventorying, reader.OperationState);
         Assert.Same(applied, reader.AppliedInventory);
@@ -298,7 +302,7 @@ public sealed class VirtualDeviceSdkInteropTests
         await reader.RoSpecs.DeleteAsync(ro.ROSpecID, timeout.Token);
         await reader.RoSpecs.AddAsync(ro with { Priority = 3 }, timeout.Token);
         Assert.Null(reader.AppliedInventory);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.StartInventoryAsync(timeout.Token));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.StartPreparedInventoryAsync(timeout.Token));
         await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ClearInventoryPlanAsync(timeout.Token));
         Assert.Equal((byte)3, Assert.IsType<ROSpec>(Assert.Single(await reader.RoSpecs.GetAllAsync(timeout.Token))).Priority);
         await reader.ReleaseInventoryPlanAsync(timeout.Token);
@@ -325,14 +329,14 @@ public sealed class VirtualDeviceSdkInteropTests
         var applied = Assert.IsType<InventoryDeployment>(reader.AppliedInventory);
         Assert.True(applied.IsCallerAuthored);
         Assert.Equal(original.ROSpecID, applied.RoSpecId);
-        Assert.NotNull(applied.AccessSpecId);
+        Assert.Single(applied.AccessSpecIds);
         var deployed = Assert.IsType<ROSpec>(Assert.Single(await reader.RoSpecs.GetAllAsync(timeout.Token)));
         Assert.Equal((byte)3, deployed.Priority);
         Assert.Equal(ROSpecState.Active, deployed.CurrentState);
         Assert.Single(await reader.AccessSpecs.GetAllAsync(timeout.Token));
         var snapshot = await reader.QuerySettingsAsync(timeout.Token);
-        Assert.Null(snapshot.ManagedRoSpec);
-        Assert.Single(snapshot.RoSpecs);
+        Assert.Null(snapshot.Settings.Inventory);
+        Assert.Single(snapshot.Resources.RoSpecs);
         Assert.Null(reader.DesiredSettings?.Inventory);
         await using var reports = session.ReadReportsAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
         Assert.True(await reports.MoveNextAsync());
@@ -392,8 +396,9 @@ public sealed class VirtualDeviceSdkInteropTests
         await reader.ConnectAsync(timeout.Token);
         var plan = await reader.CompileInventoryPlanAsync(new InventorySettings(), timeout.Token);
         await using var session = await reader.StartInventoryPlanAsync(plan, timeout.Token);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var resourceConflict = await Assert.ThrowsAsync<LlrpResourceConflictException>(() =>
             reader.ApplySettingsAsync(new ReaderSettings { Inventory = new InventorySettings() }, timeout.Token));
+        Assert.Equal(LlrpResourceConflictReason.ScopedPlanAuthority, resourceConflict.Reason);
         await reader.ReleaseInventoryPlanAsync(timeout.Token);
         await session.StopAsync(timeout.Token);
         var existing = Assert.IsType<ROSpec>(Assert.Single(await reader.RoSpecs.GetAllAsync(timeout.Token)));
@@ -701,7 +706,7 @@ public sealed class VirtualDeviceSdkInteropTests
         await reconnected.Task.WaitAsync(timeout.Token);
 
         Assert.Equal(ReaderConnectionState.Ready, reader.ConnectionState);
-        Assert.Null(reader.CurrentInventorySettings);
+        Assert.Null(reader.AppliedInventory?.SourceSettings);
     }
 
     [Fact]
@@ -790,14 +795,14 @@ public sealed class VirtualDeviceSdkInteropTests
             Inventory = new InventorySettings { AntennaIds = [1] }
         }, timeout.Token);
 
-        Assert.True(reader.IsManagedStateSynchronized);
+        Assert.NotNull(reader.AppliedInventory?.SourceSettings);
         Assert.Equal(ReaderResourceMode.HighLevelConfigured, reader.ResourceMode);
         ReaderSettingsSnapshot deployed = await reader.QuerySettingsAsync(timeout.Token);
-        Assert.Equal(InventoryRuntimeState.Disabled, deployed.ManagedRoSpec!.State);
-        await reader.StartInventoryAsync(timeout.Token);
+        Assert.Equal(InventoryRuntimeState.Disabled, deployed.Resources.ManagedRoSpecState);
+        await reader.StartPreparedInventoryAsync(timeout.Token);
         Assert.Equal(ReaderResourceMode.HighLevelRunning, reader.ResourceMode);
-        await reader.StopAsync(timeout.Token);
-        await reader.ClearManagedSettingsAsync(timeout.Token);
+        await reader.StopInventoryAsync(timeout.Token);
+        await reader.ClearInventorySettingsAsync(timeout.Token);
     }
 
     [Fact]
@@ -873,21 +878,21 @@ public sealed class VirtualDeviceSdkInteropTests
         try
         {
             ReaderSettingsSnapshot snapshot = await reader.QuerySettingsAsync(timeout.Token);
-            ManagedRoSpecSnapshot managed = Assert.IsType<ManagedRoSpecSnapshot>(snapshot.ManagedRoSpec);
+            InventorySettings managed = Assert.IsType<InventorySettings>(snapshot.Settings.Inventory);
 
-            Assert.Equal(InventoryRuntimeState.Running, managed.State);
-            Assert.Equal((byte)2, managed.Inventory.Session);
-            Assert.Equal((ushort)64, managed.Inventory.TagPopulationEstimate);
-            InventorySelectFilter filter = Assert.Single(managed.Inventory.Filters);
+            Assert.Equal(InventoryRuntimeState.Running, snapshot.Resources.ManagedRoSpecState);
+            Assert.Equal((byte)2, managed.Session);
+            Assert.Equal((ushort)64, managed.TagPopulationEstimate);
+            InventorySelectFilter filter = Assert.Single(managed.Filters);
             Assert.Equal((ushort)4, filter.BitLength);
             Assert.Equal(new byte[] { 0b_1010_0000 }, filter.Mask);
-            Assert.True(managed.Inventory.AttachedData.Enabled);
-            Assert.Equal((ushort)3, managed.Inventory.AttachedData.WordPointer);
-            Assert.Equal((ushort)2, managed.Inventory.AttachedData.WordCount);
+            Assert.True(managed.AttachedData.Enabled);
+            Assert.Equal((ushort)3, managed.AttachedData.WordPointer);
+            Assert.Equal((ushort)2, managed.AttachedData.WordCount);
         }
         finally
         {
-            await reader.StopAsync(timeout.Token);
+            await reader.StopInventoryAsync(timeout.Token);
         }
     }
 
@@ -923,29 +928,29 @@ public sealed class VirtualDeviceSdkInteropTests
         }
         finally
         {
-            await reader.StopAsync(timeout.Token);
+            await reader.StopInventoryAsync(timeout.Token);
         }
 
         Assert.Equal(ReaderResourceMode.HighLevelConfigured, reader.ResourceMode);
-        Assert.NotNull(reader.CurrentInventorySettings);
+        Assert.NotNull(reader.AppliedInventory?.SourceSettings);
         ReaderSettingsSnapshot stopped = await reader.QuerySettingsAsync(timeout.Token);
         Assert.NotNull(stopped.Settings.Inventory);
-        Assert.Equal(InventoryRuntimeState.Disabled, stopped.ManagedRoSpec!.State);
-        await reader.StartInventoryAsync(timeout.Token);
+        Assert.Equal(InventoryRuntimeState.Disabled, stopped.Resources.ManagedRoSpecState);
+        await reader.StartPreparedInventoryAsync(timeout.Token);
         Assert.Equal(ReaderResourceMode.HighLevelRunning, reader.ResourceMode);
-        await reader.StopAsync(timeout.Token);
+        await reader.StopInventoryAsync(timeout.Token);
         _ = await reader.Protocol.TransactAsync<GET_ROSPECS_RESPONSE>(
             new GET_ROSPECS(reader.Protocol.NextMessageId()), cancellationToken: timeout.Token);
         Assert.Equal(ReaderResourceMode.HighLevelConfigured, reader.ResourceMode);
-        Assert.True(reader.IsManagedStateSynchronized);
+        Assert.NotNull(reader.AppliedInventory?.SourceSettings);
         await using InventorySession recovered = await reader.StartInventoryAsync(new InventorySettings(), timeout.Token);
         Assert.Equal(ReaderResourceMode.HighLevelRunning, reader.ResourceMode);
         Assert.Equal(ReaderOperationState.Inventorying, reader.OperationState);
         await recovered.StopAsync(timeout.Token);
 
-        await reader.SynchronizeStateAsync(timeout.Token);
+        await reader.ObserveResourcesAsync(timeout.Token);
         Assert.Equal(ReaderResourceMode.HighLevelConfigured, reader.ResourceMode);
-        await reader.ClearManagedSettingsAsync(timeout.Token);
+        await reader.ClearInventorySettingsAsync(timeout.Token);
         Assert.Equal(ReaderResourceMode.Idle, reader.ResourceMode);
     }
 
@@ -1041,17 +1046,17 @@ public sealed class VirtualDeviceSdkInteropTests
 
         TagReport report = reports.Current;
         ReaderSettingsSnapshot snapshot = await reader.QuerySettingsAsync(timeout.Token);
-        ManagedRoSpecSnapshot managed = Assert.IsType<ManagedRoSpecSnapshot>(snapshot.ManagedRoSpec);
-        Assert.Equal(InventoryRuntimeState.Running, managed.State);
-        Assert.DoesNotContain((ushort)0, managed.Inventory.AntennaIds);
-        Assert.DoesNotContain(managed.Inventory.AntennaConfigurations, static antenna => antenna.AntennaId == 0);
+        InventorySettings managed = Assert.IsType<InventorySettings>(snapshot.Settings.Inventory);
+        Assert.Equal(InventoryRuntimeState.Running, snapshot.Resources.ManagedRoSpecState);
+        Assert.DoesNotContain((ushort)0, managed.AntennaIds);
+        Assert.DoesNotContain(managed.AntennaConfigurations, static antenna => antenna.AntennaId == 0);
 
         var evidence = new InventoryRunEvidence(
             Convert.ToHexString(report.ElectronicProductCode.Span),
-            managed.Inventory.AntennaIds.ToArray(),
-            managed.Inventory.AntennaConfigurations.Select(static antenna => antenna.AntennaId).ToArray(),
-            managed.Inventory.ModeIndex,
-            managed.Inventory.Tari);
+            managed.AntennaIds.ToArray(),
+            managed.AntennaConfigurations.Select(static antenna => antenna.AntennaId).ToArray(),
+            managed.ModeIndex,
+            managed.Tari);
         await session.StopAsync(timeout.Token);
         return evidence;
     }
@@ -1098,8 +1103,8 @@ public sealed class VirtualDeviceSdkInteropTests
         Assert.Equal(ReaderResourceMode.StateUnknown, reader.ResourceMode);
         Assert.Same(desired, reader.DesiredSettings!.Inventory);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.StartInventoryAsync(timeout.Token));
-        await using InventorySession recovered = await reader.StartInventoryAsync(ResourceTakeoverPolicy.ReplaceAll, timeout.Token);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.StartPreparedInventoryAsync(timeout.Token));
+        await using InventorySession recovered = await reader.RedeployInventoryAsync(ResourceTakeoverPolicy.ReplaceAll, timeout.Token);
         Assert.Equal(ReaderResourceMode.HighLevelRunning, reader.ResourceMode);
         Assert.Same(desired, recovered.Settings);
         await recovered.StopAsync(timeout.Token);
@@ -1124,11 +1129,11 @@ public sealed class VirtualDeviceSdkInteropTests
         Assert.Equal(ReaderResourceMode.StateUnknown, reader.ResourceMode);
         Assert.Same(desired, reader.DesiredSettings!.Inventory);
 
-        await reader.SynchronizeStateAsync(timeout.Token);
-        Assert.Null(reader.CurrentInventorySettings);
+        await reader.ObserveResourcesAsync(timeout.Token);
+        Assert.Null(reader.AppliedInventory?.SourceSettings);
         Assert.Same(desired, reader.DesiredSettings!.Inventory);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.StartInventoryAsync(timeout.Token));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.StartPreparedInventoryAsync(timeout.Token));
         Assert.Empty(await reader.RoSpecs.GetAllAsync(timeout.Token));
         await using InventorySession recovered = await reader.StartInventoryAsync(desired, timeout.Token);
         Assert.Equal(ReaderResourceMode.HighLevelRunning, reader.ResourceMode);
@@ -1159,7 +1164,7 @@ public sealed class VirtualDeviceSdkInteropTests
         }
         finally
         {
-            await reader.StopAsync(timeout.Token);
+            await reader.StopInventoryAsync(timeout.Token);
         }
     }
 
@@ -1245,7 +1250,7 @@ public sealed class VirtualDeviceSdkInteropTests
         }
         finally
         {
-            await reader.StopAsync(timeout.Token);
+            await reader.StopInventoryAsync(timeout.Token);
         }
     }
 }

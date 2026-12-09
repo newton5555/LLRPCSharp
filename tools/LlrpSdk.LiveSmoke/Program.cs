@@ -129,8 +129,8 @@ Console.WriteLine($"Protocol: {reader.NegotiatedVersion}");
 Console.WriteLine($"Identity: {reader.Identity?.ManufacturerId}/{reader.Identity?.ModelId} {reader.Identity?.FirmwareVersion}");
 Console.WriteLine($"Extensions: {string.Join(", ", reader.Extensions.Select(static extension => extension.Id))}");
 Console.WriteLine($"Capabilities: antennas={reader.Capabilities?.MaxNumberOfAntennas}, additional={reader.Capabilities?.AdditionalParameters.Count}");
-Console.WriteLine($"Configuration: antennas={configuration.Antennas.Count}, gpi={configuration.Gpis.Count}, gpo={configuration.Gpos.Count}");
-Console.WriteLine($"Managed inventory: {settingsSnapshot.ManagedRoSpec?.State.ToString() ?? "none"}");
+Console.WriteLine($"Configuration: antennas={configuration.Antennas.Count}, gpi={settingsSnapshot.Status.Gpis.Count}, gpo={configuration.Gpos.Count}");
+Console.WriteLine($"Managed inventory: {settingsSnapshot.Resources.ManagedRoSpecState.ToString() ?? "none"}");
 Console.WriteLine($"ROSpecs: {string.Join(", ", configuredRoSpecs.Select(DescribeRoSpec))}");
 if (configuration.Extensions.TryGetValue(ImpinjReaderConfiguration.ExtensionKey, out object? configurationValue) &&
     configurationValue is ImpinjReaderConfiguration impinjConfiguration)
@@ -139,7 +139,7 @@ if (configuration.Extensions.TryGetValue(ImpinjReaderConfiguration.ExtensionKey,
         $"Impinj configuration: gpiDebounce={impinjConfiguration.GpiDebounce.Count}, linkMonitor={impinjConfiguration.LinkMonitor}, " +
         $"reportBuffer={impinjConfiguration.ReportBufferMode}, accessSpec={impinjConfiguration.AccessSpec}");
 }
-if (configuration.Extensions.TryGetValue(ImpinjReaderFacts.ExtensionKey, out object? factsValue) &&
+if (settingsSnapshot.Status.Extensions.TryGetValue(ImpinjReaderFacts.ExtensionKey, out object? factsValue) &&
     factsValue is ImpinjReaderFacts facts)
 {
     Console.WriteLine($"Impinj facts: region={facts.RegulatoryRegion}, temperature={facts.TemperatureCelsius}");
@@ -161,8 +161,8 @@ if (configuration.Extensions.TryGetValue(ZebraReaderConfiguration.ExtensionKey, 
 
 if (clearManaged)
 {
-    await reader.SynchronizeStateAsync();
-    await reader.ClearManagedSettingsAsync();
+    await reader.ObserveResourcesAsync();
+    await reader.ClearInventorySettingsAsync();
     Console.WriteLine("SDK-managed inventory resources cleared.");
 }
 
@@ -196,7 +196,7 @@ if (args.Contains("--inventory", StringComparer.Ordinal) || requestImpinjReportF
     }
 
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-    await reader.SynchronizeStateAsync(timeout.Token);
+    await reader.ObserveResourcesAsync(timeout.Token);
     var inventoryExtensions = new Dictionary<string, object?>();
     if (requestImpinjReportFields)
     {
@@ -296,8 +296,8 @@ if (args.Contains("--inventory", StringComparer.Ordinal) || requestImpinjReportF
     }
     finally
     {
-        await reader.StopAsync();
-        await reader.ClearManagedSettingsAsync();
+        await reader.StopInventoryAsync();
+        await reader.ClearInventorySettingsAsync();
     }
 }
 

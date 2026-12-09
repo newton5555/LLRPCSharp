@@ -17,9 +17,9 @@ internal sealed class InventoryController(LlrpReader reader, int reportCapacity)
 
     internal InventorySession? Active => Volatile.Read(ref active);
 
-    internal InventorySession Create(InventorySettings? settings, uint roSpecId, uint? accessSpecId,
-        InventoryRuntimeState state, bool ownsResource = true, byte[]? attachedRoDefinition = null) =>
-        new(reader, settings, roSpecId, accessSpecId, state, reportCapacity, ownsResource)
+    internal InventorySession Create(InventorySettings? settings, uint roSpecId, IReadOnlyList<uint>? accessSpecIds,
+        InventoryRuntimeState state, InventorySessionMode mode = InventorySessionMode.Managed, byte[]? attachedRoDefinition = null) =>
+        new(reader, settings, roSpecId, accessSpecIds, state, reportCapacity, mode)
         {
             AttachedRoDefinition = attachedRoDefinition,
         };

@@ -288,10 +288,15 @@ public sealed class LiveCommand : AsyncCommand<LiveSettings>
         table.AddRow("Connection State", $"[springgreen2]{_session.Reader.ConnectionState}[/]");
         table.AddRow("Connection ID", $"[white]{_session.Reader.ConnectionId}[/]");
         table.AddRow("LLRP Version", $"[white]{_session.Reader.NegotiatedVersion}[/]");
-        table.AddRow("Operation State", $"[white]{_session.Reader.OperationState}[/]");
-        table.AddRow("Resource Mode", $"[white]{_session.Reader.ResourceMode}[/]");
-        table.AddRow("Observed Resources", $"[white]{_session.Reader.ObservedState}[/]");
-        table.AddRow("Managed State", _session.Reader.IsManagedStateSynchronized ? "[green]Snapshot current[/]" : "[yellow]Snapshot stale/unknown[/]");
+        var runtime = _session.Reader.RuntimeState;
+        var observed = _session.Reader.ResourceObservation;
+        table.AddRow("Operation State", $"[white]{runtime.Operation}[/]");
+        table.AddRow("Resource Mode", $"[white]{runtime.ResourceMode}[/]");
+        table.AddRow("Observed Resources", $"[white]{observed.State}[/]");
+        table.AddRow("Foreign Resources", observed.HasForeignResources switch { true => "yes", false => "no", null => "unknown" });
+        table.AddRow("Confirmed Deployment", _session.Reader.AppliedInventory?.RoSpecId.ToString() ?? "none");
+        table.AddRow("Access Enablement Mismatch", observed.State == ReaderObservedState.Synchronized && observed.Snapshot is { HasManagedInventory: true } observedGraph
+            ? (observedGraph.HasManagedAccessStateMismatch ? "yes" : "no") : "unknown");
 
         if (_session.Reader.Identity is { } identity)
         {
@@ -318,7 +323,7 @@ public sealed class LiveCommand : AsyncCommand<LiveSettings>
         if (full)
         {
             ReaderSettingsSnapshot snapshot = await _session.Reader.QuerySettingsAsync(cancellationToken).ConfigureAwait(false);
-            SettingsRenderer.RenderSummary(_console, "FULL READER CONFIGURATION", snapshot.Settings, snapshot.ManagedRoSpec?.State);
+            SettingsRenderer.RenderSummary(_console, "FULL READER CONFIGURATION", snapshot.Settings, snapshot.Resources.ManagedRoSpecState);
             SettingsRenderer.RenderResources(_console, snapshot);
         }
     }
@@ -771,7 +776,7 @@ public sealed class LiveCommand : AsyncCommand<LiveSettings>
         }
 
         _console.MarkupLine("[grey]Synchronizing reader-managed ROSpec and AccessSpec state...[/]");
-        await _session.Reader.SynchronizeStateAsync(cancellationToken);
+        await _session.Reader.ObserveResourcesAsync(cancellationToken);
         _console.MarkupLine("[bold springgreen2]✔ Device resource snapshot refreshed; DesiredState was preserved.[/]");
     }
 

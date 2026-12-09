@@ -154,7 +154,7 @@ public sealed class ZebraReaderExtension :
     }
 
     /// <inheritdoc />
-    public void ContributeQuery(ReaderSettingsContributionContext context, ReaderConfigurationExtensionBuilder extensions)
+    public void ContributeQuery(ReaderSettingsContributionContext context, ReaderConfigurationReadbackBuilder extensions)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(extensions);
@@ -165,7 +165,7 @@ public sealed class ZebraReaderExtension :
         MotoPersistenceSaveParams? persistence = context.CustomItems.OfType<MotoPersistenceSaveParams>().FirstOrDefault();
         MotoCustomCommandOptions? nxp = context.CustomItems.OfType<MotoCustomCommandOptions>().FirstOrDefault();
 
-        extensions.Add(ZebraReaderConfiguration.ExtensionKey, new ZebraReaderConfiguration
+        extensions.AddConfiguration(ZebraReaderConfiguration.ExtensionKey, new ZebraReaderConfiguration
         {
             RadioPowerState = power?.RadioPowerState,
             RadioTransmitDelay = delay?.RadioTransmitDelay,

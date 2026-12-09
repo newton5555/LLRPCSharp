@@ -2,7 +2,7 @@ using System.Threading.Channels;
 
 namespace LlrpSdk;
 
-/// <summary>Owns one SDK-managed inventory lifetime and its isolated tag-report stream.</summary>
+/// <summary>Represents one managed or attached inventory session and its isolated tag-report stream.</summary>
 /// <remarks>
 /// The first MoveNextAsync claims the inventory report outlet; creating an unused enumeration does not.
 /// Once this session is read, the reader-level
@@ -23,10 +23,10 @@ public sealed class InventorySession : IAsyncDisposable
         LlrpReader reader,
         InventorySettings? settings,
         uint roSpecId,
-        uint? attachedDataAccessSpecId,
+        IReadOnlyList<uint>? accessSpecIds,
         InventoryRuntimeState initialState,
         int reportCapacity,
-        bool ownsResource = true)
+        InventorySessionMode mode = InventorySessionMode.Managed)
     {
         this.reader = reader;
         reports = Channel.CreateBounded<TagReport>(new BoundedChannelOptions(reportCapacity)
@@ -38,19 +38,25 @@ public sealed class InventorySession : IAsyncDisposable
         }, _ => Interlocked.Increment(ref droppedReportCount));
         Settings = settings;
         RoSpecId = roSpecId;
-        AttachedDataAccessSpecId = attachedDataAccessSpecId;
-        OwnsResource = ownsResource;
+        AccessSpecIds = Array.AsReadOnly(accessSpecIds?.ToArray() ?? []);
+        Mode = mode;
         runtimeState = (int)initialState;
     }
 
-    /// <summary>Source intent, or null when the session uses a caller-authored protocol plan.</summary>
+    /// <summary>Submitted inventory intent, or null for caller-authored Plans and externally defined ROSpecs.</summary>
     public InventorySettings? Settings { get; }
     public InventoryRuntimeState State => (InventoryRuntimeState)(Volatile.Read(ref runtimeState) & ~CompletedMask);
     public long DroppedReportCount => Interlocked.Read(ref droppedReportCount);
-    internal bool IsCompleted => (Volatile.Read(ref runtimeState) & CompletedMask) != 0;
-    internal uint RoSpecId { get; }
-    internal uint? AttachedDataAccessSpecId { get; }
-    internal bool OwnsResource { get; }
+    /// <summary>Whether this local session has ended; buffered reports may still be drained.</summary>
+    /// <remarks>Does not prove that the reader has disabled or removed the underlying resources.</remarks>
+    public bool IsCompleted => (Volatile.Read(ref runtimeState) & CompletedMask) != 0;
+    /// <summary>ROSpec identifier associated with this local report session.</summary>
+    public uint RoSpecId { get; }
+    /// <summary>Associated AccessSpec identifiers captured at deployment or attachment.</summary>
+    public IReadOnlyList<uint> AccessSpecIds { get; }
+    /// <summary>Whether this session manages, controls, or only observes execution.</summary>
+    public InventorySessionMode Mode { get; }
+    internal bool OwnsResource => Mode == InventorySessionMode.Managed;
     // Frozen wire definition, excluding the runtime state field, for attached runs only.
     internal byte[]? AttachedRoDefinition { get; init; }
 
@@ -79,6 +85,7 @@ public sealed class InventorySession : IAsyncDisposable
     internal IAsyncEnumerable<TagReport> ReadReportsCore(CancellationToken cancellationToken) =>
         reports.Reader.ReadAllAsync(cancellationToken);
 
+    /// <summary>Stops this session according to its Mode; an observation-only session detaches without device commands.</summary>
     public Task StopAsync(CancellationToken cancellationToken = default) => reader.StopInventorySessionAsync(this, cancellationToken);
 
     public ValueTask DisposeAsync() => new(StopAsync(CancellationToken.None));

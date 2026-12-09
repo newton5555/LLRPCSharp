@@ -44,7 +44,7 @@ if (reader.Capabilities?.RawResponse is V101Messages.GET_READER_CAPABILITIES_RES
 
 // 1) Deploy a managed inventory ROSpec through the SDK (SDK compiles and owns it).
 using var inventoryTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-await reader.SynchronizeStateAsync(inventoryTimeout.Token);
+await reader.ObserveResourcesAsync(inventoryTimeout.Token);
 await using var inventorySession = await reader.StartInventoryAsync(new InventorySettings(), inventoryTimeout.Token);
 Console.WriteLine("[1] Managed inventory ROSpec deployed and started.");
 
@@ -157,9 +157,9 @@ finally
     await Quiet(async () => await Transact<V101Messages.DELETE_ACCESSSPEC_RESPONSE>(
         reader,
         new V101Messages.DELETE_ACCESSSPEC(reader.Protocol.NextMessageId(), AccessSpecId)));
-    await Quiet(async () => await reader.StopAsync());
-    await Quiet(async () => await reader.SynchronizeStateAsync());
-    await Quiet(async () => await reader.ClearManagedSettingsAsync());
+    await Quiet(async () => await reader.StopInventoryAsync());
+    await Quiet(async () => await reader.ObserveResourcesAsync());
+    await Quiet(async () => await reader.ClearInventorySettingsAsync());
     Console.WriteLine("[4] Cleanup complete.");
 }
 

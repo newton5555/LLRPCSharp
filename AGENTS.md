@@ -19,6 +19,7 @@ It is intentionally short and operational. For user-facing documentation, start 
 - Follow `docs/agents/v3-decision-map.md` and accepted ADRs. Proposed APIs are not implementation facts.
 - Use lightweight Grill with Docs for ambiguous design, deep modules, TDD and independent review. Avoid a parallel permanent spec hierarchy.
 - v3 is an architecture reorganization, not a v2 compatibility patch. Internal modules, project boundaries, state models, public APIs and CLI may be redesigned. Prefer replacing obsolete control paths over accumulating wrappers or parallel runtimes. Preserve protocol semantics and verified device capabilities; keep changes testable.
+- The final V3 public API design-review baseline is [v3-public-api.md](docs/guides/v3-public-api.md) and its regenerated declaration index. Do not expand or break public contracts without explicit maintainer review; fix defects and verified compatibility issues with tests. CLI/Demo and hardware acceptance must not bypass the public API.
 - Preserve the existing commit permission and release workflow below. Keep master on the v2 maintenance line.
 
 ## Build And Test
@@ -105,9 +106,9 @@ Version must always be explicit in SDK/CLI/tool code — never rely on a
 - LLRP 2.0 has a generated protocol layer (`V2_0`) and an SDK adapter baseline (`Llrp20ProtocolAdapter` with `Auto`/`Force20` negotiation); real-device interoperability is unverified. Zebra has a wire package (`LlrpNet.Protocol.Zebra`) and a minimal SDK extension (`LlrpSdk.Extensions.Zebra` with `UseZebra()`); real-device acceptance is pending.
 - `InventorySettings` currently represents inventory intent, not a full reader
   configuration snapshot.
-- `QueryConfigurationAsync`, `ApplyConfigurationAsync`, dynamic YAML runtime
-  loading, Settings Contributor, and TagReport Contributor are planned design
-  areas, not currently callable public SDK APIs. (Standard Tag Access — read,
+- On next/v3, `QueryConfigurationAsync` and `ApplyConfigurationAsync` are public
+  configuration-only APIs; settings and tag-report contributors are implemented
+  extension contracts. Dynamic YAML runtime loading remains planned. (Standard Tag Access — read,
   write, lock, kill, block erase — is implemented; see `docs/status.md`.)
 - Automatic reconnect is limited; it does not yet restore desired ROSpec,
   AccessSpec, or managed inventory state.

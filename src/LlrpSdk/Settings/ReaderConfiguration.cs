@@ -31,10 +31,6 @@ public sealed record ReaderConfiguration
     /// </summary>
     public IReadOnlyList<GpoConfiguration> Gpos { get; init; } = Array.Empty<GpoConfiguration>();
 
-    /// <summary>
-    /// Gets the GPI port current states. This is typically read-only status.
-    /// </summary>
-    public IReadOnlyList<GpiStatus> Gpis { get; init; } = Array.Empty<GpiStatus>();
 
     /// <summary>
     /// Gets the reader event notification configuration settings.
@@ -80,15 +76,6 @@ public sealed record AntennaConfigurationSettings
     /// </summary>
     public ushort AntennaId { get; init; }
 
-    /// <summary>
-    /// Gets whether the antenna is connected. (Read-only status retrieved from reader properties).
-    /// </summary>
-    public bool? IsConnected { get; init; }
-
-    /// <summary>
-    /// Gets the gain of the antenna in dB. (Read-only status retrieved from reader properties).
-    /// </summary>
-    public short? Gain { get; init; }
 
     /// <summary>
     /// Gets the index of the transmit power level table to use.
@@ -125,42 +112,6 @@ public sealed record GpoConfiguration
     /// Gets the state data of the GPO port (High = true, Low = false).
     /// </summary>
     public bool GpoData { get; init; }
-}
-
-/// <summary>
-/// Describes the current status of one GPI port.
-/// </summary>
-public sealed record GpiStatus
-{
-    /// <summary>
-    /// Gets the GPI port number.
-    /// </summary>
-    public ushort GpiPortNumber { get; init; }
-
-    /// <summary>
-    /// Gets whether the GPI port is configured.
-    /// </summary>
-    public bool Configured { get; init; }
-
-    /// <summary>
-    /// Gets the current state of the GPI port.
-    /// </summary>
-    public GpiState State { get; init; }
-}
-
-/// <summary>
-/// Specifies the state of a GPI port.
-/// </summary>
-public enum GpiState
-{
-    /// <summary>Port is in Low state.</summary>
-    Low = 0,
-
-    /// <summary>Port is in High state.</summary>
-    High = 1,
-
-    /// <summary>Port state is unknown.</summary>
-    Unknown = 2
 }
 
 /// <summary>

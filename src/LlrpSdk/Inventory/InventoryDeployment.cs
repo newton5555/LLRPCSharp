@@ -9,6 +9,12 @@ namespace LlrpSdk;
 public sealed record InventoryDeployment(
     LlrpProtocolVersion ProtocolVersion,
     uint RoSpecId,
-    uint? AccessSpecId,
+    IReadOnlyList<uint> AccessSpecIds,
     bool IsCallerAuthored,
-    DateTimeOffset ConfirmedAtUtc);
+    DateTimeOffset ConfirmedAtUtc)
+{
+    /// <summary>The submitted inventory intent for a Settings deployment; null for a caller-authored Plan.</summary>
+    /// <remarks>Source intent, not an observation or a lossless representation of the wire graph.
+    /// Treat submitted Settings and their nested collections as read-only after submission.</remarks>
+    public InventorySettings? SourceSettings { get; init; }
+}

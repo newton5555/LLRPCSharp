@@ -49,7 +49,7 @@ LLRPCSharp 提供两个资源所有权模型：
    直接操作协议资源；这些便利 API 不代替调用方负责生命周期。
 
 两个控制面共用同一操作锁。读写器 Ready 后即可执行专家写入；专家写入会结束当前托管 session、将
-ObservedState 标为 stale，但保留 DesiredSettings。`SynchronizeStateAsync()` 用于刷新设备快照检查，托管
+ObservedState 标为 stale，但保留 DesiredSettings。`ObserveResourcesAsync()` 用于刷新设备快照检查，托管
 API 可直接重新协调保留资源。默认 `PreserveForeign` 保留外部资源，只有显式选择 `ReplaceAll` 才会执行
 破坏性全量删除。能力模型暴露可空资源上限，便于在专家写入或托管部署前进行容量规划。
 
@@ -92,7 +92,7 @@ await foreach (TagReport report in inventory.ReadReportsAsync())
     break;
 }
 
-await reader.StopAsync();
+await reader.StopInventoryAsync();
 ~~~
 
 如果需要根据设备能力生成默认值，并采用“部署后再启动”的两段式流程：
@@ -101,7 +101,7 @@ await reader.StopAsync();
 ReaderSettingsDefaults defaults = await reader.GetDefaultSettingsAsync();
 await reader.ApplySettingsAsync(defaults.Settings); // 只部署，不启动
 
-await using InventorySession inventory = await reader.StartInventoryAsync();
+await using InventorySession inventory = await reader.StartPreparedInventoryAsync();
 ~~~
 
 需要读取设备当前真实配置时使用 **QuerySettingsAsync**；它与 SDK 生成的默认 Profile 不是同一个概念。
@@ -232,6 +232,8 @@ dotnet test tests/LlrpSdk.Hardware.Tests/LlrpSdk.Hardware.Tests.csproj
 
 - [文档导航](docs/README.md)
 - [SDK API 指南](docs/guides/sdk-api-guide.md)
+- [V3 公共 API 设计审查](docs/guides/v3-public-api.md)及[完整声明索引](docs/guides/v3-public-api-reference.md)（开发分支，非已发布版本）
+
 - [客户端 CLI 指南](docs/guides/cli-user-guide.md)
 - [Virtual Device SDK 与 CLI](docs/guides/virtual-device-cli.md)
 - [架构总览](docs/architecture/overview.zh.md)

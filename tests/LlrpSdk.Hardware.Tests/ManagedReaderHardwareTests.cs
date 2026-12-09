@@ -43,7 +43,7 @@ public sealed class ManagedReaderHardwareTests
         }
         finally
         {
-            await reader.ClearManagedSettingsAsync(); // Clean up even on failure so tests never poison the shared device.
+            await reader.ClearInventorySettingsAsync(); // Clean up even on failure so tests never poison the shared device.
         }
 
         Assert.Equal(ReaderOperationState.Idle, reader.OperationState);
@@ -60,7 +60,7 @@ public sealed class ManagedReaderHardwareTests
         TargetReaderConfig config = HardwareTestEnvironment.Config.TargetReader;
         await using LlrpReader reader = CreateReader(config);
         await reader.ConnectAsync();
-        await reader.ClearManagedSettingsAsync(); // Defensive: ensure a clean device before this test's deployment.
+        await reader.ClearInventorySettingsAsync(); // Defensive: ensure a clean device before this test's deployment.
 
         ReaderSettingsDefaults defaults = await reader.GetDefaultSettingsAsync();
         InventorySettings inventory = (defaults.Settings.Inventory ?? new InventorySettings())
@@ -71,7 +71,7 @@ public sealed class ManagedReaderHardwareTests
         await reader.ApplySettingsAsync(defaults.Settings with { Inventory = inventory });
         Assert.Equal(ReaderOperationState.Idle, reader.OperationState); // Deployed but not running.
 
-        await using var session = await reader.StartInventoryAsync();
+        await using var session = await reader.StartPreparedInventoryAsync();
         try
         {
             IReadOnlyList<TagReport> reports = await SampleReportsAsync(session, maxReports: 5, duration: TimeSpan.FromSeconds(8));
@@ -80,7 +80,7 @@ public sealed class ManagedReaderHardwareTests
         finally
         {
             await session.StopAsync();
-            await reader.ClearManagedSettingsAsync(); // Clean up even on failure so tests never poison the shared device.
+            await reader.ClearInventorySettingsAsync(); // Clean up even on failure so tests never poison the shared device.
         }
     }
 
@@ -156,7 +156,7 @@ public sealed class ManagedReaderHardwareTests
         }
         finally
         {
-            await reader.ClearManagedSettingsAsync(); // Clean up even on failure so tests never poison the shared device.
+            await reader.ClearInventorySettingsAsync(); // Clean up even on failure so tests never poison the shared device.
         }
     }
 
@@ -197,7 +197,7 @@ public sealed class ManagedReaderHardwareTests
             return; // Device does not support the hold mechanism; environment capability, not an SDK failure.
         }
 
-        await reader.ClearManagedSettingsAsync(); // Defensive: ensure a clean device before deployment.
+        await reader.ClearInventorySettingsAsync(); // Defensive: ensure a clean device before deployment.
         try
         {
             // 1. Configure HoldEventsAndReportsUponReconnect=true (configuration only, no inventory).
@@ -232,7 +232,7 @@ public sealed class ManagedReaderHardwareTests
         finally
         {
             // Never leave the shared device poisoned, even on failure.
-            await reader.ClearManagedSettingsAsync();
+            await reader.ClearInventorySettingsAsync();
         }
     }
 

@@ -518,7 +518,8 @@ internal sealed class ReportDispatcher
         if (session is not null &&
             (owner == TagReportDeliveryOwner.Session || owner == TagReportDeliveryOwner.None) &&
             matchesManagedRoSpec &&
-            (report.AccessSpecId is null or 0 || report.AccessSpecId == session.AttachedDataAccessSpecId))
+            (report.AccessSpecId is null or 0 || session.AccessSpecIds.Contains(report.AccessSpecId.Value) ||
+             (!session.OwnsResource && report.RoSpecId == session.RoSpecId)))
         {
             lock (_tagReportDeliveryGate)
             {

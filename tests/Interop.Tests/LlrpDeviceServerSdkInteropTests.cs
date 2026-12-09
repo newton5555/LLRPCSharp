@@ -227,7 +227,7 @@ public sealed class LlrpDeviceServerSdkInteropTests
         }, timeout.Token);
 
         await Task.Delay(100, timeout.Token);
-        IReadOnlyList<TagReport> reports = await reader.GetTagReportsAsync(timeout.Token);
+        IReadOnlyList<TagReport> reports = await reader.RequestTagReportsAsync(timeout.Token);
 
         TagReport report = Assert.Single(reports);
         Assert.Equal("E28011710000020D056E9BEE", report.EpcHex);
@@ -624,7 +624,7 @@ public sealed class LlrpDeviceServerSdkInteropTests
         if (retain)
         {
             var applied = Assert.IsType<InventoryDeployment>(reader.AppliedInventory);
-            await using var restarted = await reader.StartInventoryAsync(timeout.Token);
+            await using var restarted = await reader.StartPreparedInventoryAsync(timeout.Token);
             Assert.Same(applied, reader.AppliedInventory);
             await using var nextReports = restarted.ReadReportsAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
             Assert.True(await nextReports.MoveNextAsync());

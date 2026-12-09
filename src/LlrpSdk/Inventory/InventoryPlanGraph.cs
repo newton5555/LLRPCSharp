@@ -9,10 +9,11 @@ namespace LlrpSdk;
 
 /// <summary>Validates and snapshots the protocol graph before any deployment mutation.</summary>
 internal sealed record InventoryPlanGraph(
-    ILlrpParameter RoSpec, uint RoSpecId, ILlrpParameter? AccessSpec, uint? AccessSpecId)
+    ILlrpParameter RoSpec, uint RoSpecId, IReadOnlyDictionary<uint, ILlrpParameter> AccessSpecs,
+    InventoryStartTriggerType StartTrigger)
 {
     internal static InventoryPlanGraph Create(
-        InventoryPlan plan, ILlrpProtocolAdapter adapter, LlrpCodecRegistry registry, bool requireExplicitStart = true)
+        InventoryPlan plan, ILlrpProtocolAdapter adapter, LlrpCodecRegistry registry)
     {
         ArgumentNullException.ThrowIfNull(plan.RoSpec);
         ArgumentNullException.ThrowIfNull(plan.AccessSpecs);
@@ -21,12 +22,7 @@ internal sealed record InventoryPlanGraph(
             throw new ArgumentException("The plan protocol version must match the connected reader.", nameof(plan));
         }
 
-        // The current managed report outlet supports one attached AccessSpec.
         var accessSpecs = plan.AccessSpecs.ToArray();
-        if (accessSpecs.Length > 1)
-        {
-            throw new NotSupportedException("This managed plan lifecycle supports at most one AccessSpec.");
-        }
 
         ILlrpParameter Snapshot(ILlrpParameter parameter)
         {
@@ -45,49 +41,61 @@ internal sealed record InventoryPlanGraph(
         {
             throw new ArgumentException("The ROSpec must have a nonzero ID and be disabled.", nameof(plan));
         }
-        // Start is explicit in this first lifecycle slice. Other triggers will be supported by a later contract.
-        long trigger = plan.RoSpec switch
+        // Derive lifecycle policy from the actual protocol definition, not the submitted Settings.
+        var startTrigger = GetStartTrigger(plan.RoSpec);
+
+        ILlrpParameter roSpec = Snapshot(plan.RoSpec);
+        var definitions = new Dictionary<uint, ILlrpParameter>();
+        foreach (var access in accessSpecs)
+        {
+            uint id = adapter.GetAccessSpecId(access);
+            (uint target, long state) = AccessMetadata(access);
+            if (id == 0 || target != roId || state != 0 || !definitions.TryAdd(id, Snapshot(access)))
+            {
+                throw new ArgumentException("Each AccessSpec must be disabled, have a unique nonzero ID, and target the plan ROSpec.", nameof(plan));
+            }
+        }
+        return new InventoryPlanGraph(roSpec, roId,
+            new System.Collections.ObjectModel.ReadOnlyDictionary<uint, ILlrpParameter>(definitions), startTrigger);
+    }
+
+    internal static InventoryStartTriggerType GetStartTrigger(ILlrpParameter parameter)
+    {
+        long trigger = parameter switch
         {
             P101.ROSpec ro => (long)ro.ROBoundarySpec.ROSpecStartTrigger.ROSpecStartTriggerType,
             P11.ROSpec ro => (long)ro.ROBoundarySpec.ROSpecStartTrigger.ROSpecStartTriggerType,
             P20.ROSpec ro => (long)ro.ROBoundarySpec.ROSpecStartTrigger.ROSpecStartTriggerType,
-            _ => throw new ArgumentException("Expected a version-specific ROSpec.", nameof(plan))
+            _ => throw new ArgumentException("Expected a version-specific ROSpec.", nameof(parameter))
         };
-        if (requireExplicitStart && trigger != 0)
+        return trigger switch
         {
-            throw new NotSupportedException("This managed plan lifecycle requires an explicit (Null) start trigger.");
-        }
-
-        ILlrpParameter roSpec = Snapshot(plan.RoSpec);
-        if (accessSpecs.Length == 0)
-        {
-            return new InventoryPlanGraph(roSpec, roId, null, null);
-        }
-
-        ILlrpParameter access = accessSpecs[0];
-        uint accessId = adapter.GetAccessSpecId(access);
-        (uint target, long state) = AccessMetadata(access);
-        if (accessId == 0 || target != roId || state != 0)
-        {
-            throw new ArgumentException("The AccessSpec must be disabled, have a nonzero ID, and target the plan ROSpec.", nameof(plan));
-        }
-
-        return new InventoryPlanGraph(roSpec, roId, Snapshot(access), accessId);
+            0 => InventoryStartTriggerType.None,
+            1 => InventoryStartTriggerType.Immediate,
+            2 => InventoryStartTriggerType.Periodic,
+            3 => InventoryStartTriggerType.Gpi,
+            _ => throw new NotSupportedException("Unsupported ROSpec start trigger."),
+        };
     }
 
-    internal bool MatchesDefinition(ILlrpParameter ro, ILlrpParameter? access,
-        LlrpProtocolVersion version, LlrpCodecRegistry registry)
+    internal IReadOnlyList<uint> AccessSpecIds => Array.AsReadOnly(AccessSpecs.Keys.ToArray());
+
+    internal bool MatchesDefinition(ILlrpParameter ro, IReadOnlyList<ILlrpParameter> accesses,
+        ILlrpProtocolAdapter adapter, LlrpCodecRegistry registry)
     {
-        return MatchesRoDefinition(ro, version, registry) && (AccessSpec is null
-            ? access is null
-            : access is not null && MatchesAccessDefinition(access, version, registry));
+        return MatchesRoDefinition(ro, adapter.Version, registry) &&
+            AccessSpecs.All(pair =>
+            {
+                var actual = accesses.SingleOrDefault(item => adapter.GetAccessSpecId(item) == pair.Key);
+                return actual is not null && Equal(pair.Value, actual, adapter.Version, registry);
+            });
     }
 
     internal bool MatchesRoDefinition(ILlrpParameter ro, LlrpProtocolVersion version, LlrpCodecRegistry registry) =>
         Equal(RoSpec, ro, version, registry);
 
     internal bool MatchesAccessDefinition(ILlrpParameter access, LlrpProtocolVersion version, LlrpCodecRegistry registry) =>
-        AccessSpec is not null && Equal(AccessSpec, access, version, registry);
+        AccessSpecs.Values.Any(expected => Equal(expected, access, version, registry));
 
     internal static bool MatchesAccessDefinitions(ILlrpParameter expected, ILlrpParameter observed,
         LlrpProtocolVersion version, LlrpCodecRegistry registry) => Equal(expected, observed, version, registry);
@@ -111,6 +119,14 @@ internal sealed record InventoryPlanGraph(
         LlrpCodecRegistry registry) =>
         registry.EncodeParameter(version, Normalize(left)).AsSpan()
             .SequenceEqual(registry.EncodeParameter(version, Normalize(right)));
+
+    internal static bool IsContinuousAccess(ILlrpParameter parameter) => parameter switch
+    {
+        P101.AccessSpec access => (long)access.AccessSpecStopTrigger.AccessSpecStopTrigger_2 == 0,
+        P11.AccessSpec access => (long)access.AccessSpecStopTrigger.AccessSpecStopTrigger_2 == 0,
+        P20.AccessSpec access => (long)access.AccessSpecStopTrigger.AccessSpecStopTrigger_2 == 0,
+        _ => false,
+    };
 
     internal static (uint Target, long State) AccessMetadata(ILlrpParameter parameter) => parameter switch
     {

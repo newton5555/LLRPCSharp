@@ -23,6 +23,10 @@ public sealed class LlrpReaderOptions
     /// The default number of decoded reader-initiated messages retained for application consumers.
     /// </summary>
     public const int DefaultIncomingMessageCapacity = 1024;
+    /// <summary>Default capacity of each tag report outlet.</summary>
+    public const int DefaultTagReportCapacity = 1024;
+    /// <summary>Default capacity of the observational reader event queue.</summary>
+    public const int DefaultReaderEventCapacity = 1024;
 
     internal LlrpReaderOptions(
         string host,
@@ -33,6 +37,8 @@ public sealed class LlrpReaderOptions
         TimeSpan? keepaliveTimeout,
         uint maximumFrameLength,
         int incomingMessageCapacity,
+        int tagReportCapacity,
+        int readerEventCapacity,
         ILoggerFactory loggerFactory,
         ILlrpFrameObserver frameObserver,
         LlrpProtocolVersionPolicy protocolVersionPolicy,
@@ -50,6 +56,8 @@ public sealed class LlrpReaderOptions
         KeepaliveTimeout = keepaliveTimeout;
         MaximumFrameLength = maximumFrameLength;
         IncomingMessageCapacity = incomingMessageCapacity;
+        TagReportCapacity = tagReportCapacity;
+        ReaderEventCapacity = readerEventCapacity;
         LoggerFactory = loggerFactory;
         FrameObserver = frameObserver;
         ProtocolVersionPolicy = protocolVersionPolicy;
@@ -100,6 +108,12 @@ public sealed class LlrpReaderOptions
     /// Gets the bounded capacity of the decoded reader-initiated message stream.
     /// </summary>
     public int IncomingMessageCapacity { get; }
+
+    /// <summary>Bounded capacity per reader or inventory-session tag report outlet, in individual tag reports.</summary>
+    public int TagReportCapacity { get; }
+
+    /// <summary>Bounded capacity of the observational reader event queue, in notifications.</summary>
+    public int ReaderEventCapacity { get; }
 
     /// <summary>
     /// Gets the application logging factory shared by the reader, session, and default transport.

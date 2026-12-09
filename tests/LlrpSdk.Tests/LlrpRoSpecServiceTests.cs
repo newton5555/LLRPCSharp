@@ -125,6 +125,7 @@ public sealed class LlrpRoSpecServiceTests
 
             Assert.Equal(operation, exception.Operation);
             Assert.Equal((ushort)StatusCode.M_ParameterError, exception.StatusCode);
+            Assert.Equal(nameof(StatusCode.M_ParameterError), exception.StatusName);
             Assert.Equal("reader rejected ROSpec operation", exception.ErrorDescription);
         }
     }
@@ -492,7 +493,7 @@ public sealed class LlrpRoSpecServiceTests
             reader.RoSpecs.DeleteAsync(7, operationTimeout.Token));
 
         Assert.Equal(ReaderObservedState.Stale, reader.ObservedState);
-        Assert.False(reader.IsManagedStateSynchronized);
+        Assert.Null(reader.AppliedInventory);
     }
 
     private static void ConfigureSuccessResponses(

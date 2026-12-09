@@ -50,7 +50,7 @@ LLRPCSharp exposes two ownership models:
    direct protocol conveniences; callers own their lifecycle.
 
 The two control planes share one operation lock. Expert writes are available whenever the reader is Ready; they end
-the current managed session and mark ObservedState stale while retaining DesiredSettings. `SynchronizeStateAsync()`
+the current managed session and mark ObservedState stale while retaining DesiredSettings. `ObserveResourcesAsync()`
 refreshes the device snapshot for inspection, and managed APIs can immediately reconcile their reserved resources.
 The default `PreserveForeign` policy keeps foreign resources, while `ReplaceAll` is an explicit destructive choice.
 Reader capabilities expose nullable resource limits so callers can plan capacity before expert writes or managed
@@ -95,7 +95,7 @@ await foreach (TagReport report in inventory.ReadReportsAsync())
     break;
 }
 
-await reader.StopAsync();
+await reader.StopInventoryAsync();
 ~~~
 
 For device-derived defaults and a two-stage deploy/start workflow:
@@ -104,7 +104,7 @@ For device-derived defaults and a two-stage deploy/start workflow:
 ReaderSettingsDefaults defaults = await reader.GetDefaultSettingsAsync();
 await reader.ApplySettingsAsync(defaults.Settings); // deploy, do not start
 
-await using InventorySession inventory = await reader.StartInventoryAsync();
+await using InventorySession inventory = await reader.StartPreparedInventoryAsync();
 ~~~
 
 Use **QuerySettingsAsync** when you need the reader's current configuration rather than an SDK-generated default profile.
@@ -235,6 +235,8 @@ Hardware tests may skip when no configured reader is reachable. A release accept
 
 - [Documentation index](docs/README.md)
 - [SDK API guide](docs/guides/sdk-api-guide.md)
+- [V3 public API design review](docs/guides/v3-public-api.md) and [declaration index](docs/guides/v3-public-api-reference.md) (development branch, not released)
+
 - [Client CLI guide](docs/guides/cli-user-guide.md)
 - [Virtual Device SDK and CLI](docs/guides/virtual-device-cli.md)
 - [Architecture overview](docs/architecture/overview.md)

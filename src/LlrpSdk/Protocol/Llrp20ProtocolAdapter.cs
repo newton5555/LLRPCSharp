@@ -173,6 +173,13 @@ internal sealed class Llrp20ProtocolAdapter : ILlrpProtocolAdapter
     public ILlrpParameter CompileTagAccess(uint accessSpecId, uint roSpecId, TagAccessRequest request, bool useBlockWrite = false) =>
         Llrp20TagAccessCompiler.Compile(accessSpecId, roSpecId, request, useBlockWrite);
 
+    public ILlrpParameter CompileAttachedRead(uint accessSpecId, uint roSpecId, ReadTagRequest request) =>
+        Llrp20TagAccessCompiler.Compile(accessSpecId, roSpecId, request) with
+        {
+            AccessSpecStopTrigger = new AccessSpecStopTrigger(AccessSpecStopTriggerType.Null, 0),
+            AccessReportSpec = new AccessReportSpec(AccessReportTriggerType.Whenever_ROReport_Is_Generated),
+        };
+
     public ILlrpParameter CompileTagAccessSequence(
         uint accessSpecId,
         uint roSpecId,
@@ -396,27 +403,18 @@ internal sealed class Llrp20ProtocolAdapter : ILlrpProtocolAdapter
             }
             : new KeepaliveConfiguration();
 
-        var propsDict = response.AntennaPropertiesItems.ToDictionary(p => p.AntennaID);
-        var configDict = response.AntennaConfigurationItems.ToDictionary(c => c.AntennaID);
-        var antennaIds = propsDict.Keys.Union(configDict.Keys).OrderBy(id => id).ToList();
-
-        var antennas = new List<AntennaConfigurationSettings>();
-        foreach (var id in antennaIds)
-        {
-            propsDict.TryGetValue(id, out var prop);
-            configDict.TryGetValue(id, out var conf);
-
-            antennas.Add(new AntennaConfigurationSettings
+        var antennaStatus = response.AntennaPropertiesItems.OrderBy(p => p.AntennaID)
+            .Select(p => new AntennaStatus(p.AntennaID, p.AntennaConnected, p.AntennaGain))
+            .ToArray();
+        var antennas = response.AntennaConfigurationItems.OrderBy(c => c.AntennaID)
+            .Select(conf => new AntennaConfigurationSettings
             {
-                AntennaId = id,
-                IsConnected = prop?.AntennaConnected,
-                Gain = prop?.AntennaGain,
-                TransmitPowerIndex = conf?.RFTransmitter?.TransmitPower,
-                HopTableId = conf?.RFTransmitter?.HopTableID,
-                ReceiverSensitivityIndex = conf?.RFReceiver?.ReceiverSensitivity,
-                ChannelIndex = conf?.RFTransmitter?.ChannelIndex
-            });
-        }
+                AntennaId = conf.AntennaID,
+                TransmitPowerIndex = conf.RFTransmitter?.TransmitPower,
+                HopTableId = conf.RFTransmitter?.HopTableID,
+                ReceiverSensitivityIndex = conf.RFReceiver?.ReceiverSensitivity,
+                ChannelIndex = conf.RFTransmitter?.ChannelIndex
+            }).ToArray();
 
         var gpos = response.GPOWriteDataItems.Select(g => new GpoConfiguration
         {
@@ -455,12 +453,12 @@ internal sealed class Llrp20ProtocolAdapter : ILlrpProtocolAdapter
             new ReaderConfiguration
             {
                 Keepalive = keepalive,
-                Antennas = antennas,
+                Antennas = Array.AsReadOnly(antennas),
                 Gpos = gpos,
-                Gpis = gpis,
                 Events = events,
                 HoldEventsAndReportsUponReconnect = response.EventsAndReports?.HoldEventsAndReportsUponReconnect ?? false,
             },
+            new ReaderPeripheralStatus(Array.AsReadOnly(antennaStatus), gpis.AsReadOnly(), DateTimeOffset.UtcNow),
             response.CustomItems);
     }
 

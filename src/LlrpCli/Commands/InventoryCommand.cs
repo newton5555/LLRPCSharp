@@ -152,7 +152,7 @@ public sealed class InventoryCommand : AsyncCommand<OneShotInventorySettings>
             {
                 // ApplyAsync already performed the requested takeover; starting the just-deployed managed
                 // resource only needs the non-destructive default policy.
-                inventorySession = await reader.StartInventoryAsync(cancellationToken).ConfigureAwait(false);
+                inventorySession = await reader.StartPreparedInventoryAsync(cancellationToken).ConfigureAwait(false);
                 using var duration = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 duration.CancelAfter(TimeSpan.FromSeconds(settings.DurationSeconds));
                 try
@@ -178,9 +178,9 @@ public sealed class InventoryCommand : AsyncCommand<OneShotInventorySettings>
                 {
                     await inventorySession.StopAsync(CancellationToken.None).ConfigureAwait(false);
                 }
-                if (reader.CurrentInventorySettings is not null)
+                if (reader.AppliedInventory?.SourceSettings is not null)
                 {
-                    await reader.ClearManagedSettingsAsync(CancellationToken.None).ConfigureAwait(false);
+                    await reader.ClearInventorySettingsAsync(CancellationToken.None).ConfigureAwait(false);
                 }
             }
 

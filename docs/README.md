@@ -9,6 +9,8 @@ the project.
 
 ## Use The Project
 
+- [V3 public API design review](guides/v3-public-api.md) and [declaration index](guides/v3-public-api-reference.md).
+
 - [SDK API Guide](guides/sdk-api-guide.md): managed `LlrpReader`, settings,
   inventory, and tag reports.
 - [CLI User Guide](guides/cli-user-guide.md): Live Shell workflow, one-shot

@@ -14,7 +14,7 @@ internal sealed class ConfigurationService(
         adapterFactory().SetGpoAsync(reader, messageIds.Next(), portNumber, state, cancellationToken);
 
     // Caller owns OperationGate; reconnect may query before publishing Ready.
-    internal async Task<ReaderConfiguration> QueryCoreAsync(CancellationToken cancellationToken)
+    internal async Task<ReaderConfigurationSnapshot> QueryCoreAsync(CancellationToken cancellationToken)
     {
         ILlrpProtocolAdapter adapter = adapterFactory();
         uint messageId = messageIds.Next();
@@ -35,17 +35,19 @@ internal sealed class ConfigurationService(
             .ConfigureAwait(false);
     }
 
-    private ReaderConfiguration ApplySettingsContributors(TranslatedReaderConfiguration translated)
+    private ReaderConfigurationSnapshot ApplySettingsContributors(TranslatedReaderConfiguration translated)
     {
         using var callbackScope = connection.EnterExtensionCallback();
-        var values = new ReaderConfigurationExtensionBuilder();
+        var values = new ReaderConfigurationReadbackBuilder();
         var context = new ReaderSettingsContributionContext(translated.Configuration, translated.CustomItems);
         foreach (IReaderSettingsContributor contributor in GetSettingsContributors())
         {
             contributor.ContributeQuery(context, values);
         }
 
-        return translated.Configuration with { Extensions = values.Build() };
+        return new ReaderConfigurationSnapshot(
+            translated.Configuration with { Extensions = values.BuildConfiguration() },
+            translated.Status with { Extensions = values.BuildStatus() });
     }
 
     internal IReadOnlyList<ILlrpParameter> BuildApplyParameters(ReaderConfiguration configuration)
