@@ -92,6 +92,10 @@ internal sealed record InventoryPlanGraph(
     internal static bool MatchesAccessDefinitions(ILlrpParameter expected, ILlrpParameter observed,
         LlrpProtocolVersion version, LlrpCodecRegistry registry) => Equal(expected, observed, version, registry);
 
+    internal static byte[] EncodeDefinition(ILlrpParameter parameter,
+        LlrpProtocolVersion version, LlrpCodecRegistry registry) =>
+        registry.EncodeParameter(version, Normalize(parameter));
+
     private static ILlrpParameter Normalize(ILlrpParameter parameter) => parameter switch
         {
             P101.ROSpec value => value with { CurrentState = default },

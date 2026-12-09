@@ -67,16 +67,25 @@ internal sealed class ReaderStateStore
         }
     }
 
-    internal void PublishObservation(long generation, ReaderResourceSnapshot snapshot)
+    internal bool TryPublishObservation(long generation, ReaderResourceSnapshot snapshot)
     {
         lock (observationGate)
         {
             if (generation != observationGeneration)
             {
-                throw new InvalidOperationException("Resource observation was invalidated before publication.");
+                return false;
             }
 
             Volatile.Write(ref observation, new ReaderResourceObservation(ReaderObservedState.Synchronized, snapshot));
+            return true;
+        }
+    }
+
+    internal void PublishObservation(long generation, ReaderResourceSnapshot snapshot)
+    {
+        if (!TryPublishObservation(generation, snapshot))
+        {
+            throw new InvalidOperationException("Resource observation was invalidated before publication.");
         }
     }
 

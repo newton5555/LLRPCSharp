@@ -51,6 +51,8 @@ public sealed class InventorySession : IAsyncDisposable
     internal uint RoSpecId { get; }
     internal uint? AttachedDataAccessSpecId { get; }
     internal bool OwnsResource { get; }
+    // Frozen wire definition, excluding the runtime state field, for attached runs only.
+    internal byte[]? AttachedRoDefinition { get; init; }
 
     public async IAsyncEnumerable<TagReport> ReadReportsAsync(
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
