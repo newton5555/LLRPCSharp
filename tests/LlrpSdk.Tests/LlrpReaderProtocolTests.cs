@@ -162,6 +162,40 @@ public sealed class LlrpReaderProtocolTests
     }
 
     [Fact]
+    public async Task RawResponseMatcher_RejectsReentrantReaderOperation()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        await using var reader = CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        transport.OnSendAsync = (frame, _) =>
+        {
+            var header = LlrpMessageHeader.Decode(frame.Span);
+            if (header.MessageType == V101Messages.KEEPALIVE.MessageType)
+            {
+                transport.EnqueueFrame(LlrpTestFrames.EmptyMessage(V101Messages.KEEPALIVE_ACK.MessageType, header.MessageId));
+            }
+            return ValueTask.CompletedTask;
+        };
+        Exception? failure = null;
+        var response = await reader.Protocol.TransactRawAsync(
+            LlrpTestFrames.EmptyMessage(V101Messages.KEEPALIVE.MessageType, 945),
+            (header, _) =>
+            {
+                if (header.MessageType != V101Messages.KEEPALIVE_ACK.MessageType)
+                {
+                    return false;
+                }
+                using var bound = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+                failure = Record.Exception(() =>
+                    reader.RoSpecs.GetAllAsync(bound.Token).GetAwaiter().GetResult());
+                return true;
+            }, cancellationToken: timeout.Token);
+        Assert.Equal(945u, LlrpMessageHeader.Decode(response.Span).MessageId);
+        Assert.IsType<InvalidOperationException>(failure);
+        Assert.True(reader.IsConnected);
+    }
+    [Fact]
     public async Task TypedAndRawSend_PreserveTheirCompleteFrames()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));

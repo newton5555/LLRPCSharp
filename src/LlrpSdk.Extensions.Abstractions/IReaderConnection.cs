@@ -6,8 +6,13 @@ using LlrpNet.Protocol.Messages;
 namespace LlrpSdk.Extensions;
 
 /// <summary>
-/// Provides a minimal interface for reader extensions to interact with the LLRP connection.
+/// Provides a temporary connection for one reader-extension initialization callback.
 /// </summary>
+/// <remarks>
+/// Valid only during the InitializeConnectionAsync callback that received it.
+/// Await all transactions before returning; outstanding transactions are cancelled
+/// and drained when the callback exits. Do not retain this connection for later use.
+/// </remarks>
 public interface IReaderConnection
 {
     /// <summary>

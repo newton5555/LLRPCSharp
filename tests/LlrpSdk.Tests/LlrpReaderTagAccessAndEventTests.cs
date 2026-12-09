@@ -124,11 +124,76 @@ public sealed class LlrpReaderTagAccessAndEventTests
 
         byte[] sentFrame = transport.SentFrames.Last();
         ILlrpMessage sentMsg = Registry.DecodeMessage(sentFrame);
-        Assert.IsType<V101.SET_READER_CONFIG>(sentMsg);
+        var write = Assert.IsType<V101.SET_READER_CONFIG>(sentMsg);
+        var output = Assert.Single(write.GPOWriteDataItems);
+        Assert.Equal((ushort)1, output.GPOPortNumber);
+        Assert.True(output.GPOData);
+        Assert.False(write.ResetToFactoryDefault);
+        Assert.Null(write.ReaderEventNotificationSpec);
+        Assert.Null(write.KeepaliveSpec);
+        Assert.Null(write.EventsAndReports);
+        Assert.Empty(write.AntennaPropertiesItems);
+        Assert.Empty(write.AntennaConfigurationItems);
+        Assert.Empty(write.GPIPortCurrentStateItems);
+        Assert.Empty(write.CustomItems);
+        Assert.Null(write.ROReportSpec);
+        Assert.Null(write.AccessReportSpec);
+        Assert.DoesNotContain(V101.GET_READER_CONFIG.MessageType, sentMessageTypes);
+        Assert.DoesNotContain(V101.GET_ROSPECS.MessageType, sentMessageTypes);
+        Assert.DoesNotContain(V101.GET_ACCESSSPECS.MessageType, sentMessageTypes);
+        Assert.Null(reader.DesiredSettings);
         Assert.DoesNotContain(V101.DELETE_ACCESSSPEC.MessageType, sentMessageTypes);
         Assert.DoesNotContain(V101.DELETE_ROSPEC.MessageType, sentMessageTypes);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SetGpoAsync_PreservesActiveInventoryAndUpdatesIntentOnlyOnSuccess(bool reject)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        ConfigureManagementSuccessResponses(transport);
+        var responder = transport.OnSendAsync!;
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        var inventory = new InventorySettings();
+        await using var session = await reader.StartInventoryAsync(inventory, timeout.Token);
+        var claim = reader.AppliedInventory;
+        var desired = Assert.IsType<ReaderSettings>(reader.DesiredSettings);
+        int before = transport.SentFrames.Count;
+        transport.OnSendAsync = async (frame, token) =>
+        {
+            if (Registry.DecodeMessage(frame.Span) is V101.SET_READER_CONFIG write)
+            {
+                transport.EnqueueFrame(Registry.EncodeMessage(LlrpProtocolVersion.Version101,
+                    new V101.SET_READER_CONFIG_RESPONSE(write.MessageId, new LLRPStatus(
+                        reject ? StatusCode.M_FieldError : StatusCode.M_Success, string.Empty, null, null))));
+                return;
+            }
+            await responder(frame, token);
+        };
+        if (reject)
+        {
+            await Assert.ThrowsAsync<LlrpReaderOperationException>(() => reader.SetGpoAsync(1, true, timeout.Token));
+            Assert.Same(desired, reader.DesiredSettings);
+        }
+        else
+        {
+            await reader.SetGpoAsync(1, true, timeout.Token);
+            var updated = Assert.IsType<ReaderSettings>(reader.DesiredSettings);
+            Assert.Same(inventory, updated.Inventory);
+            var gpo = Assert.Single(updated.Configuration.Gpos);
+            Assert.Equal((ushort)1, gpo.GpoPortNumber);
+            Assert.True(gpo.GpoData);
+            Assert.Equal(desired.Configuration with { Gpos = updated.Configuration.Gpos }, updated.Configuration);
+        }
+        Assert.Same(claim, reader.AppliedInventory);
+        Assert.False(session.IsCompleted);
+        Assert.Equal(ReaderOperationState.Inventorying, reader.OperationState);
+        Assert.IsType<V101.SET_READER_CONFIG>(Registry.DecodeMessage(Assert.Single(transport.SentFrames.Skip(before))));
+        await session.StopAsync(timeout.Token);
+    }
     [Fact]
     public async Task UnsolicitedEvents_TriggersGpiAndKeepaliveAndBufferOverflow()
     {
@@ -983,6 +1048,89 @@ public sealed class LlrpReaderTagAccessAndEventTests
         Assert.Empty(requests.OfType<V101.ADD_ACCESSSPEC>());
         transport.OnSendAsync = responder;
         await reader.StopAsync(timeout.Token);
+    }
+    [Fact]
+    public async Task ExpertResourceWrite_FromInheritedExecutionContext_InvalidatesConfirmedDeployment()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        ConfigureManagementSuccessResponses(transport);
+        var responder = transport.OnSendAsync!;
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? deferredWrite = null;
+        transport.OnSendAsync = async (frame, token) =>
+        {
+            if (Registry.DecodeMessage(frame.Span) is V101.GET_ROSPECS && deferredWrite is null)
+            {
+                // A transport or extension callback can capture the ambient execution
+                // context of an SDK-internal resource query and use it much later.
+                deferredWrite = Task.Run(async () =>
+                {
+                    await release.Task.WaitAsync(timeout.Token);
+                    await reader.RoSpecs.DeleteAsync(LlrpReader.ManagedInventoryRoSpecId, timeout.Token);
+                }, timeout.Token);
+            }
+            await responder(frame, token);
+        };
+        var session = await reader.StartInventoryAsync(new InventorySettings(), timeout.Token);
+        Assert.NotNull(reader.AppliedInventory);
+        Assert.NotNull(deferredWrite);
+        release.TrySetResult();
+        await deferredWrite.WaitAsync(timeout.Token);
+        Assert.Null(reader.AppliedInventory);
+        Assert.True(session.IsCompleted);
+        Assert.Equal(ReaderResourceMode.StateUnknown, reader.ResourceMode);
+    }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TagAccess_DisconnectInterruptsReportWait(bool fault)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        ConfigureManagementSuccessResponses(transport);
+        var responder = transport.OnSendAsync!;
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        var enabled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var faulted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        reader.ConnectionChanged += (_, args) =>
+        {
+            if (args.CurrentState == ReaderConnectionState.Faulted)
+            {
+                faulted.TrySetResult();
+            }
+        };
+        transport.OnSendAsync = async (frame, token) =>
+        {
+            await responder(frame, token);
+            if (Registry.DecodeMessage(frame.Span) is V101.ENABLE_ACCESSSPEC)
+            {
+                enabled.TrySetResult();
+            }
+        };
+        var access = reader.ExecuteTagAccessAsync(
+            new ReadTagRequest { Selection = MatchAllSelection(), MemoryBank = TagMemoryBank.Tid, WordCount = 1 },
+            timeout: TimeSpan.FromMinutes(1), cancellationToken: timeout.Token);
+        await enabled.Task.WaitAsync(timeout.Token);
+        Task ended;
+        if (fault)
+        {
+            transport.EnqueueFailure(new IOException("simulated connection loss"));
+            ended = faulted.Task;
+        }
+        else
+        {
+            ended = reader.DisconnectAsync(timeout.Token);
+        }
+        await ended.WaitAsync(TimeSpan.FromSeconds(3), timeout.Token);
+        await Assert.ThrowsAsync<LlrpNet.Core.Session.LlrpSessionDisconnectedException>(() => access);
+        Assert.Equal(fault ? ReaderConnectionState.Faulted : ReaderConnectionState.Disconnected, reader.ConnectionState);
+        Assert.Equal(ReaderObservedState.Unknown, reader.ObservedState);
+        Assert.Equal(ReaderOperationState.Idle, reader.OperationState);
+        Assert.Null(reader.AppliedInventory);
     }
     [Fact]
     public async Task TagAccessCleanup_PrecedesQueuedInventoryStart()

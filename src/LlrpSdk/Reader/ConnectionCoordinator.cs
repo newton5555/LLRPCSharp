@@ -13,6 +13,42 @@ internal sealed class ConnectionCoordinator
     private ConnectionEpoch epoch = new(ReaderConnectionState.Disconnected);
     private int deviceInitiatedClose;
 
+    // Denial-only context: it never grants operation or wire access.
+    private readonly AsyncLocal<ExtensionCallbackScope?> callbackScope = new();
+
+    internal IDisposable EnterExtensionCallback()
+    {
+        var scope = new ExtensionCallbackScope(callbackScope, callbackScope.Value);
+        callbackScope.Value = scope;
+        return scope;
+    }
+
+    internal void ThrowIfExtensionCallback()
+    {
+        for (var scope = callbackScope.Value; scope is not null; scope = scope.Parent)
+        {
+            if (scope.IsActive)
+            {
+                throw new InvalidOperationException(
+                    "Reader operations cannot be called from an active extension callback. Use its supplied context or initialization connection.");
+            }
+        }
+    }
+
+    private sealed class ExtensionCallbackScope(
+        AsyncLocal<ExtensionCallbackScope?> owner, ExtensionCallbackScope? parent) : IDisposable
+    {
+        private int active = 1;
+        internal ExtensionCallbackScope? Parent => parent;
+        internal bool IsActive => Volatile.Read(ref active) != 0;
+
+        public void Dispose()
+        {
+            Interlocked.Exchange(ref active, 0);
+            owner.Value = parent;
+        }
+    }
+
     internal ReaderConnectionState State => Volatile.Read(ref epoch).State;
 
     internal bool DeviceInitiatedClose
@@ -39,6 +75,7 @@ internal sealed class ConnectionCoordinator
 
     internal async Task EnterOperationAsync(CancellationToken cancellationToken)
     {
+        ThrowIfExtensionCallback();
         var expected = Volatile.Read(ref epoch);
         await OperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         if (!ReferenceEquals(expected, Volatile.Read(ref epoch)))

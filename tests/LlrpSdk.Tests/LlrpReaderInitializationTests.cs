@@ -395,6 +395,182 @@ public sealed class LlrpReaderInitializationTests
         Assert.Equal(V101Messages.GET_READER_CAPABILITIES.MessageType, sentTypes[2]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InitializationConnection_CannotOutliveItsExtensionCallback(bool reconnect)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        LlrpSdk.Extensions.IReaderConnection? captured = null;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int rounds = 0;
+        var first = new CallbackInitializationExtension("capture", (connection, _) =>
+        {
+            captured ??= connection;
+            return Task.CompletedTask;
+        });
+        var second = new CallbackInitializationExtension("hold", async (_, token) =>
+        {
+            if (Interlocked.Increment(ref rounds) == (reconnect ? 2 : 1))
+            {
+                entered.TrySetResult();
+                await release.Task.WaitAsync(token);
+            }
+        });
+        await using var reader = LlrpReader.CreateBuilder("scripted.local")
+            .WithTransportFactory(_ => transport)
+            .UseReaderExtension(first)
+            .UseReaderExtension(second)
+            .Build();
+        if (reconnect)
+        {
+            await reader.ConnectAsync(timeout.Token);
+        }
+        var initializing = reconnect ? reader.ReconnectAsync(timeout.Token) : reader.ConnectAsync(timeout.Token);
+        try
+        {
+            await entered.Task.WaitAsync(timeout.Token);
+            Assert.Equal(ReaderConnectionState.Initializing, reader.ConnectionState);
+            var stale = Assert.IsAssignableFrom<LlrpSdk.Extensions.IReaderConnection>(captured);
+            int before = transport.SentFrames.Count;
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                stale.TransactAsync<V101Messages.ENABLE_ROSPEC_RESPONSE>(
+                    new V101Messages.ENABLE_ROSPEC(999, 77), timeout: TimeSpan.FromMilliseconds(100),
+                    cancellationToken: timeout.Token));
+            Assert.Throws<InvalidOperationException>(() => stale.NextMessageId());
+            Assert.Equal(before, transport.SentFrames.Count);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await initializing;
+        }
+        Assert.True(reader.IsConnected);
+    }
+
+    [Fact]
+    public async Task InitializationConnection_CancelsAbandonedTransactionBeforeNextExtension()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<V101Messages.ENABLE_ROSPEC_RESPONSE>? abandoned = null;
+        transport.OnSendAsync = (frame, _) =>
+        {
+            if (LlrpMessageHeader.Decode(frame.Span).MessageType == V101Messages.ENABLE_ROSPEC.MessageType)
+            {
+                sent.TrySetResult();
+            }
+            return ValueTask.CompletedTask;
+        };
+        var first = new CallbackInitializationExtension("abandon", async (connection, token) =>
+        {
+            abandoned = connection.TransactAsync<V101Messages.ENABLE_ROSPEC_RESPONSE>(
+                new V101Messages.ENABLE_ROSPEC(connection.NextMessageId(), 99),
+                timeout: TimeSpan.FromMinutes(1), cancellationToken: CancellationToken.None);
+            await sent.Task.WaitAsync(token);
+        });
+        var second = new CallbackInitializationExtension("verify", async (_, token) =>
+        {
+            Assert.NotNull(abandoned);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                abandoned.WaitAsync(TimeSpan.FromSeconds(2), token));
+        });
+        await using var reader = LlrpReader.CreateBuilder("scripted.local")
+            .WithTransportFactory(_ => transport)
+            .UseReaderExtension(first)
+            .UseReaderExtension(second)
+            .Build();
+        await reader.ConnectAsync(timeout.Token);
+        Assert.True(reader.IsConnected);
+    }
+    private sealed class CallbackInitializationExtension(string id,
+        Func<LlrpSdk.Extensions.IReaderConnection, CancellationToken, Task> callback)
+        : LlrpSdk.Extensions.IReaderExtension
+    {
+        public string Id => id;
+        public string? MutualExclusionGroup => null;
+        public bool Matches(LlrpSdk.Extensions.ReaderExtensionMatchContext context) => true;
+        public Task InitializeConnectionAsync(LlrpSdk.Extensions.IReaderConnection connection,
+            CancellationToken cancellationToken) => callback(connection, cancellationToken);
+    }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InventoryContributor_RejectsReentrantReaderOperations(bool lifecycle)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        var extension = new CapturingInventoryExtension();
+        await using var reader = LlrpReader.CreateBuilder("scripted.local")
+            .WithTransportFactory(_ => transport)
+            .UseReaderExtension(extension)
+            .Build();
+        await reader.ConnectAsync(timeout.Token);
+        Exception? failure = null;
+        extension.OnContribute = () =>
+        {
+            using var bound = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+            failure = Record.Exception(() =>
+            {
+                if (lifecycle)
+                {
+                    reader.DisconnectAsync(bound.Token).WaitAsync(TimeSpan.FromMilliseconds(250)).GetAwaiter().GetResult();
+                }
+                else
+                {
+                    reader.RoSpecs.GetAllAsync(bound.Token).GetAwaiter().GetResult();
+                }
+            });
+        };
+        await reader.CompileInventoryPlanAsync(new InventorySettings(), timeout.Token);
+        Assert.IsType<InvalidOperationException>(failure);
+        Assert.True(reader.IsConnected);
+        Assert.Empty(await reader.RoSpecs.GetAllAsync(timeout.Token));
+    }
+    [Fact]
+    public async Task AddDefault_CancelledWhileQueued_DoesNotCompile()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        var extension = new CapturingInventoryExtension();
+        await using var reader = LlrpReader.CreateBuilder("scripted.local")
+            .WithTransportFactory(_ => transport)
+            .UseReaderExtension(extension)
+            .Build();
+        await reader.ConnectAsync(timeout.Token);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.OnSendAsync = async (frame, _) =>
+        {
+            var header = LlrpMessageHeader.Decode(frame.Span);
+            if (header.MessageType == GET_ROSPECS.MessageType)
+            {
+                entered.TrySetResult();
+                await release.Task.WaitAsync(timeout.Token);
+                transport.EnqueueFrame(LlrpTestFrames.GetRoSpecsResponseFrame(header.MessageId));
+            }
+        };
+        var query = reader.RoSpecs.GetAllAsync(timeout.Token);
+        await entered.Task.WaitAsync(timeout.Token);
+        using var cancelled = new CancellationTokenSource();
+        try
+        {
+            var add = reader.RoSpecs.AddDefaultAsync(77, new InventorySettings(), cancelled.Token);
+            cancelled.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => add);
+            Assert.Null(extension.Context);
+            Assert.DoesNotContain(transport.SentFrames, frame =>
+                LlrpMessageHeader.Decode(frame).MessageType == ADD_ROSPEC.MessageType);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await query;
+        }
+    }
     [Fact]
     public async Task InventoryContributor_ReceivesInitializedIdentityCapabilitiesAndProtocolVersion()
     {
@@ -407,10 +583,7 @@ public sealed class LlrpReaderInitializationTests
             .Build();
 
         await reader.ConnectAsync(timeout.Token);
-        MethodInfo buildInventoryCustomItems = typeof(LlrpReader).GetMethod(
-            "BuildInventoryCustomItems",
-            BindingFlags.Instance | BindingFlags.NonPublic)!;
-        _ = buildInventoryCustomItems.Invoke(reader, [new InventorySettings()]);
+        _ = await reader.CompileInventoryPlanAsync(new InventorySettings(), timeout.Token);
 
         LlrpSdk.Extensions.InventoryContributionContext context = Assert.IsType<LlrpSdk.Extensions.InventoryContributionContext>(extension.Context);
         Assert.Equal(LlrpTestFrames.DefaultManufacturerId, context.Identity.ManufacturerId);
@@ -546,6 +719,7 @@ public sealed class LlrpReaderInitializationTests
         public string Id => "capturing-inventory-extension";
         public string? MutualExclusionGroup => null;
         public LlrpSdk.Extensions.InventoryContributionContext? Context { get; private set; }
+        public Action? OnContribute { get; set; }
 
         public bool Matches(LlrpSdk.Extensions.ReaderExtensionMatchContext context) =>
             context.ManufacturerId == LlrpTestFrames.DefaultManufacturerId;
@@ -555,6 +729,7 @@ public sealed class LlrpReaderInitializationTests
             LlrpSdk.Extensions.InventoryExtensionBuilder extensions)
         {
             Context = context;
+            OnContribute?.Invoke();
         }
     }
 

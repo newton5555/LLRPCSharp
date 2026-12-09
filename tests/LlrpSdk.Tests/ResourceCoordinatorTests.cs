@@ -8,7 +8,7 @@ public sealed class ResourceCoordinatorTests
     public async Task ScopedAuthority_IsIndependentOfSessionAndKeepsLifetime()
     {
         await using var reader = LlrpReaderLifecycleTests.CreateReader(new ScriptedLlrpTransport());
-        var resources = new ResourceCoordinator(reader.RoSpecs, reader.AccessSpecs, () => new Llrp101ProtocolAdapter());
+        var resources = new ResourceCoordinator((RoSpecService)reader.RoSpecs, (AccessSpecService)reader.AccessSpecs, () => new Llrp101ProtocolAdapter());
         var (authority, generation) = resources.BeginScopedDeployment(resources.CurrentGeneration, 7, 8,
             InventoryResourceLifetime.RetainOnStop);
         var controller = new InventoryController(reader, 4);
@@ -35,7 +35,7 @@ public sealed class ResourceCoordinatorTests
     public async Task Reset_RejectsLateClaimAndOldReleaseCannotAffectSuccessor()
     {
         await using var reader = LlrpReaderLifecycleTests.CreateReader(new ScriptedLlrpTransport());
-        var resources = new ResourceCoordinator(reader.RoSpecs, reader.AccessSpecs, () => new Llrp101ProtocolAdapter());
+        var resources = new ResourceCoordinator((RoSpecService)reader.RoSpecs, (AccessSpecService)reader.AccessSpecs, () => new Llrp101ProtocolAdapter());
         long beforeReset = resources.CurrentGeneration;
         var (old, generation) = resources.BeginScopedDeployment(beforeReset, 7, null, InventoryResourceLifetime.RemoveOnStop);
         resources.ResetConnectionAuthority();

@@ -87,7 +87,8 @@ public sealed class LlrpReaderConfigurationTests
 
         await reader.ConnectAsync(timeout.Token);
 
-        ROSpec roSpec = Assert.IsType<ROSpec>(reader.CompileDefaultInventoryRoSpec(new InventorySettings { AntennaIds = [0] }));
+        var plan = await reader.CompileInventoryPlanAsync(new InventorySettings { AntennaIds = [0] }, timeout.Token);
+        ROSpec roSpec = Assert.IsType<ROSpec>(plan.RoSpec);
         var aiSpec = Assert.IsType<AISpec>(Assert.Single(roSpec.SpecParameterItems));
 
         Assert.Equal(new ushort[] { 1, 2, 3, 4 }, aiSpec.AntennaIDs);

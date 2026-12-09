@@ -23,14 +23,13 @@ internal sealed class RoSpecService : IRoSpecService
     public Task AddAsync(ILlrpParameter roSpec, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(roSpec);
-        return AddCoreAsync(roSpec, cancellationToken);
+        return reader.ExecuteExpertResourceOperationAsync(
+            () => AddCoreAsync(roSpec, cancellationToken), cancellationToken);
     }
 
-    private async Task AddCoreAsync(ILlrpParameter roSpec, CancellationToken cancellationToken)
-    {
-        await reader.ExecuteExpertResourceOperationAsync(
-            () => protocolAdapter().AddRoSpecAsync(reader, messageIds.Next(), roSpec, cancellationToken), cancellationToken);
-    }
+    // Internal wire entrypoints require the caller to own the reader operation gate.
+    internal Task AddCoreAsync(ILlrpParameter roSpec, CancellationToken cancellationToken) =>
+        protocolAdapter().AddRoSpecAsync(reader, messageIds.Next(), roSpec, cancellationToken);
 
     public Task AddDefaultAsync(uint roSpecId, InventorySettings settings, CancellationToken cancellationToken = default)
     {
@@ -39,7 +38,7 @@ internal sealed class RoSpecService : IRoSpecService
         {
             throw new ArgumentOutOfRangeException(nameof(roSpecId), "The ROSpec identifier must be non-zero.");
         }
-        return AddAsync(reader.CompileDefaultInventoryRoSpec(settings, roSpecId), cancellationToken);
+        return reader.AddDefaultRoSpecAsync(roSpecId, settings, cancellationToken);
     }
 
     public Task DeleteAsync(uint roSpecId, CancellationToken cancellationToken = default)
@@ -49,14 +48,12 @@ internal sealed class RoSpecService : IRoSpecService
             throw new ArgumentOutOfRangeException(nameof(roSpecId), "Zero selects all resources; use DeleteAllAsync(ResourceTakeoverPolicy.ReplaceAll) explicitly.");
         }
 
-        return DeleteCoreAsync(roSpecId, cancellationToken);
+        return reader.ExecuteExpertResourceOperationAsync(
+            () => DeleteCoreAsync(roSpecId, cancellationToken), cancellationToken);
     }
 
-    private async Task DeleteCoreAsync(uint roSpecId, CancellationToken cancellationToken)
-    {
-        await reader.ExecuteExpertResourceOperationAsync(
-            () => protocolAdapter().DeleteRoSpecAsync(reader, messageIds.Next(), roSpecId, cancellationToken), cancellationToken);
-    }
+    internal Task DeleteCoreAsync(uint roSpecId, CancellationToken cancellationToken) =>
+        protocolAdapter().DeleteRoSpecAsync(reader, messageIds.Next(), roSpecId, cancellationToken);
 
     public Task DeleteAllAsync(ResourceTakeoverPolicy policy, CancellationToken cancellationToken = default) =>
         reader.DeleteAllRoSpecsAsync(policy, cancellationToken);
@@ -66,24 +63,39 @@ internal sealed class RoSpecService : IRoSpecService
             ? throw new ArgumentOutOfRangeException(nameof(roSpecId), "Zero selects all resources; use an explicit takeover policy.")
             :
         reader.ExecuteExpertResourceOperationAsync(
-            () => protocolAdapter().EnableRoSpecAsync(reader, messageIds.Next(), roSpecId, cancellationToken), cancellationToken);
+            () => EnableCoreAsync(roSpecId, cancellationToken), cancellationToken);
+
+    internal Task EnableCoreAsync(uint roSpecId, CancellationToken cancellationToken) =>
+        protocolAdapter().EnableRoSpecAsync(reader, messageIds.Next(), roSpecId, cancellationToken);
 
     public Task DisableAsync(uint roSpecId, CancellationToken cancellationToken = default) =>
         roSpecId == 0
             ? throw new ArgumentOutOfRangeException(nameof(roSpecId), "Zero selects all resources; use an explicit takeover policy.")
             :
         reader.ExecuteExpertResourceOperationAsync(
-            () => protocolAdapter().DisableRoSpecAsync(reader, messageIds.Next(), roSpecId, cancellationToken), cancellationToken);
+            () => DisableCoreAsync(roSpecId, cancellationToken), cancellationToken);
+
+    internal Task DisableCoreAsync(uint roSpecId, CancellationToken cancellationToken) =>
+        protocolAdapter().DisableRoSpecAsync(reader, messageIds.Next(), roSpecId, cancellationToken);
 
     public Task StartAsync(uint roSpecId, CancellationToken cancellationToken = default) =>
         reader.ExecuteExpertResourceOperationAsync(
-            () => protocolAdapter().StartRoSpecAsync(reader, messageIds.Next(), roSpecId, cancellationToken), cancellationToken);
+            () => StartCoreAsync(roSpecId, cancellationToken), cancellationToken);
+
+    internal Task StartCoreAsync(uint roSpecId, CancellationToken cancellationToken) =>
+        protocolAdapter().StartRoSpecAsync(reader, messageIds.Next(), roSpecId, cancellationToken);
 
     public Task StopAsync(uint roSpecId, CancellationToken cancellationToken = default) =>
         reader.ExecuteExpertResourceOperationAsync(
-            () => protocolAdapter().StopRoSpecAsync(reader, messageIds.Next(), roSpecId, cancellationToken), cancellationToken);
+            () => StopCoreAsync(roSpecId, cancellationToken), cancellationToken);
+
+    internal Task StopCoreAsync(uint roSpecId, CancellationToken cancellationToken) =>
+        protocolAdapter().StopRoSpecAsync(reader, messageIds.Next(), roSpecId, cancellationToken);
 
     public Task<IReadOnlyList<ILlrpParameter>> GetAllAsync(CancellationToken cancellationToken = default) =>
         reader.ExecuteExpertResourceQueryAsync(
-            () => protocolAdapter().GetRoSpecsAsync(reader, messageIds.Next(), cancellationToken), cancellationToken);
+            () => GetAllCoreAsync(cancellationToken), cancellationToken);
+
+    internal Task<IReadOnlyList<ILlrpParameter>> GetAllCoreAsync(CancellationToken cancellationToken) =>
+        protocolAdapter().GetRoSpecsAsync(reader, messageIds.Next(), cancellationToken);
 }

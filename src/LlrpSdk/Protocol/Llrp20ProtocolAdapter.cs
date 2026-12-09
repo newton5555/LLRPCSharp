@@ -284,7 +284,7 @@ internal sealed class Llrp20ProtocolAdapter : ILlrpProtocolAdapter
     public async Task<IReadOnlyList<ILlrpParameter>> GetRoSpecsAsync(
         LlrpReader reader, uint messageId, CancellationToken cancellationToken)
     {
-        GET_ROSPECS_RESPONSE response = await reader.TransactAsync<GET_ROSPECS_RESPONSE>(
+        GET_ROSPECS_RESPONSE response = await reader.TransactInternalReadAsync<GET_ROSPECS_RESPONSE>(
             new GET_ROSPECS(messageId), timeout: null, cancellationToken).ConfigureAwait(false);
         EnsureSuccess("GET_ROSPECS", response.LLRPStatus);
         return Array.AsReadOnly(response.ROSpecItems.Cast<ILlrpParameter>().ToArray());
@@ -325,7 +325,7 @@ internal sealed class Llrp20ProtocolAdapter : ILlrpProtocolAdapter
     public async Task<IReadOnlyList<ILlrpParameter>> GetAccessSpecsAsync(
         LlrpReader reader, uint messageId, CancellationToken cancellationToken)
     {
-        GET_ACCESSSPECS_RESPONSE response = await reader.TransactAsync<GET_ACCESSSPECS_RESPONSE>(
+        GET_ACCESSSPECS_RESPONSE response = await reader.TransactInternalReadAsync<GET_ACCESSSPECS_RESPONSE>(
             new GET_ACCESSSPECS(messageId), timeout: null, cancellationToken).ConfigureAwait(false);
         EnsureSuccess("GET_ACCESSSPECS", response.LLRPStatus);
         return Array.AsReadOnly(response.AccessSpecItems.Cast<ILlrpParameter>().ToArray());
@@ -372,7 +372,7 @@ internal sealed class Llrp20ProtocolAdapter : ILlrpProtocolAdapter
     {
         ArgumentNullException.ThrowIfNull(customItems);
         GET_READER_CONFIG_RESPONSE response = await reader
-            .TransactAsync<GET_READER_CONFIG_RESPONSE>(
+            .TransactInternalReadAsync<GET_READER_CONFIG_RESPONSE>(
                 new GET_READER_CONFIG(
                     messageId,
                     AntennaID: 0,
@@ -462,6 +462,26 @@ internal sealed class Llrp20ProtocolAdapter : ILlrpProtocolAdapter
                 HoldEventsAndReportsUponReconnect = response.EventsAndReports?.HoldEventsAndReportsUponReconnect ?? false,
             },
             response.CustomItems);
+    }
+
+    public async Task SetGpoAsync(
+        LlrpReader reader, uint messageId, ushort portNumber, bool state, CancellationToken cancellationToken)
+    {
+        var message = new SET_READER_CONFIG(messageId,
+            ResetToFactoryDefault: false,
+            ReaderEventNotificationSpec: null,
+            AntennaPropertiesItems: [],
+            AntennaConfigurationItems: [],
+            ROReportSpec: null,
+            AccessReportSpec: null,
+            KeepaliveSpec: null,
+            GPOWriteDataItems: [new GPOWriteData(portNumber, state)],
+            GPIPortCurrentStateItems: [],
+            EventsAndReports: null,
+            CustomItems: []);
+        var response = await reader.TransactAsync<SET_READER_CONFIG_RESPONSE>(
+            message, timeout: null, cancellationToken).ConfigureAwait(false);
+        EnsureSuccess("SET_READER_CONFIG", response.LLRPStatus);
     }
 
     public async Task ApplyConfigurationAsync(

@@ -140,6 +140,9 @@ internal interface ILlrpProtocolAdapter
         IReadOnlyList<ILlrpParameter> customItems,
         CancellationToken cancellationToken);
 
+    public Task SetGpoAsync(
+        LlrpReader reader, uint messageId, ushort portNumber, bool state, CancellationToken cancellationToken);
+
     public Task ApplyConfigurationAsync(
         LlrpReader reader,
         uint messageId,

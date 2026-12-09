@@ -8,8 +8,8 @@ namespace LlrpSdk;
 /// Commands are serialized by the reader operation gate.
 /// </summary>
 internal sealed class ResourceCoordinator(
-    IRoSpecService roSpecs,
-    IAccessSpecService accessSpecs,
+    RoSpecService roSpecs,
+    AccessSpecService accessSpecs,
     Func<ILlrpProtocolAdapter> adapter)
 {
     private readonly object deploymentGate = new();
@@ -173,8 +173,8 @@ internal sealed class ResourceCoordinator(
 
         var graph = claim!.Graph;
         var protocol = adapter();
-        var ros = await roSpecs.GetAllAsync(cancellationToken).ConfigureAwait(false);
-        var accesses = await accessSpecs.GetAllAsync(cancellationToken).ConfigureAwait(false);
+        var ros = await roSpecs.GetAllCoreAsync(cancellationToken).ConfigureAwait(false);
+        var accesses = await accessSpecs.GetAllCoreAsync(cancellationToken).ConfigureAwait(false);
         var ro = ros.SingleOrDefault(item => protocol.GetRoSpecId(item) == graph.RoSpecId);
         var access = graph.AccessSpecId is uint id
             ? accesses.SingleOrDefault(item => protocol.GetAccessSpecId(item) == id)
@@ -205,11 +205,11 @@ internal sealed class ResourceCoordinator(
         Action? beforeStart, CancellationToken cancellationToken)
     {
         var graph = deployment.Graph;
-        await roSpecs.AddAsync(graph.RoSpec, cancellationToken).ConfigureAwait(false);
+        await roSpecs.AddCoreAsync(graph.RoSpec, cancellationToken).ConfigureAwait(false);
         deployment.RoAdded = true;
         if (graph.AccessSpec is { } access)
         {
-            await accessSpecs.AddAsync(access, cancellationToken).ConfigureAwait(false);
+            await accessSpecs.AddCoreAsync(access, cancellationToken).ConfigureAwait(false);
             deployment.AccessAdded = true;
         }
         if (enable)
@@ -222,14 +222,14 @@ internal sealed class ResourceCoordinator(
     internal async Task EnableAsync(uint roSpecId, uint? accessSpecId, bool explicitStart,
         Action? beforeStart, Deployment? deployment, CancellationToken cancellationToken)
     {
-        await roSpecs.EnableAsync(roSpecId, cancellationToken).ConfigureAwait(false);
+        await roSpecs.EnableCoreAsync(roSpecId, cancellationToken).ConfigureAwait(false);
         if (deployment is not null)
         {
             deployment.RoEnabled = true;
         }
         if (accessSpecId is uint accessId)
         {
-            await accessSpecs.EnableAsync(accessId, cancellationToken).ConfigureAwait(false);
+            await accessSpecs.EnableCoreAsync(accessId, cancellationToken).ConfigureAwait(false);
             if (deployment is not null)
             {
                 deployment.AccessEnabled = true;
@@ -238,7 +238,7 @@ internal sealed class ResourceCoordinator(
         if (explicitStart)
         {
             beforeStart?.Invoke();
-            await roSpecs.StartAsync(roSpecId, cancellationToken).ConfigureAwait(false);
+            await roSpecs.StartCoreAsync(roSpecId, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -253,7 +253,7 @@ internal sealed class ResourceCoordinator(
             throw new InvalidOperationException("No confirmed AttachedData deployment is available to restore.");
         }
         var protocol = adapter();
-        var current = (await accessSpecs.GetAllAsync(cancellationToken).ConfigureAwait(false))
+        var current = (await accessSpecs.GetAllCoreAsync(cancellationToken).ConfigureAwait(false))
             .SingleOrDefault(item => protocol.GetAccessSpecId(item) == id);
         if (current is null || !claim!.Graph.MatchesAccessDefinition(current, protocol.Version, registry) ||
             !ReferenceEquals(Confirmed, claim))
@@ -262,7 +262,7 @@ internal sealed class ResourceCoordinator(
         }
         if (InventoryPlanGraph.AccessMetadata(current).State == 0)
         {
-            await accessSpecs.EnableAsync(id, cancellationToken).ConfigureAwait(false);
+            await accessSpecs.EnableCoreAsync(id, cancellationToken).ConfigureAwait(false);
         }
         if (!ReferenceEquals(Confirmed, claim))
         {
@@ -275,7 +275,7 @@ internal sealed class ResourceCoordinator(
     {
         var protocol = adapter();
         var id = protocol.GetAccessSpecId(definition);
-        var current = (await accessSpecs.GetAllAsync(cancellationToken).ConfigureAwait(false))
+        var current = (await accessSpecs.GetAllCoreAsync(cancellationToken).ConfigureAwait(false))
             .SingleOrDefault(item => protocol.GetAccessSpecId(item) == id);
         if (!ReferenceEquals(Applied, expected))
         {
@@ -291,9 +291,9 @@ internal sealed class ResourceCoordinator(
         }
         if (InventoryPlanGraph.AccessMetadata(current).State != 0)
         {
-            await accessSpecs.DisableAsync(id, cancellationToken).ConfigureAwait(false);
+            await accessSpecs.DisableCoreAsync(id, cancellationToken).ConfigureAwait(false);
         }
-        await accessSpecs.DeleteAsync(id, cancellationToken).ConfigureAwait(false);
+        await accessSpecs.DeleteCoreAsync(id, cancellationToken).ConfigureAwait(false);
     }
 
     internal async Task DisableGraphAsync(uint roSpecId, uint? accessSpecId, bool roAdded, bool accessAdded,
@@ -302,31 +302,31 @@ internal sealed class ResourceCoordinator(
         var protocol = adapter();
         if (roAdded)
         {
-            var ro = (await roSpecs.GetAllAsync(cancellationToken).ConfigureAwait(false))
+            var ro = (await roSpecs.GetAllCoreAsync(cancellationToken).ConfigureAwait(false))
                 .SingleOrDefault(item => protocol.GetRoSpecId(item) == roSpecId);
             if (ro is not null)
             {
                 var state = protocol.GetRoSpecRuntimeState(ro);
                 if (state == InventoryRuntimeState.Running)
                 {
-                    await roSpecs.StopAsync(roSpecId, cancellationToken).ConfigureAwait(false);
+                    await roSpecs.StopCoreAsync(roSpecId, cancellationToken).ConfigureAwait(false);
                 }
 
                 if (state != InventoryRuntimeState.Disabled)
                 {
-                    await roSpecs.DisableAsync(roSpecId, cancellationToken).ConfigureAwait(false);
+                    await roSpecs.DisableCoreAsync(roSpecId, cancellationToken).ConfigureAwait(false);
                 }
             }
         }
         if (accessAdded && accessSpecId is uint accessId)
         {
-            var access = (await accessSpecs.GetAllAsync(cancellationToken).ConfigureAwait(false))
+            var access = (await accessSpecs.GetAllCoreAsync(cancellationToken).ConfigureAwait(false))
                 .SingleOrDefault(item => protocol.GetAccessSpecId(item) == accessId);
             if (access is not null)
             {
                 if (InventoryPlanGraph.AccessMetadata(access).State != 0)
                 {
-                    await accessSpecs.DisableAsync(accessId, cancellationToken).ConfigureAwait(false);
+                    await accessSpecs.DisableCoreAsync(accessId, cancellationToken).ConfigureAwait(false);
                 }
 
             }
@@ -340,18 +340,18 @@ internal sealed class ResourceCoordinator(
         var protocol = adapter();
         if (accessAdded && accessSpecId is uint accessId)
         {
-            var remaining = await accessSpecs.GetAllAsync(cancellationToken).ConfigureAwait(false);
+            var remaining = await accessSpecs.GetAllCoreAsync(cancellationToken).ConfigureAwait(false);
             if (remaining.Any(item => protocol.GetAccessSpecId(item) == accessId))
             {
-                await accessSpecs.DeleteAsync(accessId, cancellationToken).ConfigureAwait(false);
+                await accessSpecs.DeleteCoreAsync(accessId, cancellationToken).ConfigureAwait(false);
             }
         }
         if (roAdded)
         {
-            var remaining = await roSpecs.GetAllAsync(cancellationToken).ConfigureAwait(false);
+            var remaining = await roSpecs.GetAllCoreAsync(cancellationToken).ConfigureAwait(false);
             if (remaining.Any(item => protocol.GetRoSpecId(item) == roSpecId))
             {
-                await roSpecs.DeleteAsync(roSpecId, cancellationToken).ConfigureAwait(false);
+                await roSpecs.DeleteCoreAsync(roSpecId, cancellationToken).ConfigureAwait(false);
             }
         }
     }
