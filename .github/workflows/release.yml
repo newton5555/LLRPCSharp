@@ -20,14 +20,33 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate-ref:
+    name: Verify checked-out release tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify release tag and version
+        shell: pwsh
+        env:
+          RELEASE_TAG_INPUT: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          ./tools/Test-ReleaseVersion.ps1
+          ./tools/Test-ReleaseRef.ps1
+          ./tools/Assert-ReleaseRef.ps1 -Tag $env:RELEASE_TAG_INPUT
+
   macos-cli:
+    needs: validate-ref
     name: Native macOS CLI release gate
     uses: ./.github/workflows/cli-macos.yml
     permissions:
       contents: read
 
   release:
-    needs: macos-cli
+    needs: [validate-ref, macos-cli]
     name: Build, Pack & Publish
     runs-on: ubuntu-latest
 
@@ -44,7 +63,7 @@ jobs:
         RELEASE_TAG_INPUT: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
       run: |
         ./tools/Test-ReleaseVersion.ps1
-        $release = ./tools/Get-ReleaseVersion.ps1 -Tag $env:RELEASE_TAG_INPUT
+        $release = ./tools/Assert-ReleaseRef.ps1 -Tag $env:RELEASE_TAG_INPUT
         "tag=$($release.Tag)" >> $env:GITHUB_OUTPUT
         "version=$($release.Version)" >> $env:GITHUB_OUTPUT
         "release_doc=$($release.ReleaseDoc)" >> $env:GITHUB_OUTPUT

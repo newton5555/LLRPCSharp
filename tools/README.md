@@ -39,3 +39,7 @@
 ## NuGet consumer acceptance
 
 After packing the four release packages into a local directory, run `./tools/Test-NuGetConsumer.ps1 -PackageDirectory ./artifacts/nupkgs -Version <exact-version>`. The script restores an isolated package-only consumer, runs all three protocol versions and leaves its temporary workspace for inspection. Use `-DependencySource <local-cache-path>` for an offline dependency source. It never publishes packages or connects to hardware.
+
+## Release reference validation
+
+Run `./tools/Test-ReleaseVersion.ps1` and `./tools/Test-ReleaseRef.ps1` for the local release contracts. `./tools/Assert-ReleaseRef.ps1 -Tag v<version>` additionally requires the exact existing Git tag to resolve to the checked-out commit. Both the release preflight and publication job use this guard; no tag is created by the validation script.

@@ -22,7 +22,9 @@ jobs:
 
     - name: Verify release version contract
       shell: pwsh
-      run: ./tools/Test-ReleaseVersion.ps1
+      run: |
+        ./tools/Test-ReleaseVersion.ps1
+        ./tools/Test-ReleaseRef.ps1
 
     - name: Restore dependencies
       run: dotnet restore LLRPCSharp.slnx -p:EnableWindowsTargeting=true
