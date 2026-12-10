@@ -1,5 +1,11 @@
 # 当前状态
 
+## V3 TUI formal development: phase-one connection and status slice (2026-12-10)
+
+On feature/v3-tui at 33f8aa7 (local next/v3 a76393a merged), recorded accepted ADR 0010 Q16–Q27 and domain-level capability matrix in docs/architecture/cli-command-system.md. Added nonpackable LlrpCli.Core, sharing the existing connection tokenizer/parser, version/vendor policy and reader builder between CLI and Host; Spectre rendering stays in the CLI. ReaderStatusSnapshot now supplies legacy one-shot status JSON, Live Shell status and an additive private NDJSON v2 reader snapshot. No new SDK public API. The Host still uses its prototype lifecycle and the Rust renderer still consumes its old summary fields; Q17 switch/reconnect, canonical command registry, Q26 failure-pause and complete business parity remain open.
+
+Red/green: the new tools/Test-InlineTuiConnection.py initially rejected valid --llrp/--vendor connection arguments on the original Host. Final Host build zero warnings/errors; all 146 CLI tests passed, zero failures/skips; actual loopback connections for 1.0.1/1.1/2.0 verified negotiated version, explicit vendor none, duplicate option rejection, typed status and disconnect; direct NDJSON v2 simulation/SDK suites passed. Existing debug Rust binary passed SDK ConPTY inventory and cancellation suites against the rebuilt Host. Cancellation suite still expects prototype queue discard, not the accepted future pause behavior. No Rust source change, full solution regression, package rebuild, physical reader operation or independent review in this slice. No commit/push; V3 main worktree untouched.
+
 ## V3 SDK freeze and CLI integration boundary (2026-12-10)
 
 The SDK implementation baseline is commit 2b9c6245880894b86e54d15a1844fb48b93b3645 on next/v3. Freeze the public API, SDK core, protocol layer, vendor extensions and virtual reader. Only separately reviewed, evidence-backed defect fixes may change this baseline; CLI interaction changes are not a reason to expand the public API. The 874-declaration source comparison, 950 nonhardware tests and the recorded physical read-only results establish the current candidate evidence, not final production certification.

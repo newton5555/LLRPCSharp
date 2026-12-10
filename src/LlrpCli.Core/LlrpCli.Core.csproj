@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\LlrpSdk\LlrpSdk.csproj" />
+    <ProjectReference Include="..\LlrpSdk.Extensions.Impinj\LlrpSdk.Extensions.Impinj.csproj" />
+    <ProjectReference Include="..\LlrpSdk.Extensions.Seuic\LlrpSdk.Extensions.Seuic.csproj" />
+    <ProjectReference Include="..\LlrpSdk.Extensions.Zebra\LlrpSdk.Extensions.Zebra.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="LlrpCli" />
+    <InternalsVisibleTo Include="LlrpCli.Host" />
+    <InternalsVisibleTo Include="LlrpCli.Tests" />
+  </ItemGroup>
+</Project>

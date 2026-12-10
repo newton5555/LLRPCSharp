@@ -51,3 +51,46 @@ Live Shell ──► LiveSessionContext
 ## 自动化的后续边界
 
 不要为每个 Live 命令增加对应的一次性根入口。自动化的稳定入口保持为有界根级 `inventory`；将来若需要多步骤自动化，再设计独立的 `run <script-or-yaml>` 批处理宿主，并继续复用 SDK 与共享工作流。
+
+## V3 TUI formal integration (2026-12-10)
+
+The earlier architecture description is historical. The accepted interactive product
+contract is ADR 0010 rounds 1–4. Baseline: a76393a (SDK frozen at 2b9c624,
+release safeguards at 685561a); initial TUI merge 33f8aa7. The one-shot JSON and
+argument contracts remain unchanged. This table describes existing C# entrypoints
+and intended business operation families, not a claim that the Rust product is complete.
+
+| Operation family | Frozen SDK or existing protocol capability | Current C# entrypoints | Integration gap / test anchors |
+| --- | --- | --- | --- |
+| Connection | ConnectAsync, DisconnectAsync, ReconnectAsync, builder version/vendor options | connect, disconnect, reconnect; LiveConnectionHandler | Shared parser/builder first; Q17 replacement and generation-bound cleanup pending; ShellReviewTests, V3CommandWorkflowTests |
+| Status | Reader connection/runtime/observed/resource state, identity, extensions | status [--full], StatusCommand | Shared ReaderStatusSnapshot; full refresh/presentation pending; DeviceJsonContractTests |
+| Capabilities | RefreshCapabilitiesAsync, typed capabilities, vendor extensions | caps; CapsCommand | Structured projection and dynamic cached completion pending |
+| Configuration | QueryConfigurationAsync, ValidateConfigurationAsync, ApplyConfigurationAsync, SetGpoAsync | configuration get/set/show/edit/validate/apply/save; gpi/gpo | Q18 temporary editor workflow and confirmation; QuickConfigurationTests, OneShotDeviceCommandTests |
+| Settings | GetDefaultSettingsAsync, QuerySettingsAsync, ValidateSettingsAsync, ApplySettingsAsync | settings show/edit/validate/apply/save | Preserve combined configuration/inventory file semantics; FinalCliWorkflowTests |
+| Inventory | PrepareInventoryAsync, StartInventoryAsync, StartPreparedInventoryAsync, RedeployInventoryAsync, StopInventoryAsync, ClearInventorySettingsAsync, RequestTagReportsAsync | inventory get/set/show/edit/save/validate/prepare/start/stop/restart/reports/clear/status | Q19 single intent, changed parameters and retained graph; trigger/attached data/vendor parameter coverage incomplete; InventoryWorkflowTests, InventoryFaultTests |
+| Plan | CompileInventoryPlanAsync, StartInventoryPlanAsync, StopInventoryAsync, ClearInventoryPlanAsync, ReleaseInventoryPlanAsync | plan compile/show/start/stop/clear/release | Q20 versioned tree, import/export and local validation; no invented public ValidatePlan API; V3CommandWorkflowTests |
+| ROSpec | IRoSpecService AddDefault/Add/GetAll/Enable/Disable/Start/Stop/Delete/DeleteAll | rospec add/list/enable/disable/start/stop/delete | Full typed definition editing, single/all distinction, confirmation; ExpertMonitorWorkflowTests |
+| AccessSpec | IAccessSpecService Add/GetAll/Enable/Disable/Delete/DeleteAll | accessspec add/list/enable/disable/delete | Existing add is read-only; general typed definitions and delete-all pending; ExpertMonitorWorkflowTests |
+| Resource authority | ObserveResourcesAsync, DeleteAllResourcesAsync, StartExistingRoSpecAsync, AttachInventoryAsync | sync; direct expert operations | Explicit run vs direct start, attach/detach, paired clear pending |
+| Tag access | ReadTagMemoryAsync, WriteTagMemoryAsync, ReadTidAsync, WriteEpcAsync, LockTagMemoryAsync, KillTagAsync, BlockEraseTagMemoryAsync, ExecuteTagAccessAsync, ExecuteTagAccessSequenceAsync | tag read/write/read-tid/write-epc/lock/kill/erase/sequence | Share operations and parsers, explicit selection and credentials, risk policies; TagAccessCommandValidationTests, FinalCliWorkflowTests |
+| Online protocol | IReaderProtocolAccess.SendAsync/TransactAsync/SendRawAsync/TransactRawAsync | raw send/transact | Typed generic message path pending; preserve exact raw bytes |
+| Offline protocol | Existing registered codec, OfflineProtocolTool | inspect/decode/encode/validate | Share existing implementation; general tree construction pending; LlrpCliApplicationTests, ShellReviewTests |
+| Observation | InventorySession.ReadReportsAsync, reader events, frame observer, report loss counters | monitor, frames | Single report consumer, bounded snapshots, independent view lifetime; ExpertMonitorWorkflowTests |
+| Local interaction | No SDK dependency | clear/help/exit | Rust action registry, help, focus and scrollback; do not clear native history implicitly |
+| Discovery | Independent CLI concern, no SDK core API | none | Separate optional discovery integration |
+
+### Phase-one slice 1: connection input and status projection
+
+A nonpackable LlrpCli.Core library now owns existing connection option parsing,
+tokenization, version/vendor policy parsers and SDK builder configuration. Legacy
+CLI rendering stays in LlrpCli; LlrpCli.Host uses the same parser/builder rather than
+constructing its own limited reader. Shared ReaderStatusSnapshot projects known
+connected-reader fields and preserves the one-shot status JSON shape. The private
+NDJSON v2 status payload adds an optional reader snapshot (null when offline or
+simulated); the current Rust display still consumes its original summary fields.
+
+The current supported host connection syntax is the legacy connect host [port]
+[--llrp VERSION] [--vendor MODE]. Canonical reader paths, aliases, reconnect,
+switch confirmation and ownership-safe shared Reader lifecycle are next-slice
+work. Do not claim Q17 is implemented by sharing a parser. The current host
+inventory, queue and interaction architecture are still prototype behavior.

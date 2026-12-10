@@ -11,6 +11,7 @@
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/LlrpCli/LlrpCli.csproj" />
+    <Project Path="src/LlrpCli.Core/LlrpCli.Core.csproj" />
     <Project Path="src/LlrpVirtualDevice.Cli/LlrpVirtualDevice.Cli.csproj" />
   </Folder>
   <Folder Name="/src/LlrpDevice/">

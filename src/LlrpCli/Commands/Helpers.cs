@@ -228,5 +228,3 @@ public static class Helpers
         throw new CliUsageException($"The encode message '{messageName}' is not supported.");
     }
 }
-
-public sealed class CliUsageException(string message) : Exception(message);

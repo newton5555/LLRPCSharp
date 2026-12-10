@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using LlrpSdk;
+using LlrpCli.Commands;
 
 namespace LlrpCli.Host;
 
@@ -30,7 +31,7 @@ internal sealed class SdkSession : IAsyncDisposable
     private static readonly Dictionary<string, string> Hints = new()
     {
         ["help"] = "List supported SDK commands",
-        ["connect"] = "connect <host> [port]; open an LLRP session",
+        ["connect"] = "connect <host> [port] [--llrp VERSION] [--vendor MODE]; open an LLRP session",
         ["disconnect"] = "Stop owned inventory and disconnect",
         ["status"] = "Show reader and inventory state",
         ["inventory start"] = "Start SDK inventory using standard settings; preserve foreign resources",
@@ -152,25 +153,21 @@ internal sealed class SdkSession : IAsyncDisposable
 
     private async Task<string> ExecuteAsync(string command, CancellationToken token)
     {
-        var words = command.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (words.Length is 2 or 3 && words[0].Equals("connect", StringComparison.OrdinalIgnoreCase))
+        var words = LiveCommandParser.Tokenize(command);
+        if (words.Length > 0 && words[0].Equals("connect", StringComparison.OrdinalIgnoreCase))
         {
             if (reader is not null)
             {
                 throw new InvalidOperationException("Disconnect the current reader first.");
             }
-            int port = 5084;
-            if (words.Length == 3 && (!int.TryParse(words[2], out port) || port is < 1 or > 65535))
-            {
-                throw new ArgumentException("Usage: connect <host> [port]");
-            }
-            var candidate = LlrpReader.CreateBuilder(words[1]).WithPort(port)
+            var options = LiveCommandParser.ParseConnect(words);
+            var candidate = options.CreateReaderBuilder()
                 .WithConnectTimeout(TimeSpan.FromSeconds(5)).WithRequestTimeout(TimeSpan.FromSeconds(5)).Build();
             try
             {
                 await candidate.ConnectAsync(token);
                 reader = candidate;
-                endpoint = $"{words[1]}:{port}";
+                endpoint = $"{options.Host}:{options.Port}";
                 Send(new { type = "connection", connected = true, endpoint });
                 return $"SDK connected: {endpoint}; LLRP {reader.NegotiatedVersion}";
             }
@@ -236,10 +233,15 @@ internal sealed class SdkSession : IAsyncDisposable
         try
         {
             string text = await ExecuteAsync(command, token);
-            var data = command.Equals("status", StringComparison.OrdinalIgnoreCase)
-                ? new HostProtocol.StatusData("status", false, reader?.IsConnected == true,
-                    endpoint, reader?.OperationState.ToString() ?? "Idle", false)
-                : null;
+            HostProtocol.StatusData? data = null;
+            if (command.Equals("status", StringComparison.OrdinalIgnoreCase))
+            {
+                var snapshot = reader is { IsConnected: true } connected
+                    ? ReaderStatusSnapshot.Capture(connected, connected.Options.Host, connected.Options.Port)
+                    : null;
+                data = new HostProtocol.StatusData("status", false, snapshot is not null, endpoint,
+                    snapshot?.OperationState ?? "Idle", false, snapshot);
+            }
             return new(id, "ok", text, data);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -248,7 +250,7 @@ internal sealed class SdkSession : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            return new(id, ex is ArgumentException ? "invalid_command" : "failed", ex.Message);
+            return new(id, ex is ArgumentException or CliUsageException ? "invalid_command" : "failed", ex.Message);
         }
     }
 

@@ -51,7 +51,7 @@ public static class CommandCatalog
 {
     public static IReadOnlyList<CommandSpec> Commands { get; } =
     [
-        new("connect", LiveCommandRoute.Connect, "connect <host> [port] [--llrp auto|1.0.1|1.1|2.0] [--vendor auto|impinj|zebra|seuic|none]", "Connect to an LLRP Reader.")
+        new("connect", LiveCommandRoute.Connect, LiveCommandParser.ConnectUsage, "Connect to an LLRP Reader.")
         {
             CompletionCandidates = ["--llrp", "--vendor", "auto", "1.0.1", "1.1", "2.0", "impinj", "zebra", "seuic", "none"],
         },

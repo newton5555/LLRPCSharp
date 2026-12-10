@@ -1,10 +1,11 @@
 using LlrpCli.Commands;
-using Spectre.Console.Cli;
 
 namespace LlrpCli;
 
 internal static class LiveCommandParser
 {
+    public const string ConnectUsage = "connect <host> [port] [--llrp auto|1.0.1|1.1|2.0] [--vendor auto|impinj|zebra|seuic|none]";
+
     public static string[] Tokenize(string text)
     {
         var list = new List<string>();
@@ -48,7 +49,7 @@ internal static class LiveCommandParser
     {
         if (tokens.Length < 2)
         {
-            throw new CliUsageException(CommandCatalog.Require("connect").Usage);
+            throw new CliUsageException(ConnectUsage);
         }
 
         string host = tokens[1];
@@ -80,7 +81,7 @@ internal static class LiveCommandParser
             }
             else
             {
-                throw new CliUsageException(CommandCatalog.Require("connect").Usage);
+                throw new CliUsageException(ConnectUsage);
             }
         }
 

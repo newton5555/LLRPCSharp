@@ -319,34 +319,32 @@ public sealed class LiveCommand : AsyncCommand<LiveSettings>
             return;
         }
 
+        var status = ReaderStatusSnapshot.Capture(_session.Reader, _session.Host ?? "", _session.Port);
         var table = new Table();
         table.AddColumn("[bold grey70]Property[/]");
         table.AddColumn("[bold grey70]Value[/]");
 
-        table.AddRow("Host", $"[cyan1]{Markup.Escape(_session.Host ?? "")}:{_session.Port}[/]");
-        table.AddRow("Connection State", $"[springgreen2]{_session.Reader.ConnectionState}[/]");
-        table.AddRow("Connection ID", $"[white]{_session.Reader.ConnectionId}[/]");
-        table.AddRow("LLRP Version", $"[white]{_session.Reader.NegotiatedVersion}[/]");
-        var runtime = _session.Reader.RuntimeState;
-        var observed = _session.Reader.ResourceObservation;
-        table.AddRow("Operation State", $"[white]{runtime.Operation}[/]");
-        table.AddRow("Resource Mode", $"[white]{runtime.ResourceMode}[/]");
-        table.AddRow("Observed Resources", $"[white]{observed.State}[/]");
-        table.AddRow("Foreign Resources", observed.HasForeignResources switch { true => "yes", false => "no", null => "unknown" });
-        table.AddRow("Confirmed Deployment", _session.Reader.AppliedInventory?.RoSpecId.ToString() ?? "none");
-        table.AddRow("Access Enablement Mismatch", observed.State == ReaderObservedState.Synchronized && observed.Snapshot is { HasManagedInventory: true } observedGraph
-            ? (observedGraph.HasManagedAccessStateMismatch ? "yes" : "no") : "unknown");
+        table.AddRow("Host", $"[cyan1]{Markup.Escape(status.Host)}:{status.Port}[/]");
+        table.AddRow("Connection State", $"[springgreen2]{status.ConnectionState}[/]");
+        table.AddRow("Connection ID", $"[white]{Markup.Escape(status.ConnectionId)}[/]");
+        table.AddRow("LLRP Version", $"[white]{status.NegotiatedVersion}[/]");
+        table.AddRow("Operation State", $"[white]{status.OperationState}[/]");
+        table.AddRow("Resource Mode", $"[white]{status.ResourceMode}[/]");
+        table.AddRow("Observed Resources", $"[white]{status.ObservedState}[/]");
+        table.AddRow("Foreign Resources", status.HasForeignResources switch { true => "yes", false => "no", null => "unknown" });
+        table.AddRow("Confirmed Deployment", status.AppliedRoSpecId?.ToString() ?? "none");
+        table.AddRow("Access Enablement Mismatch", status.AccessStateMismatch switch { true => "yes", false => "no", null => "unknown" });
 
-        if (_session.Reader.Identity is { } identity)
+        if (status.ManufacturerId.HasValue)
         {
-            table.AddRow("Manufacturer ID", $"[cyan1]{identity.ManufacturerId}[/]");
-            table.AddRow("Model ID", $"[springgreen2]{identity.ModelId}[/]");
-            table.AddRow("Firmware Version", $"[yellow]{Markup.Escape(identity.FirmwareVersion)}[/]");
+            table.AddRow("Manufacturer ID", $"[cyan1]{status.ManufacturerId}[/]");
+            table.AddRow("Model ID", $"[springgreen2]{status.ModelId}[/]");
+            table.AddRow("Firmware Version", $"[yellow]{Markup.Escape(status.Firmware ?? "")}[/]");
         }
 
-        string extensionsText = _session.Reader.Extensions.Count == 0
+        string extensionsText = status.ActiveExtensions.Length == 0
             ? "[yellow]None (Standard LLRP)[/]"
-            : $"[springgreen2]{string.Join(", ", _session.Reader.Extensions.Select(static ext => ext.Id))}[/]";
+            : $"[springgreen2]{Markup.Escape(string.Join(", ", status.ActiveExtensions))}[/]";
         table.AddRow("Active Extensions", extensionsText);
 
         if (_session.FrameObserver != null)

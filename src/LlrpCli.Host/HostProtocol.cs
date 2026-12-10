@@ -11,7 +11,7 @@ internal sealed class HostProtocol
 
     internal sealed record Request(long Id, string? Command, bool IsCancel);
     internal sealed record StatusData(string Kind, bool Simulated, bool Connected, string Endpoint,
-        string Inventory, bool Frames);
+        string Inventory, bool Frames, ReaderStatusSnapshot? Reader = null);
 
     // IDs are positive and strictly increasing for command requests; cancellation
     // references an existing ID and never allocates a new one.

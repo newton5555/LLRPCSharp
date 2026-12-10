@@ -2,7 +2,6 @@ using LlrpSdk;
 using LlrpSdk.Extensions.Impinj;
 using LlrpSdk.Extensions.Seuic;
 using LlrpSdk.Extensions.Zebra;
-using Spectre.Console;
 
 namespace LlrpCli;
 
@@ -74,17 +73,5 @@ internal sealed record CliConnectionOptions(
         }
 
         return builder;
-    }
-
-    public void RenderVendorMode(IAnsiConsole console)
-    {
-        console.MarkupLine(VendorMode switch
-        {
-            VendorExtensionMode.None => "[grey]Vendor mode:[/] [yellow]disabled (pure standard LLRP mode)[/]",
-            VendorExtensionMode.Impinj => "[grey]Vendor mode:[/] [springgreen2]forced Impinj mode[/]",
-            VendorExtensionMode.Seuic => "[grey]Vendor mode:[/] [springgreen2]forced Seuic mode[/]",
-            VendorExtensionMode.Zebra => "[grey]Vendor mode:[/] [springgreen2]forced Zebra mode[/]",
-            _ => "[grey]Vendor mode:[/] [deepskyblue1]auto-detect (match on connect)[/]",
-        });
     }
 }
