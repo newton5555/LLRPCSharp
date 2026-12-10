@@ -20,6 +20,8 @@ internal static class ConfigurationPatch
             ["connection-close"] = (e => e.ConnectionCloseEventEnabled, (e, v) => e with { ConnectionCloseEventEnabled = v }),
         };
 
+    internal static string[] EventNames => Events.Keys.ToArray();
+
     public const string GetUsage = "configuration get keepalive|hold-events|events | get antenna <id> | get event <name>";
     public const string SetUsage = "configuration set keepalive <ms|off> | set hold-events on|off | set event <name> on|off | set antenna <id> [--power-index N] [--sensitivity-index N] [--hop-table N] [--channel N] (all set commands require --yes)";
 

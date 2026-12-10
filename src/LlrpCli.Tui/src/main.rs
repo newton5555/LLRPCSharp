@@ -318,7 +318,7 @@ fn run(t: &mut Term, input: &mut impl Write, rx: &mpsc::Receiver<io::Result<Host
                     if activity.as_ref().is_some_and(|a|a.id==id){activity=None;cancel_hint=None;}
                     let ok=code==ResultCode::Ok;
                     let color=if !ok&&code!=ResultCode::Cancelled{Color::Red}else{Color::Cyan};
-                    let message=if ok{data.map_or(text,|d|d.status_text())}else{text};
+                    let message=if ok || matches!(&data,Some(protocol::ResultData::SettingsValidation{..}|protocol::ResultData::ConfigurationMutation{..}|protocol::ResultData::GpioMutation{..})){data.map_or(text,|d|d.status_text())}else{text};
                     history(t,&mut output_log,&theme,&message,color)?;
                     if sdk&&!ok&&!queued.is_empty(){queued.clear();modal.close_queue();history(t,&mut output_log,&theme,"Queued commands discarded after unsuccessful operation.",Color::Cyan)?;}
                     if exiting.is_some_and(|(expected,_)|expected==id){

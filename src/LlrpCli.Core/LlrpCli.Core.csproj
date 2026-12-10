@@ -4,7 +4,11 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\LlrpSdk\LlrpSdk.csproj" />
+    <ProjectReference Include="..\LlrpNet\LlrpNet.Core\LlrpNet.Core.csproj" PrivateAssets="all" IncludeAssets="compile;runtime" />
+    <ProjectReference Include="..\LlrpNet\LlrpNet.Protocol\LlrpNet.Protocol.csproj" PrivateAssets="all" IncludeAssets="compile;runtime" />
     <ProjectReference Include="..\LlrpSdk.Extensions.Impinj\LlrpSdk.Extensions.Impinj.csproj" />
+    <!-- Public typed Impinj SDK settings expose enums from this assembly. The CLI adapter uses only those enum types. -->
+    <ProjectReference Include="..\LlrpNet\LlrpNet.Protocol.Impinj\LlrpNet.Protocol.Impinj.csproj" PrivateAssets="all" IncludeAssets="compile;runtime" />
     <ProjectReference Include="..\LlrpSdk.Extensions.Seuic\LlrpSdk.Extensions.Seuic.csproj" />
     <ProjectReference Include="..\LlrpSdk.Extensions.Zebra\LlrpSdk.Extensions.Zebra.csproj" />
   </ItemGroup>

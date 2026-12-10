@@ -20,9 +20,7 @@ internal sealed class LivePlanHandler(IAnsiConsole console, LiveSessionContext s
         switch (action)
         {
             case "compile" when tokens.Length == 3:
-                var settings = ManagedSettingsWorkflow.Load(reader, tokens[2]);
-                var inventory = settings.Inventory ?? throw new CliUsageException("Plan source must contain Inventory intent.");
-                session.CompiledPlan = await reader.CompileInventoryPlanAsync(inventory, cancellationToken);
+                session.CompiledPlan = await InventoryPlanSession.CompileFileAsync(reader, tokens[2], cancellationToken);
                 console.MarkupLine("[green]Plan compiled locally; no inventory resources were deployed.[/]");
                 break;
             case "show" when tokens.Length == 2:
@@ -36,33 +34,21 @@ internal sealed class LivePlanHandler(IAnsiConsole console, LiveSessionContext s
                 break;
             case "start" when tokens.Length == 2 || tokens.Length == 3 && tokens[2].Equals("--retain", StringComparison.OrdinalIgnoreCase):
                 var lifetime = tokens.Length == 3 ? InventoryResourceLifetime.RetainOnStop : InventoryResourceLifetime.RemoveOnStop;
-                session.InventorySession = await reader.StartInventoryPlanAsync(RequirePlan(), lifetime, cancellationToken);
+                session.InventorySession = await InventoryPlanSession.StartDefinitionAsync(reader, RequirePlan(), lifetime, cancellationToken);
                 console.MarkupLine($"[green]Plan started ({lifetime}). Use 'monitor live' to view reports.[/]");
                 break;
             case "stop" when tokens.Length == 2:
-                if (reader.AppliedInventory is not { IsCallerAuthored: true })
-                {
-                    throw new CliUsageException("No confirmed Plan deployment to stop.");
-                }
-                await reader.StopInventoryAsync(cancellationToken);
+                await InventoryPlanSession.StopDefinitionAsync(reader, cancellationToken);
                 session.InventorySession = null;
                 console.MarkupLine("[green]Plan stopped according to its selected resource lifetime.[/]");
                 break;
             case "release" when Confirmed(tokens):
-                if (reader.OperationState != ReaderOperationState.Idle)
-                {
-                    throw new CliUsageException("Stop the Plan before releasing local authority.");
-                }
-                await reader.ReleaseInventoryPlanAsync(cancellationToken);
+                await InventoryPlanSession.ReleaseDefinitionAsync(reader, cancellationToken);
                 session.InventorySession = null;
                 console.MarkupLine("[yellow]Local Plan authority released; device resources were not removed. Run 'sync' to inspect them.[/]");
                 break;
             case "clear" when Confirmed(tokens):
-                if (reader.OperationState != ReaderOperationState.Idle)
-                {
-                    throw new CliUsageException("Stop inventory before clearing the Plan.");
-                }
-                await reader.ClearInventoryPlanAsync(cancellationToken);
+                await InventoryPlanSession.ClearDefinitionAsync(reader, cancellationToken);
                 session.InventorySession = null;
                 session.CompiledPlan = null;
                 console.MarkupLine("[green]Plan cleared.[/]");

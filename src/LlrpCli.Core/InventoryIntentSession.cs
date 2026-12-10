@@ -5,11 +5,17 @@ namespace LlrpCli;
 
 internal sealed record InventoryIntentSnapshot(
     IReadOnlyList<ushort> AntennaIds, byte Session, ushort TagPopulationEstimate,
-    ushort ModeIndex, ushort Tari, ushort ReportEveryNTags, byte Priority)
+    ushort ModeIndex, ushort Tari, ushort ReportEveryNTags, byte Priority,
+    InventoryParameterSnapshot[] AdvancedParameters, InventoryBasicParameterSnapshot[] BasicParameters,
+    IReadOnlyList<InventoryAntennaConfiguration> AntennaConfigurations, InventoryFilterSnapshot[] Filters,
+    InventorySingulationSnapshot? StateAwareSingulation, InventoryCollectionMetadata CollectionMetadata)
 {
-    public static InventoryIntentSnapshot Capture(InventorySettings settings) =>
+    public static InventoryIntentSnapshot Capture(InventorySettings settings, LlrpReader? reader = null) =>
         new(settings.AntennaIds, settings.Session, settings.TagPopulationEstimate,
-            settings.ModeIndex, settings.Tari, settings.ReportEveryNTags, settings.Priority);
+            settings.ModeIndex, settings.Tari, settings.ReportEveryNTags, settings.Priority,
+            InventoryAdvancedParameters.Capture(settings, reader), InventoryBasicParameters.Capture(settings, reader?.Capabilities),
+            settings.AntennaConfigurations, InventoryCollectionParameters.CaptureFilters(settings),
+            InventoryCollectionParameters.CaptureSingulation(settings), InventoryCollectionParameters.CaptureMetadata(reader?.Capabilities));
 }
 
 /// <summary>One connection-scoped ordinary inventory intent. Never owns a caller-authored Plan.</summary>
@@ -36,7 +42,7 @@ internal sealed class InventoryIntentSession
 
     public async Task<SettingsValidationResult> SetAsync(LlrpReader reader, string[] args, CancellationToken token)
     {
-        var patch = InventoryPatch.Parse(args);
+        var patch = InventoryAdvancedParameters.Parse(args, reader);
         var (next, validation) = await PatchAsync(reader, await GetAsync(reader, token), patch, token);
         validation.ThrowIfInvalid();
         current = next;
@@ -60,15 +66,17 @@ internal sealed class InventoryIntentSession
         }
     }
 
-    public async Task PrepareAsync(LlrpReader reader, CancellationToken token)
+    public async Task<SettingsValidationResult> PrepareAsync(LlrpReader reader, CancellationToken token)
     {
         await EnsureIdleAsync(reader, token);
         var intent = await GetAsync(reader, token);
-        (await reader.ValidateInventoryAsync(intent, token)).ThrowIfInvalid();
+        var validation = await reader.ValidateInventoryAsync(intent, token);
+        validation.ThrowIfInvalid();
         deployment = null;
         await reader.PrepareInventoryAsync(intent, ResourceTakeoverPolicy.PreserveForeign, token);
         deployment = reader.AppliedInventory;
         HasPendingChanges = false;
+        return validation;
     }
 
     // Restart is only allowed for the ordinary graph previously confirmed by this intent session.
@@ -94,11 +102,16 @@ internal sealed class InventoryIntentSession
         (await ValidateAsync(reader, token)).ThrowIfInvalid();
     }
 
-    public async Task<InventorySession> StartAsync(LlrpReader reader, CancellationToken token)
+    public async Task<InventorySession> StartAsync(LlrpReader reader, CancellationToken token) =>
+        (await StartWithValidationAsync(reader, token)).Session;
+
+    public async Task<(InventorySession Session, SettingsValidationResult Validation)> StartWithValidationAsync(
+        LlrpReader reader, CancellationToken token)
     {
         await EnsureIdleAsync(reader, token);
         var intent = await GetAsync(reader, token);
-        (await reader.ValidateInventoryAsync(intent, token)).ThrowIfInvalid();
+        var validation = await reader.ValidateInventoryAsync(intent, token);
+        validation.ThrowIfInvalid();
         // A confirmed ordinary deployment may be reused only when this session has
         // not edited its intent and the exact local deployment claim still matches.
         bool reuse = !HasPendingChanges && deployment is not null &&
@@ -109,7 +122,7 @@ internal sealed class InventoryIntentSession
             : await reader.StartInventoryAsync(intent, ResourceTakeoverPolicy.PreserveForeign, token);
         deployment = reader.AppliedInventory;
         HasPendingChanges = false;
-        return session;
+        return (session, validation);
     }
 
     public async Task<SettingsValidationResult> LoadAsync(LlrpReader reader, string path, CancellationToken token)
@@ -160,12 +173,12 @@ internal sealed class InventoryIntentSession
         var status = ReaderStatusSnapshot.Capture(reader, reader.Options.Host, reader.Options.Port);
         var applied = reader.AppliedInventory;
         var observed = reader.ResourceObservation;
-        return new(status, current is null ? null : InventoryIntentSnapshot.Capture(current),
-            applied?.SourceSettings is { } settings ? InventoryIntentSnapshot.Capture(settings) : null,
+        return new(status, current is null ? null : InventoryIntentSnapshot.Capture(current, reader),
+            applied?.SourceSettings is { } settings ? InventoryIntentSnapshot.Capture(settings, reader) : null,
             HasPendingChanges, applied?.IsCallerAuthored,
             observed.State == ReaderObservedState.Synchronized
                 ? observed.Snapshot?.ManagedRoSpecState?.ToString() : null,
-            session?.State.ToString(), session?.IsCompleted, session?.DroppedReportCount);
+            session?.State.ToString(), session?.IsCompleted, session?.DroppedReportCount, session?.Mode.ToString(), session?.RoSpecId);
     }
 
     public void Reset()

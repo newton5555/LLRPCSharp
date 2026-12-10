@@ -145,7 +145,7 @@ internal sealed record TagAccessCliRequest(
     {
         try
         {
-            return Helpers.ParseHex(value);
+            return TagHex.Parse(value);
         }
         catch (FormatException)
         {

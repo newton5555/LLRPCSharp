@@ -23,7 +23,7 @@ internal sealed class LiveExpertHandler(IAnsiConsole console, LiveSessionContext
         if (action == "list")
         {
             if (tokens.Length != 2) { throw new CliUsageException(usage); }
-            var items = ro ? await reader.RoSpecs.GetAllAsync(cancellationToken) : await reader.AccessSpecs.GetAllAsync(cancellationToken);
+            var items = await ExpertResourceWorkflow.ReadAsync(reader, ro, cancellationToken);
             RenderResources(console, ro ? "ROSpec" : "AccessSpec", items);
             return;
         }
@@ -36,19 +36,16 @@ internal sealed class LiveExpertHandler(IAnsiConsole console, LiveSessionContext
         {
             if (ro)
             {
-                var (id, settings) = ParseRoAdd(tokens[2..^1]);
+                var (id, settings) = ExpertResourceWorkflow.ParseRoAdd(tokens[2..^1]);
                 WarnManaged(reader, true, id);
-                await reader.RoSpecs.AddDefaultAsync(id, settings, cancellationToken);
+                await ExpertResourceWorkflow.AddRoAsync(reader, id, settings, cancellationToken);
                 console.MarkupLine($"[green]ROSpec {id} added in Disabled state.[/]");
             }
             else
             {
-                var (id, roId, attached) = ParseAccessAdd(tokens[2..^1]);
-                // Reuse the SDK compiler for the negotiated wire format; no CLI-built protocol graph.
-                var plan = await reader.CompileInventoryPlanAsync(new InventorySettings { AttachedData = attached }, cancellationToken);
-                ILlrpParameter parameter = Retarget(plan.AccessSpecs.Single(), id, roId);
+                var (id, roId, attached) = ExpertResourceWorkflow.ParseAccessAdd(tokens[2..^1]);
                 WarnManaged(reader, false, id);
-                await reader.AccessSpecs.AddAsync(parameter, cancellationToken);
+                await ExpertResourceWorkflow.AddAccessAsync(reader, id, roId, attached, cancellationToken);
                 console.MarkupLine($"[green]AccessSpec {id} added for ROSpec {roId} in Disabled state (read-only, matches all eligible tags).[/]");
             }
         }
@@ -63,26 +60,7 @@ internal sealed class LiveExpertHandler(IAnsiConsole console, LiveSessionContext
                 throw new CliUsageException(usage);
             }
             WarnManaged(reader, ro, id);
-            if (ro)
-            {
-                await (action switch
-                {
-                    "enable" => reader.RoSpecs.EnableAsync(id, cancellationToken),
-                    "disable" => reader.RoSpecs.DisableAsync(id, cancellationToken),
-                    "start" => reader.RoSpecs.StartAsync(id, cancellationToken),
-                    "stop" => reader.RoSpecs.StopAsync(id, cancellationToken),
-                    _ => reader.RoSpecs.DeleteAsync(id, cancellationToken),
-                });
-            }
-            else
-            {
-                await (action switch
-                {
-                    "enable" => reader.AccessSpecs.EnableAsync(id, cancellationToken),
-                    "disable" => reader.AccessSpecs.DisableAsync(id, cancellationToken),
-                    _ => reader.AccessSpecs.DeleteAsync(id, cancellationToken),
-                });
-            }
+            await ExpertResourceWorkflow.ControlAsync(reader, ro, action, id, cancellationToken);
             console.MarkupLine($"[green]{(ro ? "ROSpec" : "AccessSpec")} {id}: {action} acknowledged.[/]");
         }
 
@@ -100,63 +78,11 @@ internal sealed class LiveExpertHandler(IAnsiConsole console, LiveSessionContext
 
     private void WarnManaged(LlrpReader reader, bool ro, uint id)
     {
-        bool managed = ro
-            ? id == LlrpReader.ManagedInventoryRoSpecId || reader.AppliedInventory?.RoSpecId == id
-            : id == LlrpReader.ManagedInventoryAttachedDataAccessSpecId || reader.AppliedInventory?.AccessSpecIds.Contains(id) == true;
+        bool managed = ExpertResourceWorkflow.ManagedOrReserved(reader, ro, id);
         if (managed)
         {
             console.MarkupLine("[yellow]Expert mutation targets a managed/reserved resource; SDK authority may be invalidated.[/]");
         }
     }
 
-    internal static (uint Id, InventorySettings Settings) ParseRoAdd(string[] args)
-    {
-        var options = ParsePairs(args, "--id", "--antennas", "--mode", "--tari", "--session", "--population");
-        uint id = RequiredId(options, "--id");
-        var patch = args.Chunk(2).Where(pair => !pair[0].Equals("--id", StringComparison.OrdinalIgnoreCase)).SelectMany(pair => pair).ToArray();
-        return (id, patch.Length == 0 ? new InventorySettings() : InventoryPatch.Parse(patch)(new InventorySettings()));
-    }
-
-    internal static (uint Id, uint RoId, AttachedDataOptions Settings) ParseAccessAdd(string[] args)
-    {
-        var options = ParsePairs(args, "--id", "--rospec", "--bank", "--word", "--count");
-        uint id = RequiredId(options, "--id");
-        uint roId = RequiredId(options, "--rospec");
-        ushort word = options.TryGetValue("--word", out string? pointer) ? Helpers.ParseUInt16(pointer, "--word") : (ushort)0;
-        ushort count = options.TryGetValue("--count", out string? words) ? Helpers.ParseUInt16(words, "--count") : (ushort)6;
-        if (count == 0) { throw new CliUsageException("--count must be greater than zero."); }
-        return (id, roId, new AttachedDataOptions
-        {
-            Enabled = true,
-            MemoryBank = (ushort)TagAccessCliRequest.ParseBank(options.GetValueOrDefault("--bank", "tid")),
-            WordPointer = word,
-            WordCount = count,
-        });
-    }
-
-    internal static ILlrpParameter Retarget(ILlrpParameter parameter, uint id, uint roId) => parameter switch
-    {
-        P101.AccessSpec p => p with { AccessSpecID = id, ROSpecID = roId },
-        P11.AccessSpec p => p with { AccessSpecID = id, ROSpecID = roId },
-        P20.AccessSpec p => p with { AccessSpecID = id, ROSpecID = roId },
-        _ => throw new InvalidOperationException("Unexpected AccessSpec protocol type."),
-    };
-
-    private static Dictionary<string, string> ParsePairs(string[] args, params string[] allowed)
-    {
-        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        for (int i = 0; i < args.Length; i += 2)
-        {
-            if (i + 1 >= args.Length || !allowed.Contains(args[i], StringComparer.OrdinalIgnoreCase)
-                || args[i + 1].StartsWith("--", StringComparison.Ordinal) || !result.TryAdd(args[i], args[i + 1]))
-            {
-                throw new CliUsageException("Unknown, missing or duplicate resource option.");
-            }
-        }
-        return result;
-    }
-
-    private static uint RequiredId(Dictionary<string, string> options, string name) =>
-        options.TryGetValue(name, out string? value) && uint.TryParse(value, out uint id) && id > 0
-            ? id : throw new CliUsageException($"{name} requires an explicit non-zero resource ID.");
 }

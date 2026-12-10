@@ -16,11 +16,14 @@ internal sealed class HostProtocol
     internal sealed record CapabilitiesData(string Kind, ReaderCapabilitiesSnapshot Capabilities);
 
     internal sealed record InventoryIntentData(string Kind, string Action, InventoryIntentSnapshot Intent,
-        InventoryIntentSnapshot? Applied, bool Pending, bool? IsValid = null);
+        InventoryIntentSnapshot? Applied, bool Pending, bool? IsValid = null,
+        SettingsDiagnosticSnapshot[]? Diagnostics = null);
+    internal sealed record SettingsValidationData(string Kind, string Action, bool IsValid,
+        SettingsDiagnosticSnapshot[] Diagnostics);
 
     internal sealed record InventoryStatusData(string Kind, ReaderStatusSnapshot Status,
         InventoryIntentSnapshot? Intent, InventoryIntentSnapshot? Applied, bool Pending, bool? IsCallerAuthored,
-        string? ObservedManagedState, string? SessionState, bool? SessionCompleted, long? DroppedReports);
+        string? ObservedManagedState, string? SessionState, bool? SessionCompleted, long? DroppedReports, string? SessionMode, uint? SessionRoSpecId);
     internal sealed record InventoryReportsData(string Kind, int Total, InventoryReportSnapshot[] Reports);
 
     // IDs are positive and strictly increasing for command requests; cancellation

@@ -126,3 +126,72 @@ The current catalog has 17 operations. `inventory reset` validates reader defaul
 ### Phase-one Q19 continuation: restart, status and reports
 
 20 registered operations. Restart requires an ordinary deployment confirmed by this intent session and an owned active inventory when the reader is not idle. Validate before stop, then stop/release the existing consumer and start through the normal latest-intent path. A failure after stop does not trigger automatic retry. Status is a typed projection, with nullable unknown observation/ownership facts, and explicit --refresh. Reports requests device-buffered data through the existing SDK transaction, shows total and up to 100 rows, and does not mix polled rows into live counts. Legacy CLI shares the report row projection and keeps its existing behavior. The final editor, validation diagnostics and advanced parameter coverage are still pending.
+
+### Shared settings validation diagnostics
+
+Core SettingsDiagnosticSnapshot preserves SDK code, severity, path and message. The private v2 Host result carries optional diagnostics for successful inventory intent operations that validate (set/load/reset/validate/prepare), and a typed settings_validation result for SettingsValidationException with the existing failed code. Rust renders the entire diagnostic set, including successful warnings; it does not implement SDK validation. Invalid changes do not replace local intent or the deployed graph. Successful start/restart warning projection and editor-specific presentation remain future work. One-shot CLI contracts are unchanged.
+
+### Q19 standard advanced parameter metadata
+
+InventoryAdvancedParameters defines advanced option grammar and metadata from one descriptor registry. Current/applied snapshots expose the value, kind, choices, unit and applicability, without the AttachedData access password. The TUI applies discriminator changes before dependent options and then delegates semantic validation to the SDK; local edits cannot deploy. Existing legacy CLI/expert grammar stays on InventoryPatch. Standard trigger types/relative parameters, AttachedData nonsecret fields, report trigger and all 12 report selectors are supported. The Rust rendering is generic and textual. UTC entry, secure credential input, remaining standard/vendor options, basic/capability-aware metadata and editor presentation are future work.
+
+### Q19 vendor and capability-driven parameter hints
+
+The advanced parameter registry includes typed Impinj scalar report options, nullable tag-population estimation and Zebra report selectors. Parsing rejects a vendor option without its active reader extension; snapshots expose only active vendor parameters, with nullable verified support from the existing Impinj capability catalog. Zebra support is not inferred from identity alone. Copy-on-write updates preserve untouched fields and extension keys. The SDK still compiles and validates all options; no automatic unverified override or raw protocol dependency in Core. Complex Impinj options remain pending. BasicParameters exposes seven existing field descriptors and bounded advertised choices plus selected RF mode Tari ranges; unavailable capability information is unknown. Rust displays metadata without guessing or reimplementing validation; final editor and dynamic completion are future work.
+
+### Q19 local antenna RF and ordered filter edits
+
+InventoryCollectionParameters manages targeted antenna RF rows and ordered Select filters using copy-on-write local patches. RF fields distinguish keep, none and numeric indices. Filter row commands add/set/remove/move/clear use one-based positions; state-aware target/action and partial-byte mask length are preserved. State-aware singulation is edited through the advanced registry, then the combined candidate is validated by the SDK. Current/applied snapshots include typed rows and capability-derived collection hints. Rust renders typed rows, not independent validation. This is interim command grammar and editor data, not the completed interactive editor. No device writes from local edits, no legacy or SDK contract changes.
+
+### Q19 UTC, complex Impinj controls and start validation
+
+Periodic UTC start parses explicit-offset ISO-8601 at microsecond precision and projects UTC, with none to clear. The SDK checks UTC clock capability and compiles wire timestamps. InventoryImpinjParameters isolates the public Impinj enum types in a CLI-only adapter, with an explicit private project reference; all controls remain typed SDK settings. Complex options use local structured patches. Optimized-read rows preserve existing credentials and project only nonsecret fields, new rows use zero; no plaintext credential input or automatic unverified overrides. StartWithValidationAsync returns the session and successful SDK validation, and Host start/restart project the current/applied intent and diagnostics without creating another report consumer. Final secure input and editor remain pending.
+
+### Q19 simplification decision
+
+The user rejected the standalone Gen2 tag password panel and separate IPC; the implementation was reverted. Use the ordinary RFID settings parameter model instead. Ordinary access-word field migration is outstanding; SDK serializer behavior and the previous inventory snapshot are unchanged. Continue shared business migration before final editor work.
+
+
+### Q18 configuration and targeted GPIO operations
+
+Interactive configuration set/apply previews a validated candidate and field diff. --confirm TOKEN repeats the exact command and recomputes a fingerprint over connection, operation, arguments, current supported configuration and candidate. Fresh read before applying detects drift; no atomic compare-and-set guarantee. A confirmed full supported configuration write is followed by readback, with separate unconfirmed/mismatch/unavailable outcomes and no automatic retry. No persistent draft. GPIO list reads reported ports; missing reports do not prove absent hardware. GPO set previews and confirms only one port; SDK SetGpoAsync sends targeted GPOWriteData rather than replaying configuration, with explicit verification. Existing legacy CLI grammar and JSON remain independent. Formal confirmation UI and vendor field metadata are pending.
+
+
+Q18 vendor configuration fields are typed SDK extension patches, scoped to active Impinj/Zebra extensions, with read-only facts kept outside writable settings. Configuration metadata reports advertised indexed choices with completeness/unknown markers and observed GPIO ports. The post-ack readback classifier is shared by configuration and GPO; unavailable and mismatch outcomes do not retry. Formal editor and physical acceptance remain deferred.
+
+
+### Q20 Plan lifecycle slice
+
+InventoryPlanSession owns a local definition distinct from ordinary inventory intent and a connection-bound acknowledged deployment claim. Compile/show do not deploy. Explicit --replace is required for local replacement; a retained claim must be cleared or released first. Start --retain reuses only the matching confirmed retained graph via SDK StartPreparedInventoryAsync. Stop/remove and retain follow SDK lifetime; release sends no deletion, clear does not delete foreign resources. One Host report consumer. Exact encoded definition is projected for inspection; versioned import/export, tree editing and local validation remain pending.
+
+
+Q20 Plan file schema is private CLI v1 (llrpcsharp.inventory-plan), exact version plus complete ROSpec/AccessSpec hex. Decode/encode roundtrip with the active registry, local disabled/root/ID/reference/advertised capacity checks, size/count limits and explicit overwrite/replacement. No deployed state or connection identity serialized; no device acceptance claim. Tree editor remains separate.
+
+
+Q20 typed Plan tree uses generated protocol constructor fields, not an independent editable schema. Paths are case-sensitive and zero-based. Bounded projection exposes existing scalar types and enum choices, collections and opaque/absent nodes. Scalar edits rebuild the path immutably; commit to local definition only after structure and exact codec validation. Structural collection edits, compound edits and the formal TUI tree editor remain pending.
+
+
+Q20 plan edit supports bounded ordered local transactions separated by --then, with typed scalar edits, collection insert/remove/move and parameter replacement/optional unset. Parameter values are copied from an existing path or decoded from exact active-registry hex. The complete candidate is validated and snapshotted before publication. Invalid transactions do not change the previous definition. Formal UI, additional graph semantic checks and intermediate complexity bounds remain separate.
+
+
+Q20 closure adds advertised graph cardinality and antenna limits plus expanded-tree complexity bounds. A thrown SDK Plan transition marks local authority review_required, conservatively including preflight failures; never infer cleanup from absent claim. Further local mutations are blocked until explicit release or connection discard. No automatic retry. Physical acceptance and final editor/confirmation/queue design remain separate.
+
+
+### Q21 direct expert resource operations
+
+ExpertResourceWorkflow shares legacy shortcut parsing, list queries, SDK-compiled resource creation and targeted direct control. Lists project bounded typed IDs, state, target and managed/reserved hints. Mutation requires an explicit nonzero ID and provisional --yes, no existing Host report session or unresolved Plan review. SDK remains authority for resource conflicts and stale observation. Direct start does not create a report session. SDK-controlled run, observation attach/detach, parameter tree and file-based creation remain next; Q24 confirmation policy is still pending.
+
+
+Q21 expert sessions distinguish direct rospec start (no local stream), rospec run (AttachedControl) and rospec attach (ObservationOnly). Both SDK session types reuse the single Host report consumer. Targeted stop requires matching control mode and ID; detach requires matching observation mode and ID and sends no execution mutation. Ordinary inventory stop/restart/clear cannot operate on expert sessions. Observer disconnect preserves device execution. Inventory status reports mode and target separately from applied definition ownership.
+
+
+Q21 independent resource trees reuse the PlanParameterTree immutable multi-root engine with a single version-specific root. Observed trees are read-only; one local connection-scoped draft per kind can compile, copy Disabled, edit atomically, import/export exact resource bytes, add explicitly or clear locally. No fake Plan, automatic deployment or definition ownership. Standalone AccessSpec targets are not constrained to a local ROSpec. File schema llrpcsharp.expert-resource v1 preserves exact bytes and type/version. SDK handles device resource ownership. Stronger confirmation and fault acceptance are still pending.
+
+
+Q21 expert mutation review records failed target/action and blocks subsequent graph-changing operations until a fresh synchronized observation and explicit review acknowledgment or disconnect. Review only queries resources; it does not infer the previous mutation outcome or adopt/delete resources. Plan and standalone resources share per-resource capacity checks. Strong confirmation and queue contracts remain separate.
+
+
+Q22 tag reads share the existing CLI request/options and SDK read workflow. Explicit EPC/TID matching is required; observed tag candidates are assistance only and cannot prove uniqueness. Results distinguish requested selection/range from actual tag report and operation result, with bounded word projection. The SDK owns temporary access resources; expert attached sessions and unresolved resource review are rejected. Mutation confirmation/sequence and final target picker remain separate.
+
+
+Q22 mutations use explicit selectors, typed request previews, random one-use connection/args/state-bound confirmation, two-minute expiry, no automatic retry, and a local review gate after incomplete or uncertain results. Read-only sequence requires no confirmation. Acknowledgment describes SDK operation results, not independent tag readback or unique tag proof. Review only acknowledges inspection; SDK resource observation must synchronize before acknowledgment. Legacy CLI grammar remains separate. Q24 general confirmation, final UI and history/queue contracts remain pending.
