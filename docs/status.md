@@ -352,3 +352,11 @@ Impinj R420 `192.168.40.87` 12/12 通过(证据见
 ## V3 architecture reorganization (next/v3)
 
 Development preview, not the v2 release contract. InventoryPlan compilation and scoped caller-authored deployment, internal ResourceCoordinator, independent ObserveResourcesAsync, wire-based Typed/Raw resource-effect classification, and confirmed AppliedInventory identity are implemented. See [runtime evidence](agents/v3-runtime-evidence.md). SDK 134, Interop 53 and CLI 37 passed on Windows Release. Full state/lifetime unification, hardware acceptance and release remain open.
+
+### Experimental Rust inline TUI (feature/v3-tui)
+
+Separate feature branch; not yet integrated into the V3 CLI. Grok-derived
+interactive framework and a temporary C# NDJSON Host support simulation and
+basic SDK connection/inventory. The existing CLI remains authoritative.
+See [TUI checkpoint](architecture/v3-inline-tui-spike.md) for validation,
+known limitations and integration gates.

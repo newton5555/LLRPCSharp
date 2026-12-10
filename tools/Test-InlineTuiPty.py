@@ -1,0 +1,108 @@
+"""Windows ConPTY smoke test for the simulated LLRP inline TUI.
+
+Requires pywinpty; no physical reader is contacted.
+Run from any directory after building the default (Grok) frontend and Host.
+"""
+from pathlib import Path
+import re
+import threading
+import time
+
+from winpty import PtyProcess
+from inline_tui_test_screen import expect_ready
+
+ROOT = Path(__file__).resolve().parents[1]
+EXE = ROOT / "src/LlrpCli.Tui/target/debug/llrp-tui.exe"
+DLL = ROOT / "src/LlrpCli.Host/bin/Debug/net10.0/LlrpCli.Host.dll"
+
+assert EXE.is_file(), EXE
+assert DLL.is_file(), DLL
+
+pty = PtyProcess.spawn([str(EXE), str(DLL)], cwd=str(ROOT), dimensions=(30, 100))
+chunks = []
+lock = threading.Lock()
+ended = threading.Event()
+
+def drain():
+    try:
+        while True:
+            data = pty.read(4096)
+            if not data:
+                break
+            with lock:
+                chunks.append(data)
+    except (EOFError, OSError):
+        pass
+    finally:
+        ended.set()
+
+def transcript():
+    with lock:
+        return "".join(chunks)
+
+def expect(needle, timeout=8, after=0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if needle in transcript()[after:]:
+            print("PASS:", needle, flush=True)
+            return
+        if ended.is_set():
+            break
+        time.sleep(0.05)
+    raise AssertionError("Missing " + repr(needle) + "; tail=" + repr(transcript()[-1800:]))
+
+threading.Thread(target=drain, daemon=True).start()
+try:
+    expect("Grok inline")
+    expect_ready(transcript,"SIM inventory idle",30,100)
+    pty.write("inventory start\r")
+    expect("SIM inventory started")
+    expect("tags")
+    expect("EPC (sample)")
+    expect("300833B2DDD9014000000000")
+    expect("RSSI")
+    pty.write("monitor frames\r")
+    expect("SIM frame stream enabled")
+    expect("SIM RX KEEPALIVE")
+    # Leave a draft in the editor while the backend emits frame events.
+    pty.write("sta")
+    time.sleep(1.2)
+    pty.write("\t\r")
+    expect("SIMULATED host; inventory=True; frames=True")
+    # F2 toggles the live table without stopping inventory or taking input focus.
+    pty.write("\x1bOQ")
+    time.sleep(0.2)
+    checkpoint = len(transcript())
+    pty.write("status\r")
+    expect("SIMULATED host; inventory=True; frames=True", after=checkpoint)
+    pty.write("\x1bOQ")
+    pty.setwinsize(24, 70)
+    time.sleep(0.2)
+    pty.write("frames\r")
+    expect("SIM FRAME DETAIL")
+    expect("Message: KEEPALIVE")
+    expect("END FRAME DETAIL")
+    pty.write("diagnose\r")
+    expect("SIM diagnostic started")
+    # Ctrl+C cancels diagnostic first, leaving inventory and monitoring active.
+    pty.write("\x03")
+    expect("SIM diagnostic cancelled")
+    checkpoint = len(transcript())
+    pty.write("status\r")
+    expect("SIMULATED host; inventory=True; frames=True", after=checkpoint)
+    # Ctrl+C with no draft or diagnostic closes only the frame monitor.
+    pty.write("\x03")
+    expect("SIM frame stream disabled")
+    pty.write("status\r")
+    expect("SIMULATED host; inventory=True; frames=False")
+    pty.write("inventory stop\r")
+    expect("SIM inventory stopped")
+    pty.write("exit\r")
+    expect("SIM session closed")
+    expect("LLRP prototype exited.")
+    output = transcript()
+    assert "\x1b[?1049h" not in output, "Unexpected alternate screen"
+    assert "\x1b[3J" not in output, "Unexpected clear-scrollback"
+    print("PASS: no alternate screen or scrollback clear in emitted transcript", flush=True)
+finally:
+    pty.close(force=True)

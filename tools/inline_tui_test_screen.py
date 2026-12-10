@@ -1,0 +1,73 @@
+"""Small cursor-addressed ASCII assertion helper, not a full terminal emulator."""
+import time
+
+def visible_text(data, rows=32, cols=120):
+    # Reconstruct cursor-addressed terminal cells for this ASCII footer assertion.
+    # SGR and private mode switches do not change text; this is not a full terminal emulator.
+    import re
+    import unicodedata
+    cells = [[' '] * cols for _ in range(rows)]
+    y = x = 0
+    for token in re.findall(r'\x1b\[[0-?]*[ -/]*[@-~]|\x1b[^\[]|[^\x1b]', data):
+        if token.startswith('\x1b['):
+            end = token[-1]
+            raw = token[2:-1]
+            if raw.startswith(('?', '>', '<', '=')):
+                continue
+            try:
+                args = [int(v or '0') for v in raw.split(';')]
+            except ValueError:
+                continue
+            n = args[0] or 1
+            if end in 'Hf':
+                y = min(rows-1, max(0, n-1))
+                x = min(cols-1, max(0, (args[1] if len(args)>1 else 1)-1))
+            elif end == 'G':
+                x = min(cols-1, n-1)
+            elif end == 'd':
+                y = min(rows-1, n-1)
+            elif end == 'A':
+                y = max(0, y-n)
+            elif end == 'B':
+                y = min(rows-1, y+n)
+            elif end == 'C':
+                x = min(cols-1, x+n)
+            elif end == 'D':
+                x = max(0, x-n)
+            elif end == 'K':
+                start, stop = (x,cols) if args[0]==0 else ((0,x+1) if args[0]==1 else (0,cols))
+                cells[y][start:stop] = [' '] * (stop-start)
+            elif end == 'J':
+                if args[0] in (2,3):
+                    cells = [[' '] * cols for _ in range(rows)]
+                elif args[0] == 0:
+                    cells[y][x:] = [' '] * (cols-x)
+                    for i in range(y+1,rows):cells[i]=[' '] * cols
+                elif args[0] == 1:
+                    cells[y][:x+1] = [' '] * (x+1)
+                    for i in range(y):cells[i]=[' '] * cols
+            continue
+        if token.startswith('\x1b'):
+            continue
+        if token == '\r':
+            x = 0
+        elif token == '\n':
+            y = min(rows-1, y+1)
+        elif token == '\b':
+            x = max(0,x-1)
+        elif token.isprintable() and not unicodedata.combining(token):
+            if x >= cols:
+                x = 0
+                y = min(rows-1,y+1)
+            cells[y][x] = token
+            x += 2 if unicodedata.east_asian_width(token) in ('W','F') else 1
+    return '\n'.join(''.join(row) for row in cells)
+
+def expect_ready(transcript, needle, rows=32, cols=120, timeout=15):
+    end=time.monotonic()+timeout
+    while time.monotonic()<end:
+        if needle in visible_text(transcript(),rows,cols):
+            print("PASS:",needle,flush=True)
+            return
+        time.sleep(.025)
+    raise AssertionError("Missing visible readiness "+repr(needle)+"; screen="+ascii(visible_text(transcript(),rows,cols)))

@@ -1,0 +1,573 @@
+//! `ListPane<'a, T>`: the rendering widget for a scrollable list pane.
+//!
+//! This [`StatefulWidget`] borrows item data and renders the visible portion.
+//! It follows [`ListPaneState`]'s layout cache, scroll position, and selection.
+//! An optional scrollbar renders when content overflows.
+//!
+//! ## Rendering Pipeline
+//!
+//! 1. The caller calls `state.prepare_layout(items, width, viewport_height)` once per frame.
+//!    It computes the layout cache, resolves selection IDs to indices, and clamps scroll.
+//! 2. The caller constructs `ListPane::new(items, &state)` and calls `StatefulWidget::render(...)` or `render_ref(...)`.
+//! 3. This module iterates the visible range (`state.visible_range()`), maps visible to physical indices, and delegates to `ListItem::render()`.
+//! 4. A scrollbar is rendered when content overflows the viewport.
+
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::Style;
+use ratatui::widgets::StatefulWidget;
+
+use super::layout::WrapMode;
+use super::state::ListPaneState;
+use super::{ListItem, ListPaneStyle};
+use crate::grok_ui::SafeBuf;
+use crate::grok_ui::list_support::highlight::paint_match_highlights;
+use crate::grok_ui::list_support::scrollbar::{maybe_split_for_scrollbar, render_scrollbar_styled};
+
+/// Rendering widget for a scrollable list pane. Items do not paint selection or match backgrounds
+/// themselves.
+pub struct ListPane<'a, T: ListItem> {
+    /// The full (unfiltered) item slice from the model.
+    items: &'a [T],
+    /// Whether this pane has keyboard focus (passed to `ListItem::render`).
+    focused: bool,
+    /// Visual style for framework-level overlays (selection, match highlights).
+    style: ListPaneStyle,
+}
+
+impl<'a, T: ListItem> ListPane<'a, T> {
+    /// Create a new `ListPane` widget borrowing the given items.
+    pub fn new(items: &'a [T]) -> Self {
+        Self {
+            items,
+            focused: false,
+            style: ListPaneStyle::default(),
+        }
+    }
+
+    /// Set whether this pane has keyboard focus.
+    pub fn focused(mut self, focused: bool) -> Self {
+        self.focused = focused;
+        self
+    }
+
+    /// Set the visual style for selection/highlight overlays.
+    pub fn style(mut self, style: ListPaneStyle) -> Self {
+        self.style = style;
+        self
+    }
+}
+
+impl<T: ListItem> StatefulWidget for ListPane<'_, T> {
+    type State = ListPaneState;
+
+    fn render(self, area: Rect, buf: &mut Buffer, state: &mut Self::State) {
+        if area.width == 0 || area.height == 0 {
+            return;
+        }
+
+        // Split off bottom row(s) when the input bar is open or a matcher is active
+        // `bottom_bar_height` returns 0 when no bar is shown, and the bar height (1, or up to 5 for multi-line comment mode) otherwise
+        let bar_height = state.bottom_bar_height(area.height);
+        let (list_area, bottom_bar_area) = if bar_height > 0 {
+            let list = Rect {
+                height: area.height.saturating_sub(bar_height),
+                ..area
+            };
+            let bar = Rect {
+                y: area.y + list.height,
+                height: bar_height,
+                ..area
+            };
+            (list, Some(bar))
+        } else {
+            (area, None)
+        };
+
+        let total_height = state.total_height();
+        let viewport_height = list_area.height;
+
+        // Scale down for the scrollbar when total_height exceeds u16::MAX
+        // Both total and offset are divided by the same factor so the thumb position remains proportionally correct
+        let scale = if total_height > u16::MAX as usize {
+            (total_height / u16::MAX as usize) + 1
+        } else {
+            1
+        };
+        let scaled_total = (total_height / scale) as u16;
+        let scaled_offset = (state.scroll_offset() / scale) as u16;
+
+        // Split area for scrollbar if content overflows.
+        let (content_area, scrollbar_area) = maybe_split_for_scrollbar(list_area, scaled_total);
+
+        // Store scrollbar area for click/scroll hit-testing.
+        state.set_scrollbar_area(scrollbar_area);
+
+        // Render items into the content area.
+        self.render_items(content_area, buf, state);
+
+        // Render corner overlay indicators.
+        render_corner_indicators(content_area, buf, state, &self.style);
+
+        // Render the "Copied!" toast (bottom-right corner, briefly after y-copy)
+        // Rendered after the indicators so it can replace the bottom-right indicator instead of overlapping it
+        if state.copy_toast_active() && content_area.height > 0 && content_area.width > 8 {
+            let toast_text = " Copied!";
+            let x = content_area.right().saturating_sub(toast_text.len() as u16);
+            let y = content_area.bottom().saturating_sub(1);
+            // Write each char, keeping bg (selection highlight) but overriding fg and modifiers so content styles don't leak
+            for (i, ch) in toast_text.chars().enumerate() {
+                if let Some(cell) = buf.cell_mut((x + i as u16, y)) {
+                    cell.set_char(ch);
+                    cell.fg = self.style.toast_fg;
+                    cell.modifier = ratatui::style::Modifier::BOLD;
+                }
+            }
+        }
+
+        // Render scrollbar with style colors.
+        let track_style = Style::default().bg(self.style.scrollbar_bg);
+        let thumb_style = Style::default()
+            .fg(self.style.scrollbar_fg)
+            .bg(self.style.scrollbar_bg);
+        render_scrollbar_styled(
+            buf,
+            scrollbar_area,
+            scaled_total,
+            viewport_height,
+            scaled_offset,
+            track_style,
+            thumb_style,
+        );
+
+        // Render bottom bar (input bar when editing, status when accepted).
+        if let Some(bar_area) = bottom_bar_area {
+            render_bottom_bar(bar_area, buf, state, &self.style);
+        }
+    }
+}
+
+impl<T: ListItem> ListPane<'_, T> {
+    /// Render a single item using the content/prefix framework.
+    ///
+    /// Handles both NoWrap (single row, truncated) and Wrap (word-wrapped with prefix indentation on continuation lines).
+    fn render_item_framework(
+        item: &T,
+        area: Rect,
+        buf: &mut Buffer,
+        wrap_mode: WrapMode,
+        is_selected: bool,
+        is_cursor: bool,
+    ) {
+        use super::line_display_width;
+        use crate::grok_ui::list_support::wrapping::word_wrap_line;
+
+        // Fill full-width background if the item specifies one (e.g., code blocks).
+        if let Some(bg) = item.background() {
+            let bg_style = ratatui::style::Style::default().bg(bg);
+            buf.set_style(area, bg_style);
+        }
+
+        let content = item.content();
+        let prefix = if is_cursor {
+            item.prefix_cursor()
+        } else if is_selected {
+            item.prefix_in_selection()
+        } else {
+            item.prefix()
+        };
+        let prefix_w = prefix.as_ref().map(|p| line_display_width(p)).unwrap_or(0) as u16;
+
+        // Paint prefix on row 0.
+        if let Some(ref pfx) = prefix {
+            buf.set_line_safe(area.x, area.y, pfx, prefix_w);
+        }
+
+        if area.height == 1 || wrap_mode == WrapMode::NoWrap {
+            // NoWrap / single row: paint content after prefix, truncated.
+            let content_x = area.x + prefix_w;
+            let content_w = area.width.saturating_sub(prefix_w);
+            if content_w > 0 {
+                // Content paint is bidi-aware; search highlights remap columns.
+                buf.set_line_safe(content_x, area.y, content, content_w);
+            }
+        } else {
+            // Wrap: word-wrap content into (area.width - prefix_w) columns.
+            let content_w = area.width.saturating_sub(prefix_w) as usize;
+            if content_w == 0 {
+                return;
+            }
+            let wrapped = word_wrap_line(content, content_w);
+            let content_x = area.x + prefix_w;
+            for (i, wl) in wrapped.iter().enumerate() {
+                let y = area.y + i as u16;
+                if y >= area.y + area.height {
+                    break;
+                }
+                buf.set_line_safe(content_x, y, wl, content_w as u16);
+                // On continuation lines (i > 0), the prefix area is left blank; indentation happens via the column offset
+            }
+        }
+    }
+
+    /// Render the visible items into the content area.
+    fn render_items(&self, area: Rect, buf: &mut Buffer, state: &ListPaneState) {
+        let visible = state.visible_range();
+        if visible.is_empty() {
+            return;
+        }
+
+        let skip_rows = state.first_item_skip_rows();
+        let selected_vi = state.selected_index();
+        let multi_range = state.multi_range();
+        let first_vi = visible.start;
+        let wrap_mode = state.wrap_mode();
+
+        let mut cursor_y = area.y;
+        let viewport_bottom = area.y + area.height;
+
+        for vi in visible {
+            if cursor_y >= viewport_bottom {
+                break;
+            }
+
+            let pi = state.to_physical(vi);
+            // prepare_layout's refilter should keep pi in range; in release, skip a stale index rather than panic
+            debug_assert!(pi < self.items.len());
+            let Some(item) = self.items.get(pi) else {
+                continue;
+            };
+            let item_h = state.layout().item_height(vi);
+
+            // How many rows to skip at the top of this item (only for the first item).
+            let skip = if vi == first_vi { skip_rows } else { 0 };
+
+            // How many rows of this item are actually visible.
+            let visible_h = item_h.saturating_sub(skip);
+            let rows_available = viewport_bottom.saturating_sub(cursor_y);
+            let rows_to_render = visible_h.min(rows_available);
+
+            if rows_to_render == 0 {
+                continue;
+            }
+
+            // Is this item selected (cursor or visual range)?
+            let is_cursor = selected_vi == Some(vi);
+            let is_selected = is_cursor
+                || multi_range
+                    .as_ref()
+                    .map(|r| r.contains(&vi))
+                    .unwrap_or(false);
+
+            // Dispatch: content-based (framework) vs custom render.
+            let uses_framework = !item.content().spans.is_empty();
+
+            // If the item is fully visible (no clipping), render directly.
+            // If partially visible (skip > 0 or truncated at bottom), render into a scratch area and blit the visible portion
+            if skip == 0 && rows_to_render == item_h {
+                // Fast path: render directly into buf.
+                let item_area = Rect {
+                    x: area.x,
+                    y: cursor_y,
+                    width: area.width,
+                    height: item_h,
+                };
+                if uses_framework {
+                    Self::render_item_framework(
+                        item,
+                        item_area,
+                        buf,
+                        wrap_mode,
+                        is_selected,
+                        is_cursor,
+                    );
+                } else {
+                    item.render(item_area, buf, is_selected, self.focused);
+                }
+            } else {
+                // Slow path: render into a temp buffer, then blit the visible rows.
+                let full_area = Rect {
+                    x: 0,
+                    y: 0,
+                    width: area.width,
+                    height: item_h,
+                };
+                let mut scratch = Buffer::empty(full_area);
+                if uses_framework {
+                    Self::render_item_framework(
+                        item,
+                        full_area,
+                        &mut scratch,
+                        wrap_mode,
+                        is_selected,
+                        is_cursor,
+                    );
+                } else {
+                    item.render(full_area, &mut scratch, is_selected, self.focused);
+                }
+
+                // Copy visible rows from scratch to buf.
+                // Preserve the destination's bg when the source cell has the default (Reset) background
+                // The parent (e.g., a popup overlay) may have set a specific bg on the area, and Buffer::empty starts with Reset, which would erase it
+                for row in 0..rows_to_render {
+                    let src_y = skip + row;
+                    let dst_y = cursor_y + row;
+                    for col in 0..area.width {
+                        let Some(src) = scratch.cell((col, src_y)).cloned() else {
+                            continue;
+                        };
+                        let Some(dst) = buf.cell_mut((area.x + col, dst_y)) else {
+                            continue;
+                        };
+                        let parent_bg = dst.bg;
+                        *dst = src;
+                        if dst.bg == ratatui::style::Color::Reset {
+                            dst.bg = parent_bg;
+                        }
+                    }
+                }
+            }
+
+            // Post-pass 1: Selection background overlay --Patches only the bg of each cell, preserving fg,
+            // content, and modifiers. Applied after item render so items don't need to know about selection
+            // colors. Shown when focused, or when `show_selection_when_unfocused` is set.
+            let show_sel = self.focused || state.show_selection_when_unfocused();
+            if is_selected && show_sel {
+                // Use a different bg for the visual range vs the cursor line
+                // When `uniform_visual_bg` is set, the cursor line blends into the visual range (distinguished by prefix only)
+                let in_visual = state.visual_mode;
+                let bg = if is_cursor && !(in_visual && self.style.uniform_visual_bg) {
+                    self.style.selection_bg
+                } else {
+                    self.style.visual_select_bg
+                };
+                let sel_area = Rect {
+                    x: area.x,
+                    y: cursor_y,
+                    width: area.width,
+                    height: rows_to_render,
+                };
+                // Reset selection slots (terminal theme, zero opaque cells)
+                // carry the cue with reverse video instead of a band.
+                let overlay = match bg {
+                    ratatui::style::Color::Reset => {
+                        Style::default().add_modifier(ratatui::style::Modifier::REVERSED)
+                    }
+                    c => Style::default().bg(c),
+                };
+                buf.set_style(sel_area, overlay);
+            }
+
+            // Invert (REVERSED) the cells covering each match of the active query
+            // Gated on `show_highlights` so callers can suppress the overlay (e.g. after accepting a filter, where every line matches).
+            if state.show_highlights
+                && let Some(matcher) = state.matcher()
+            {
+                let single_row = wrap_mode == WrapMode::NoWrap || item_h == 1;
+                // Highlights must map the painted string
+                // Framework items paint `content()` reordered, so highlight over it; `search_text()` can differ in base direction or chrome
+                // Custom `render()` items paint logically and keep logical columns
+                let content_plain = (uses_framework && false)
+                    .then(|| item.content().spans.iter().map(|s|s.content.as_ref()).collect::<String>());
+                let (hl_text, map_visual) = match &content_plain {
+                    Some(text) => (text.as_str(), true),
+                    None => (item.search_text(), false),
+                };
+                paint_match_highlights(
+                    buf,
+                    area,
+                    cursor_y,
+                    viewport_bottom,
+                    skip,
+                    item.search_text_col_offset(),
+                    hl_text,
+                    matcher.compiled_regex(),
+                    single_row,
+                    map_visual,
+                );
+            }
+
+            // This only triggers in NoWrap mode (where item_h == 1 regardless of content length). Viewport
+            // clipping does not trigger this; only true text truncation does.
+            if item.desired_height(area.width) > item_h && rows_to_render > 0 {
+                let last_y = cursor_y + rows_to_render - 1;
+                render_truncation_ellipsis(buf, last_y, area.x, area.width);
+            }
+
+            cursor_y += rows_to_render;
+        }
+    }
+}
+
+/// Place a `…` at the end of text on row `y` to indicate truncation. If there is room after it
+/// (text doesn't fill the full width), the `…` is appended.
+fn render_truncation_ellipsis(buf: &mut Buffer, y: u16, x_start: u16, width: u16) {
+    if width == 0 {
+        return;
+    }
+
+    let x_end = x_start + width; // exclusive
+
+    // Find rightmost non-space cell.
+    let mut last_text_x: Option<u16> = None;
+    for x in (x_start..x_end).rev() {
+        if buf.cell((x, y)).is_some_and(|c| c.symbol() != " ") {
+            last_text_x = Some(x);
+            break;
+        }
+    }
+
+    let (ellipsis_x, donor_x) = match last_text_x {
+        Some(x) if x + 1 < x_end => (x + 1, x), // append after text, inherit from text
+        Some(x) => (x, x),                      // replace last char, keep its style
+        None => return,                         // entire row is blank
+    };
+
+    // Inherit fg from the donor cell, preserve bg of the target cell.
+    let fg = buf.cell((donor_x, y)).map(|c| c.fg).unwrap_or_default();
+    if let Some(cell) = buf.cell_mut((ellipsis_x, y)) {
+        cell.set_symbol("…");
+        cell.fg = fg;
+    }
+}
+
+/// Render single-character corner indicators for scroll position and follow mode. Top-right: `▲`
+/// (dim) when content is scrolled down (more above). Bottom-right: `◆` (dim) in follow mode, `▼`
+/// (dim) when more content below, or nothing when at the bottom in NAV mode.
+fn render_corner_indicators(
+    area: Rect,
+    buf: &mut Buffer,
+    state: &ListPaneState,
+    pane_style: &super::ListPaneStyle,
+) {
+    if area.width == 0 || area.height == 0 || !pane_style.show_corner_indicators {
+        return;
+    }
+
+    let indicator_fg = pane_style.indicator_fg;
+
+    let top_right = (area.x + area.width - 1, area.y);
+    let bottom_right = (area.x + area.width - 1, area.y + area.height - 1);
+
+    // Helper: place an indicator with `… ` padding if it overwrites content.
+    let place_indicator =
+        |buf: &mut Buffer, pos: (u16, u16), symbol: &str, fg: ratatui::style::Color| {
+            // Check if the indicator or the cell just before it has content.
+            // If so, insert `… ` padding so the indicator doesn't visually merge with text (e.g., `count=3▶` becomes `count… ▶`)
+            if area.width >= 3 && pos.0 >= area.x + 2 {
+                let at_pos = buf
+                    .cell(pos)
+                    .map(|c| c.symbol().to_string())
+                    .unwrap_or_default();
+                let before_pos = pos
+                    .0
+                    .checked_sub(1)
+                    .and_then(|x| buf.cell((x, pos.1)).map(|c| c.symbol().to_string()))
+                    .unwrap_or_default();
+                let has_adjacent_content = !at_pos.chars().all(char::is_whitespace)
+                    || !before_pos.chars().all(char::is_whitespace);
+                if has_adjacent_content && let Some(ellipsis_x) = pos.0.checked_sub(2) {
+                    let ellipsis_fg = buf
+                        .cell((ellipsis_x, pos.1))
+                        .map(|c| c.fg)
+                        .unwrap_or_default();
+                    if let Some(cell) = buf.cell_mut((ellipsis_x, pos.1)) {
+                        cell.set_symbol("…");
+                        cell.fg = ellipsis_fg;
+                    }
+                    if let Some(x) = pos.0.checked_sub(1)
+                        && let Some(cell) = buf.cell_mut((x, pos.1))
+                    {
+                        cell.set_symbol(" ");
+                    }
+                }
+            }
+            // Indicator: set symbol and fg, preserve bg
+            if let Some(cell) = buf.cell_mut(pos) {
+                cell.set_symbol(symbol);
+                cell.fg = fg;
+                cell.modifier = ratatui::style::Modifier::empty();
+            }
+        };
+
+    // Top-right: ▲ when there's content above.
+    if state.scroll_offset() > 0 {
+        place_indicator(buf, top_right, "▲", indicator_fg);
+    }
+
+    // Bottom-right: ▶ in follow mode (distinct color), ▼ when more below.
+    let total = state.total_height();
+    let vp = area.height as usize;
+    let at_bottom = total <= vp || state.scroll_offset() + vp >= total;
+
+    if state.follow_mode {
+        place_indicator(buf, bottom_right, "▶", pane_style.follow_indicator_fg);
+    } else if !at_bottom {
+        place_indicator(buf, bottom_right, "▼", indicator_fg);
+    }
+}
+
+/// Render the bottom bar: active input bar or accepted matcher status. When the input bar is open:
+/// a left-aligned editable `search: ` or `filter: ` label and the textarea. When a matcher is
+/// accepted (bar closed): right-aligned dim status.
+fn render_bottom_bar(
+    area: Rect,
+    buf: &mut Buffer,
+    state: &mut ListPaneState,
+    style: &ListPaneStyle,
+) {
+    use ratatui::style::{Modifier, Style};
+    use ratatui::text::{Line, Span};
+
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+
+    // Background for the entire bar row.
+    buf.set_style(area, Style::default().bg(style.input_bar_bg));
+
+    if let Some(mode) = state.input_mode() {
+        // Active input bar: left-aligned, editable
+        let label = match mode {
+            super::state::InputBarMode::Search => "search: ",
+            super::state::InputBarMode::Filter => "filter: ",
+            super::state::InputBarMode::GotoLine => "go to: ",
+            super::state::InputBarMode::Comment => "comment: ",
+        };
+        let label_style = Style::default()
+            .fg(style.input_bar_prompt_fg)
+            .bg(style.input_bar_bg);
+        let label_line = Line::from(Span::styled(label, label_style));
+        let label_w = label.len() as u16;
+        buf.set_line_safe(area.x, area.y, &label_line, label_w);
+
+        // Textarea fills the rest. Multi-line for comment mode.
+        let ta_area = Rect {
+            x: area.x + label_w,
+            y: area.y,
+            width: area.width.saturating_sub(label_w),
+            height: area.height,
+        };
+        if ta_area.width > 0 {
+            state.render_input_textarea(ta_area, buf);
+        }
+    } else if let Some(matcher) = state.matcher() {
+        // Accepted matcher: right-aligned, dim
+        let mode_word = match matcher.mode {
+            super::state::MatchMode::Filter => "filter",
+            super::state::MatchMode::Search => "search",
+        };
+        let status = format!("[{}: {}]  ", mode_word, matcher.query());
+        let status_w = status.len() as u16;
+        let dim_style = Style::default()
+            .fg(style.input_bar_text_fg)
+            .bg(style.input_bar_bg)
+            .add_modifier(Modifier::DIM);
+
+        // Right-align.
+        let x = area.x.saturating_add(area.width.saturating_sub(status_w));
+        let status_line = Line::from(Span::styled(status, dim_style));
+        buf.set_line_safe(x, area.y, &status_line, area.width);
+    }
+}
+

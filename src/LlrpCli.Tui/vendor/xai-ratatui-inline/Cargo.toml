@@ -1,0 +1,17 @@
+[package]
+name = "xai-ratatui-inline"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+anstyle-parse = "0.2"
+crossterm = "=0.28.1"
+ratatui = "=0.29.0"
+unicode-width = "0.2"
+
+[features]
+scrolling-regions = ["ratatui/scrolling-regions"]
+test-support = []
+default-bazel = ["test-support"]
