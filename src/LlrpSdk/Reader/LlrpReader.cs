@@ -134,7 +134,7 @@ public sealed class LlrpReader : IAsyncDisposable
         _resources = new ResourceCoordinator(_roSpecService, _accessSpecService, GetProtocolAdapter);
         _configuration = new ConfigurationService(this, _connection, GetProtocolAdapter, _messageIds);
         _compiler = new InventoryCompiler(_connection, GetProtocolAdapter, () => Volatile.Read(ref _metadata),
-            () => _extensions);
+            () => _extensions, () => Options.ReaderExtensions);
         _inventory = new InventoryController(this, Options.TagReportCapacity);
         _events = new ReaderEventDispatcher(this, Options.ReaderEventCapacity);
         _reports = new ReportDispatcher(this, _inventory, Options.TagReportCapacity,
@@ -393,6 +393,13 @@ public sealed class LlrpReader : IAsyncDisposable
                 await LlrpVersionNegotiator.NegotiateAsync(this, cancellationToken).ConfigureAwait(false);
                 AddTransition(transitions, ReaderConnectionState.Initializing);
                 await InitializeReaderAsync(cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                ThrowIfDisposed();
+                if (!_session.IsConnected)
+                {
+                    throw new LlrpReaderConnectionException(ConnectionId,
+                        "The reader disconnected during connection initialization.");
+                }
                 AddTransition(transitions, ReaderConnectionState.Ready);
                 StartKeepaliveMonitor();
             }
@@ -1232,18 +1239,8 @@ public sealed class LlrpReader : IAsyncDisposable
                     {
                         // The complete old graph was verified disabled and exclusively claimed
                         // before reserving Plan authority. Never stop, disable or delete ID zero.
-                        var old = previous!.Identity;
-                        foreach (uint accessId in old.AccessSpecIds)
-                        {
-                            await _accessSpecService.DeleteCoreAsync(accessId, cancellationToken).ConfigureAwait(false);
-                        }
-                        EnsureProtocolAvailable();
-                        cancellationToken.ThrowIfCancellationRequested();
-                        if (!_resources.IsCurrentGeneration(generation))
-                        {
-                            throw new InvalidOperationException("Plan authority changed during Settings replacement.");
-                        }
-                        await _roSpecService.DeleteCoreAsync(old.RoSpecId, cancellationToken).ConfigureAwait(false);
+                        await _resources.RemoveDisabledGraphAsync(previous!.Graph, previous.Identity.AccessSpecIds,
+                            true, generation, _registry, cancellationToken).ConfigureAwait(false);
                     }
                     ClearDesiredManagedState();
                 }, cancellationToken).ConfigureAwait(false))!;
@@ -1283,11 +1280,11 @@ public sealed class LlrpReader : IAsyncDisposable
             _state.MarkObservationStale();
             if (retain)
             {
-                await _resources.DisableGraphAsync(applied.RoSpecId, applied.AccessSpecIds, true, cancellationToken).ConfigureAwait(false);
+                await _resources.DisableGraphAsync(applied, _registry, cancellationToken).ConfigureAwait(false);
             }
             else
             {
-                await _resources.RemoveGraphAsync(applied.RoSpecId, applied.AccessSpecIds, true, cancellationToken).ConfigureAwait(false);
+                await _resources.RemoveGraphAsync(applied, _registry, cancellationToken).ConfigureAwait(false);
             }
             if (!ReferenceEquals(AppliedInventory, applied) ||
                 !ReferenceEquals(_resources.ScopedAuthority, authority) ||
@@ -1392,7 +1389,7 @@ public sealed class LlrpReader : IAsyncDisposable
             try
             {
                 _state.MarkObservationStale();
-                await _resources.RemoveGraphAsync(applied.RoSpecId, applied.AccessSpecIds, true, cancellationToken).ConfigureAwait(false);
+                await _resources.RemoveGraphAsync(applied, _registry, cancellationToken).ConfigureAwait(false);
                 if (!_resources.ReleaseScoped(owner))
                 {
                     throw new InvalidOperationException("Plan authority changed during removal.");
@@ -1429,13 +1426,11 @@ public sealed class LlrpReader : IAsyncDisposable
             {
                 throw new InvalidOperationException("No confirmed Settings deployment is available to clear.");
             }
-            uint roSpecId = applied.RoSpecId;
-
             try
             {
                 await VerifyConfirmedDeploymentAsync(applied, requireDisabled: false, cancellationToken).ConfigureAwait(false);
                 _state.MarkObservationStale();
-                await _resources.RemoveGraphAsync(roSpecId, applied.AccessSpecIds, true, cancellationToken).ConfigureAwait(false);
+                await _resources.RemoveGraphAsync(applied, _registry, cancellationToken).ConfigureAwait(false);
                 _inventory.CompleteCurrent();
                 _resources.InvalidateDeployment();
                 ClearDesiredManagedState();
@@ -1917,6 +1912,7 @@ public sealed class LlrpReader : IAsyncDisposable
         InventoryPlan plan = _compiler.CompilePlan(settings);
         var graph = InventoryPlanGraph.Create(plan, GetProtocolAdapter(), _registry);
         long preflightGeneration = _resources.CurrentGeneration;
+        var previous = _resources.Confirmed;
         var replacement = await PreflightManagedDeploymentAsync(settings, takeoverPolicy, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         EnsureProtocolAvailable();
@@ -1931,7 +1927,16 @@ public sealed class LlrpReader : IAsyncDisposable
                 }
                 else
                 {
-                    await DeleteSdkOwnedResourcesAsync(replacement.Ro, replacement.Access, cancellationToken).ConfigureAwait(false);
+                    if (replacement.Ro || replacement.Access)
+                    {
+                        if (previous is null)
+                        {
+                            throw new InvalidOperationException("No confirmed Settings graph is available for replacement.");
+                        }
+                        await _resources.RemoveGraphAsync(previous.Graph,
+                            replacement.Access ? previous.Identity.AccessSpecIds : [],
+                            replacement.Ro, generation, _registry, cancellationToken).ConfigureAwait(false);
+                    }
                 }
                 if (configuration is not null)
                 {
@@ -2453,13 +2458,21 @@ public sealed class LlrpReader : IAsyncDisposable
             var completion = new TaskCompletionSource<TagAccessSequenceResult>(TaskCreationOptions.RunContinuationsAsynchronously);
             using IDisposable waiter = _reports.RegisterTagReportWaiter(report => report.AccessSpecId == accessSpecId, report =>
             {
-                var results = report.AccessOperationResults;
-                if (Enumerable.Range(1, operations.Length).All(id => results.Any(result => result.OpSpecID == id)))
+                // Some readers omit ROSpecID. An explicit conflicting nonzero ID,
+                // however, cannot identify the access execution we are waiting for.
+                if (report.RoSpecId is uint reportedRoSpecId && reportedRoSpecId != 0 && reportedRoSpecId != roSpecId)
                 {
-                    completion.TrySetResult(new TagAccessSequenceResult(TagTidProjector.Project(report, accessSpec),
-                        results.Where(result => result.OpSpecID >= 1 && result.OpSpecID <= operations.Length)
-                            .GroupBy(result => result.OpSpecID).Select(group => group.First())
-                            .OrderBy(result => result.OpSpecID).ToArray()));
+                    return;
+                }
+                var results = report.AccessOperationResults
+                    .Where(result => result.OpSpecID >= 1 && result.OpSpecID <= operations.Length)
+                    .OrderBy(result => result.OpSpecID).ToArray();
+                // Missing or duplicate requested operation results are ambiguous.
+                // Never accept the first duplicate or combine results from different tags.
+                if (results.Length == operations.Length &&
+                    Enumerable.Range(0, results.Length).All(index => results[index].OpSpecID == index + 1))
+                {
+                    completion.TrySetResult(new TagAccessSequenceResult(TagTidProjector.Project(report, accessSpec), results));
                 }
             });
             _state.MarkObservationStale();
@@ -2511,7 +2524,7 @@ public sealed class LlrpReader : IAsyncDisposable
                                 await VerifyConfirmedDeploymentAsync(lease, requireDisabled: false, CancellationToken.None).ConfigureAwait(false);
                                 // Stop the inventory we started, but retain definitions
                                 // while the unacknowledged AccessSpec remains unresolved.
-                                await _resources.DisableGraphAsync(lease.RoSpecId, lease.AccessSpecIds, true, CancellationToken.None).ConfigureAwait(false);
+                                await _resources.DisableGraphAsync(lease, _registry, CancellationToken.None).ConfigureAwait(false);
                             }
                             throw new InvalidOperationException("Temporary AccessSpec ADD was not confirmed; inspect resources.");
                         }
@@ -2523,7 +2536,7 @@ public sealed class LlrpReader : IAsyncDisposable
                     }
                     if (removeInventory)
                     {
-                        await _resources.RemoveGraphAsync(lease.RoSpecId, lease.AccessSpecIds, true, CancellationToken.None).ConfigureAwait(false);
+                        await _resources.RemoveGraphAsync(lease, _registry, CancellationToken.None).ConfigureAwait(false);
                         _resources.InvalidateDeployment();
                         ClearDesiredManagedState();
                         _state.Desired = previousDesired;
@@ -2531,7 +2544,7 @@ public sealed class LlrpReader : IAsyncDisposable
                     }
                     else if (stopInventory)
                     {
-                        await _resources.DisableGraphAsync(lease.RoSpecId, lease.AccessSpecIds, true, CancellationToken.None).ConfigureAwait(false);
+                        await _resources.DisableGraphAsync(lease, _registry, CancellationToken.None).ConfigureAwait(false);
                         _state.SetRuntime(ReaderOperationState.Idle, ReaderResourceMode.HighLevelConfigured);
                     }
                     else if (suspendedIds.Count != 0 &&
@@ -2922,41 +2935,6 @@ public sealed class LlrpReader : IAsyncDisposable
         }
     }
 
-    private async Task DeleteSdkOwnedResourcesAsync(bool removeRo, bool removeAccess, CancellationToken cancellationToken)
-    {
-        // The caller has already observed these resources and verified a local deployment claim.
-        if (removeRo)
-        {
-            try
-            {
-                await GetProtocolAdapter().StopRoSpecAsync(this, _messageIds.Next(), ManagedInventoryRoSpecId, cancellationToken).ConfigureAwait(false);
-            }
-            catch (LlrpReaderOperationException exception) when (IsIgnorableOwnedCleanupError(exception, "STOP_ROSPEC")) { }
-            try
-            {
-                await GetProtocolAdapter().DisableRoSpecAsync(this, _messageIds.Next(), ManagedInventoryRoSpecId, cancellationToken).ConfigureAwait(false);
-            }
-            catch (LlrpReaderOperationException exception) when (IsIgnorableOwnedCleanupError(exception, "DISABLE_ROSPEC")) { }
-        }
-        if (removeAccess)
-        {
-            try
-            {
-                await GetProtocolAdapter().DeleteAccessSpecAsync(this, _messageIds.Next(), ManagedInventoryAttachedDataAccessSpecId, cancellationToken).ConfigureAwait(false);
-            }
-            catch (LlrpReaderOperationException exception) when (IsIgnorableOwnedCleanupError(exception, "DELETE_ACCESSSPEC")) { }
-        }
-        if (removeRo)
-        {
-            try
-            {
-                await GetProtocolAdapter().DeleteRoSpecAsync(this, _messageIds.Next(), ManagedInventoryRoSpecId, cancellationToken).ConfigureAwait(false);
-            }
-            catch (LlrpReaderOperationException exception) when (IsIgnorableOwnedCleanupError(exception, "DELETE_ROSPEC")) { }
-        }
-    }
-
-
     private static bool IsNoResourceError(LlrpReaderOperationException exception)
     {
         bool descriptionIndicatesMissingResource =
@@ -2968,51 +2946,6 @@ public sealed class LlrpReader : IAsyncDisposable
         // resource. Zebra returns P_UnknownParameter (207) with "*ID Not Found"
         // for the same idempotent delete operation.
         return descriptionIndicatesMissingResource && (exception.StatusCode == 100 || exception.StatusCode == 207);
-    }
-
-    private static bool IsIgnorableOwnedCleanupError(
-        LlrpReaderOperationException exception,
-        string expectedOperation)
-    {
-        ArgumentNullException.ThrowIfNull(exception);
-        ArgumentException.ThrowIfNullOrWhiteSpace(expectedOperation);
-
-        // This predicate is used only by lifecycle cleanup of SDK-reserved resources. Keep the operation check
-        // explicit so a status from an unrelated request can never become an idempotent cleanup success.
-        if (!string.Equals(exception.Operation, expectedOperation, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        bool descriptionIndicatesMissingResource =
-            exception.ErrorDescription.Contains("does not exist", StringComparison.OrdinalIgnoreCase) ||
-            exception.ErrorDescription.Contains("not found", StringComparison.OrdinalIgnoreCase) ||
-            exception.ErrorDescription.Contains("not exist", StringComparison.OrdinalIgnoreCase) ||
-            exception.ErrorDescription.Contains("unknown rospec", StringComparison.OrdinalIgnoreCase) ||
-            exception.ErrorDescription.Contains("unknown accessspec", StringComparison.OrdinalIgnoreCase);
-
-        // A few readers report an SDK-owned delete of an already absent resource as M_FieldError (101), while
-        // other readers use M_ParameterError (100) or P_UnknownParameter (207). The operation/description gate
-        // keeps this tolerance local to the expected cleanup request.
-        if (IsNoResourceError(exception) ||
-            (exception.StatusCode == 101 && descriptionIndicatesMissingResource))
-        {
-            return true;
-        }
-
-        // Readers use both M_ParameterError (100) and M_FieldError (101) for an already inactive/disabled
-        // resource. Only STOP/DISABLE operations can safely treat those state descriptions as idempotent; a
-        // DELETE response with the same wording may indicate a real lifecycle violation and must still fail.
-        if (expectedOperation is not ("STOP_ROSPEC" or "DISABLE_ROSPEC" or "DISABLE_ACCESSSPEC"))
-        {
-            return false;
-        }
-
-        return (exception.StatusCode is 100 or 101) && (
-            exception.ErrorDescription.Contains("not active", StringComparison.OrdinalIgnoreCase) ||
-            exception.ErrorDescription.Contains("only an active", StringComparison.OrdinalIgnoreCase) ||
-            exception.ErrorDescription.Contains("not enabled", StringComparison.OrdinalIgnoreCase) ||
-            exception.ErrorDescription.Contains("disabled", StringComparison.OrdinalIgnoreCase));
     }
 
     private void StartKeepaliveMonitor()
@@ -3212,6 +3145,7 @@ public sealed class LlrpReader : IAsyncDisposable
 
             _pumpCancellation = null;
             _pumpTask = null;
+            await StopKeepaliveMonitorAsync().ConfigureAwait(false);
             InvalidateMetadata();
             AddTransition(
                 transitions,
@@ -3944,8 +3878,8 @@ public sealed class LlrpReader : IAsyncDisposable
             }
             if (IsConnected && _resources.IsCurrentGeneration(generation))
             {
-                await _resources.RemoveGraphAsync(graph.RoSpecId, removeAccessIds,
-                    removeRo, CancellationToken.None).ConfigureAwait(false);
+                await _resources.RemoveGraphAsync(graph, removeAccessIds,
+                    removeRo, generation, _registry, CancellationToken.None).ConfigureAwait(false);
             }
         }
         catch (Exception cleanupFailure)
@@ -3973,38 +3907,28 @@ public sealed class LlrpReader : IAsyncDisposable
     {
         foreach (StateTransition transition in transitions)
         {
-            try
-            {
-                ConnectionChanged?.Invoke(
-                    this,
-                    new ReaderConnectionChangedEventArgs(
-                        transition.PreviousState,
-                        transition.CurrentState,
-                        transition.Error,
-                        transition.DeviceInitiatedClose));
-            }
-            catch (Exception exception)
-            {
-                _logger.LogError(
-                    exception,
-                    "A reader connection-state event subscriber failed for connection {ConnectionId}",
-                    ConnectionId);
-            }
+            PublishLifecycleEvent(ConnectionChanged, new ReaderConnectionChangedEventArgs(
+                transition.PreviousState, transition.CurrentState, transition.Error, transition.DeviceInitiatedClose));
         }
     }
 
-    private void PublishError(Exception error)
+    private void PublishError(Exception error) =>
+        PublishLifecycleEvent(ErrorOccurred, new ReaderErrorEventArgs(error, ConnectionState));
+
+    private void PublishLifecycleEvent<T>(EventHandler<T>? handlers, T args)
     {
-        try
+        if (handlers is null) { return; }
+        foreach (EventHandler<T> handler in handlers.GetInvocationList())
         {
-            ErrorOccurred?.Invoke(this, new ReaderErrorEventArgs(error, ConnectionState));
-        }
-        catch (Exception exception)
-        {
-            _logger.LogError(
-                exception,
-                "A reader error event subscriber failed for connection {ConnectionId}",
-                ConnectionId);
+            try
+            {
+                handler(this, args);
+            }
+            catch (Exception exception)
+            {
+                _logger.LogError(exception,
+                    "A reader lifecycle event subscriber failed for connection {ConnectionId}", ConnectionId);
+            }
         }
     }
 
@@ -4171,7 +4095,19 @@ public sealed class LlrpReader : IAsyncDisposable
         var context = new TagReportContributionContext(translated.Report, translated.CustomItems);
         foreach (ITagReportContributor contributor in Extensions.OfType<ITagReportContributor>())
         {
-            contributor.Contribute(context, values);
+            // Commit only complete contributions. A vendor callback must not tear down
+            // the standard report pump or leak its partially projected values.
+            try
+            {
+                var staged = new TagReportExtensionBuilder();
+                contributor.Contribute(context, staged);
+                values.Merge(staged);
+            }
+            catch (Exception exception)
+            {
+                _logger.LogError(exception,
+                    "A tag-report extension contributor failed for connection {ConnectionId}", ConnectionId);
+            }
         }
 
         var report = translated.Report with { Extensions = values.Build() };

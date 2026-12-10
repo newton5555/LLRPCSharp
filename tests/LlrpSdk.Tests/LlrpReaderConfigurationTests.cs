@@ -470,6 +470,9 @@ public sealed class LlrpReaderConfigurationTests
 
         await reader.ApplySettingsAsync(new ReaderSettings { Inventory = new InventorySettings { AntennaIds = [1] } }, timeout.Token);
         Assert.NotNull(reader.AppliedInventory);
+        // Model an external start of the still-matching confirmed definition.
+        // State-aware replacement should only send STOP for a running ROSpec.
+        deployed = deployed! with { CurrentState = ROSpecState.Active };
         int beforeReplacement = transport.SentFrames.Count;
         LlrpReaderOperationException exception = await Assert.ThrowsAsync<LlrpReaderOperationException>(
             () => reader.ApplySettingsAsync(

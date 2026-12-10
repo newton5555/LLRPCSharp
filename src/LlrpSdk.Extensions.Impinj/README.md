@@ -13,32 +13,28 @@ application-facing mapping and extension lifecycle.
 
 ## Quick Start
 
+This example only compiles a vendor plan locally; it does not deploy inventory or write reader configuration. Use a dedicated test reader and replace the documentation address. For report consumption, use `report.GetSerializedTidHex()`.
+
 ```csharp
 using LlrpSdk;
 using LlrpSdk.Extensions.Impinj;
 
-await using LlrpReader reader = LlrpReader.CreateBuilder("192.0.2.10")
-    .WithPort(5084)
-    .UseImpinj()
-    .Build();
-
-await reader.ConnectAsync();
+using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+await using var reader = LlrpReader.CreateBuilder("192.0.2.10")
+    .WithPort(5084).UseImpinj().Build();
+await reader.ConnectAsync(timeout.Token);
 if (reader.Extensions.Get<ImpinjReaderExtension>() is null)
 {
-    throw new NotSupportedException(
-        "The connected reader is not an active Impinj LLRP 1.0.1 reader.");
+    throw new NotSupportedException("Impinj extension is not active.");
 }
-ReaderSettings settings = (await reader.GetDefaultSettingsAsync()).Settings;
-await reader.ApplySettingsAsync(settings);
 
-await using InventorySession session = await reader.StartInventoryAsync();
-await foreach (TagReport report in session.ReadReportsAsync())
-{
-    if (report.Extensions.TryGetValue("impinj.serializedTid", out object? tid))
-    {
-        Console.WriteLine($"Serialized TID: {tid}");
-    }
-}
+var defaults = await reader.GetDefaultSettingsAsync(timeout.Token);
+var settings = defaults.Settings.Inventory
+    ?? throw new InvalidOperationException("No inventory defaults available.");
+settings = settings.Edit(b => b.Impinj(i => i.IncludeSerializedTid().IncludePeakRssi()));
+(await reader.ValidateInventoryAsync(settings, timeout.Token)).ThrowIfInvalid();
+var plan = await reader.CompileInventoryPlanAsync(settings, timeout.Token);
+Console.WriteLine(plan.ProtocolVersion);
 ```
 
 `GetDefaultSettingsAsync()` uses the connected reader's identity and capability
@@ -55,9 +51,7 @@ When `.UseImpinj()` is used with a standard non-Impinj reader, connection still
 succeeds and all standard SDK APIs remain available, but no Impinj enable,
 configuration query, or report projection runs. The typed `.Impinj(...)` builder
 is local model construction only; check the active extension before applying
-those settings. The current SDK does not emit inactive vendor extension fields
-on a standard reader, so applications must not treat a successful standard
-apply as evidence that an Impinj option was accepted.
+those settings. Recognized settings of registered but inactive extensions are rejected before device mutation.
 
 Common report options can be expressed with the typed inventory builder:
 
