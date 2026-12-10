@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/LlrpSdk/LlrpSdk.csproj" />
+    <ProjectReference Include="../../src/LlrpSdk.Extensions.Impinj/LlrpSdk.Extensions.Impinj.csproj" />
+    <ProjectReference Include="../../src/LlrpSdk.Extensions.Zebra/LlrpSdk.Extensions.Zebra.csproj" />
+    <ProjectReference Include="../../src/LlrpSdk.Extensions.Seuic/LlrpSdk.Extensions.Seuic.csproj" />
+  </ItemGroup>
+</Project>
