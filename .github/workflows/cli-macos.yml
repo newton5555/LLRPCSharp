@@ -1,0 +1,76 @@
+name: macOS CLI publish verification
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish-and-test:
+    name: Native CLI publish (${{ matrix.rid }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            rid: osx-x64
+            arch: x86_64
+          - runner: macos-15
+            rid: osx-arm64
+            arch: arm64
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Check native architecture and release version
+        id: candidate
+        shell: bash
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          version="$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' Directory.Build.props | head -n 1)"
+          test -n "$version"
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+      - name: Run CLI tests on native macOS
+        run: dotnet test tests/LlrpCli.Tests/LlrpCli.Tests.csproj --configuration Release
+      - name: Publish self-contained CLI
+        shell: bash
+        env:
+          RID: ${{ matrix.rid }}
+        run: dotnet publish src/LlrpCli/LlrpCli.csproj --configuration Release --runtime "$RID" --self-contained true --output "./artifacts/cli-$RID"
+      - name: Package and test extracted CLI archive
+        shell: bash
+        env:
+          RID: ${{ matrix.rid }}
+          EXPECTED_ARCH: ${{ matrix.arch }}
+          VERSION: ${{ steps.candidate.outputs.version }}
+        run: |
+          set -euo pipefail
+          directory="./artifacts/cli-$RID"
+          archive="LlrpCli-v$VERSION-$RID.zip"
+          cp README.md LICENSE "$directory/"
+          test -x "$directory/LlrpCli"
+          file "$directory/LlrpCli" | grep -F "$EXPECTED_ARCH"
+          (cd "$directory" && zip -q -r "../$archive" .)
+          extract="$(mktemp -d)"
+          unzip -q "./artifacts/$archive" -d "$extract"
+          test -x "$extract/LlrpCli"
+          test "$("$extract/LlrpCli" --version)" = "$VERSION"
+          "$extract/LlrpCli" --help
+      - name: Upload verified CLI archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: llrp-cli-macos-${{ matrix.rid }}
+          path: ./artifacts/LlrpCli-v${{ steps.candidate.outputs.version }}-${{ matrix.rid }}.zip
+          if-no-files-found: error
+          retention-days: 14

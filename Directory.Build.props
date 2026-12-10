@@ -10,10 +10,10 @@
     <Deterministic>true</Deterministic>
 
     <!-- Version & Package Metadata -->
-    <Version>2.0.6</Version>
+    <Version>3.0.0-preview.1</Version>
     <Authors>newton5555</Authors>
     <Product>LLRPCSharp</Product>
-    <Description>Modern .NET LLRP SDK and CLI tooling supporting LLRP 1.0.1 and Impinj extensions.</Description>
+    <Description>Modern .NET LLRP SDK and CLI tooling supporting LLRP 1.0.1, 1.1 and 2.0 with optional vendor extensions.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryType>git</RepositoryType>
     <RepositoryUrl>https://github.com/newton5555/LLRPCSharp</RepositoryUrl>
