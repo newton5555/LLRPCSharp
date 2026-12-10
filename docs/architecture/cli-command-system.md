@@ -108,3 +108,21 @@ Active inventory blocks replacement until explicitly stopped or disconnected.
 The legacy interactive CLI retains its existing command behavior. Host disconnect
 clears report tasks and telemetry. Q17 confirmation UI and Q26 queued-generation
 invalidation are not yet implemented.
+
+
+### Phase-one slices 3–5: registry, capabilities and ordinary inventory
+
+InteractiveCommandCatalog provides 13 registered Host operations with stable IDs, canonical paths, aliases and availability flags; it does not replace the entire legacy CLI command catalog yet. ReaderCapabilitiesSnapshot shares the typed capability projection across CLI and Host without changing the one-shot JSON shape. Host sends typed capability data and Rust renders a basic textual summary.
+
+InventoryPatch moves to Core, including the shared antenna parser. InventoryIntentSession shares intent resolution and patch validation with the legacy CLI, while the TUI applies Q19's distinct single-intent workflow. Current intent is connection-scoped and may be edited during inventory without deploying; prepare deploys disabled, start explicitly uses current intent or attempts reuse of the unchanged confirmed ordinary graph, stop retains. PreserveForeign and caller-authored Plan boundaries remain enforced. Pending changes block reconnect/replacement; explicit disconnect resets intent. Host returns typed current/applied snapshots and pending/validation flags, rendered by Rust. No global configuration draft or final interactive form added. Remaining inventory commands, detailed diagnostics, dynamic parameter metadata, confirmation cards and queue generation semantics are pending.
+
+See [handoff checkpoint](../agents/v3-tui-handoff.md) and [status](../status.md) for verified tests and resume order.
+
+
+### Phase-one Q19 continuation: reset, clear and Settings files
+
+The current catalog has 17 operations. `inventory reset` validates reader defaults and changes local intent only. `inventory clear --yes` uses ClearInventorySettingsAsync, never a delete-all operation; it retains the current local parameters as pending for a later start and releases the Host report consumer only after successful SDK clear. `inventory load <file>` validates only the file's Inventory intent before updating local state; `inventory save <file>` exports current intent without device writes or changing pending status. Both use the shared ManagedSettingsWorkflow (moved unchanged to Core), preserving legacy CLI serialization and extension contributors. The explicit --yes syntax follows existing CLI clear grammar; final interaction confirmation is still pending. Prepared graph reuse versus redeploy is now covered by wire-level tests. Restart, status/reports, richer parameter metadata and editing remain pending.
+
+### Phase-one Q19 continuation: restart, status and reports
+
+20 registered operations. Restart requires an ordinary deployment confirmed by this intent session and an owned active inventory when the reader is not idle. Validate before stop, then stop/release the existing consumer and start through the normal latest-intent path. A failure after stop does not trigger automatic retry. Status is a typed projection, with nullable unknown observation/ownership facts, and explicit --refresh. Reports requests device-buffered data through the existing SDK transaction, shows total and up to 100 rows, and does not mix polled rows into live counts. Legacy CLI shares the report row projection and keeps its existing behavior. The final editor, validation diagnostics and advanced parameter coverage are still pending.

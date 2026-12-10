@@ -382,18 +382,19 @@ public sealed class LiveCommand : AsyncCommand<LiveSettings>
         ReaderCapabilities capabilities = await _session.Reader.RefreshCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
         if (json && capabilities is not null)
         {
+            var snapshot = ReaderCapabilitiesSnapshot.Capture(capabilities);
             _console.WriteLine(JsonSerializer.Serialize(new
             {
-                capabilities.MaxNumberOfAntennas,
-                capabilities.CanSetAntennaProperties,
-                capabilities.HasUtcClockCapability,
-                capabilities.MaximumReceiveSensitivityDbm,
-                capabilities.TxPowers,
-                capabilities.RxSensitivities,
-                capabilities.TxFrequencies,
-                capabilities.RfModes,
-                ResourceLimits = capabilities.ResourceLimits,
-                AdditionalParameterCount = capabilities.AdditionalParameters.Count,
+                snapshot.MaxNumberOfAntennas,
+                snapshot.CanSetAntennaProperties,
+                snapshot.HasUtcClockCapability,
+                snapshot.MaximumReceiveSensitivityDbm,
+                snapshot.TxPowers,
+                snapshot.RxSensitivities,
+                snapshot.TxFrequencies,
+                snapshot.RfModes,
+                snapshot.ResourceLimits,
+                snapshot.AdditionalParameterCount,
             }, new JsonSerializerOptions { WriteIndented = true }));
             return;
         }

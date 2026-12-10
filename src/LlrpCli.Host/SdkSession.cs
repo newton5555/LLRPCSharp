@@ -18,6 +18,7 @@ internal sealed class SdkSession : IAsyncDisposable
     private readonly ReaderConnectionSession connection = new();
     private LlrpReader? reader => connection.Reader;
     private InventorySession? inventory;
+    private readonly InventoryIntentSession intent = new();
     private CancellationTokenSource? reportCancellation;
     private Task? reportTask;
     private long total;
@@ -29,17 +30,7 @@ internal sealed class SdkSession : IAsyncDisposable
 
     private sealed record Observation(ushort? Antenna, long Reads, sbyte? Rssi);
 
-    private static readonly Dictionary<string, string> Hints = new()
-    {
-        ["help"] = "List supported SDK commands",
-        ["connect"] = "connect <host> [port] [--llrp VERSION] [--vendor MODE]; open an LLRP session",
-        ["disconnect"] = "Stop owned inventory and disconnect",
-        ["reconnect"] = "Open a fresh connection using the last options; never resume inventory",
-        ["status"] = "Show reader and inventory state",
-        ["inventory start"] = "Start SDK inventory using standard settings; preserve foreign resources",
-        ["inventory stop"] = "Stop owned inventory",
-        ["exit"] = "Close the session",
-    };
+    private static readonly IReadOnlyDictionary<string, string> Hints = InteractiveCommandCatalog.CreateHints();
 
     private void Send(object value)
     {
@@ -179,6 +170,7 @@ internal sealed class SdkSession : IAsyncDisposable
                 lastTick = Stopwatch.GetTimestamp();
                 Snapshot();
             }
+            intent.Reset();
             Send(new { type = "connection", connected = false, endpoint });
         }
     }
@@ -197,6 +189,10 @@ internal sealed class SdkSession : IAsyncDisposable
             {
                 throw new InvalidOperationException("Connection replacement requires stopping or explicitly releasing the current inventory first.");
             }
+            if (intent.HasPendingChanges)
+            {
+                throw new InvalidOperationException("Unapplied inventory intent. Apply it or explicitly disconnect to discard it.");
+            }
             await DisconnectAsync(token);
         }
 
@@ -205,40 +201,38 @@ internal sealed class SdkSession : IAsyncDisposable
         return $"SDK connected: {endpoint}; LLRP {reader!.NegotiatedVersion}";
     }
 
-    private async Task<string> ExecuteAsync(string command, CancellationToken token)
+    private async Task<string> ExecuteAsync(InteractiveCommandSpec spec, string[] arguments, CancellationToken token)
     {
-        var words = LiveCommandParser.Tokenize(command);
-        if (words.Length > 0 && words[0].Equals("connect", StringComparison.OrdinalIgnoreCase))
+        switch (spec.Operation)
         {
-            return await ConnectAsync(LiveCommandParser.ParseConnect(words), false, token);
-        }
-        switch (command.ToLowerInvariant())
-        {
-            case "help":
+            case InteractiveOperation.Connect:
+                return await ConnectAsync(LiveCommandParser.ParseConnect(["connect", .. arguments]), false, token);
+            case InteractiveOperation.Help:
                 return string.Join("\n", Hints.Select(pair => $"{pair.Key} - {pair.Value}"));
-            case "status":
+            case InteractiveOperation.Status:
                 return reader is null ? "SDK disconnected" : $"SDK connected={reader.IsConnected}; endpoint={endpoint}; inventory={reader.OperationState}";
-            case "reconnect":
+            case InteractiveOperation.Reconnect:
                 return await ConnectAsync(connection.LastOptions ?? throw new InvalidOperationException("No previous reader. Run connect first."), true, token);
-            case "disconnect":
+            case InteractiveOperation.Disconnect:
                 await DisconnectAsync(token);
                 return "SDK disconnected";
-            case "inventory start":
+            case InteractiveOperation.InventoryRestart:
+            case InteractiveOperation.InventoryStart:
                 if (reader is null || !reader.IsConnected)
                 {
                     throw new InvalidOperationException("Connect a reader first.");
                 }
-                if (inventory is not null)
+                bool restart = spec.Operation == InteractiveOperation.InventoryRestart;
+                if (restart)
+                {
+                    await intent.ValidateRestartAsync(reader, inventory, token);
+                    await StopAsync(token);
+                }
+                else if (inventory is not null)
                 {
                     throw new InvalidOperationException("Stop the existing inventory session first.");
                 }
-                var settings = new InventorySettings();
-                var validation = await reader.ValidateInventoryAsync(settings, token);
-                if (!validation.IsValid)
-                {
-                    throw new InvalidOperationException("Standard inventory settings rejected by reader.");
-                }
-                var session = await reader.StartInventoryAsync(settings, ResourceTakeoverPolicy.PreserveForeign, token);
+                var session = await intent.StartAsync(reader, token);
                 lock (tagsGate)
                 {
                     tags.Clear();
@@ -251,11 +245,11 @@ internal sealed class SdkSession : IAsyncDisposable
                 }
                 reportCancellation = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token);
                 reportTask = ReadReportsAsync(session, reportCancellation.Token);
-                return "SDK inventory started";
-            case "inventory stop":
+                return restart ? "SDK inventory restarted" : "SDK inventory started";
+            case InteractiveOperation.InventoryStop:
                 await StopAsync(token);
                 return "SDK inventory stopped";
-            case "exit":
+            case InteractiveOperation.Exit:
                 await DisconnectAsync(token);
                 return "SDK session closed";
             default:
@@ -263,15 +257,114 @@ internal sealed class SdkSession : IAsyncDisposable
         }
     }
 
-    private sealed record OperationResult(long Id, string Code, string Text, HostProtocol.StatusData? Data = null);
+    private sealed record OperationResult(long Id, string Code, string Text, object? Data = null);
 
-    private async Task<OperationResult> RunOperationAsync(long id, string command, CancellationToken token)
+    private async Task<OperationResult> RunOperationAsync(long id, InteractiveCommandSpec spec, string[] arguments, CancellationToken token)
     {
         try
         {
-            string text = await ExecuteAsync(command, token);
-            HostProtocol.StatusData? data = null;
-            if (command.Equals("status", StringComparison.OrdinalIgnoreCase))
+            if (spec.Operation is InteractiveOperation.InventoryGet or InteractiveOperation.InventorySet
+                or InteractiveOperation.InventoryValidate or InteractiveOperation.InventoryPrepare
+                or InteractiveOperation.InventoryReset or InteractiveOperation.InventoryClear
+                or InteractiveOperation.InventoryLoad or InteractiveOperation.InventorySave)
+            {
+                if (reader is null || !reader.IsConnected)
+                {
+                    throw new InvalidOperationException("Connect a reader first.");
+                }
+                bool? isValid = null;
+                switch (spec.Operation)
+                {
+                    case InteractiveOperation.InventorySet:
+                        isValid = (await intent.SetAsync(reader, arguments, token)).IsValid;
+                        break;
+                    case InteractiveOperation.InventoryValidate:
+                        var validation = await intent.ValidateAsync(reader, token);
+                        validation.ThrowIfInvalid();
+                        isValid = validation.IsValid;
+                        break;
+                    case InteractiveOperation.InventoryLoad:
+                    case InteractiveOperation.InventorySave:
+                        if (arguments.Length != 1 || string.IsNullOrWhiteSpace(arguments[0]))
+                        {
+                            throw new CliUsageException(spec.Usage);
+                        }
+                        if (spec.Operation == InteractiveOperation.InventoryLoad)
+                        {
+                            isValid = (await intent.LoadAsync(reader, arguments[0], token)).IsValid;
+                        }
+                        else
+                        {
+                            await intent.SaveAsync(reader, arguments[0], token);
+                        }
+                        break;
+                    case InteractiveOperation.InventoryReset:
+                        isValid = (await intent.ResetToDefaultsAsync(reader, token)).IsValid;
+                        break;
+                    case InteractiveOperation.InventoryClear:
+                        if (arguments.Length != 1 || !arguments[0].Equals("--yes", StringComparison.OrdinalIgnoreCase))
+                        {
+                            throw new CliUsageException("Usage: inventory clear --yes");
+                        }
+                        await intent.ClearAsync(reader, token);
+                        if (inventory is not null || reportTask is not null)
+                        {
+                            await ReleaseReportsAsync();
+                        }
+                        break;
+                    case InteractiveOperation.InventoryPrepare:
+                        if (inventory is not null)
+                        {
+                            throw new InvalidOperationException("Stop inventory before preparing another run.");
+                        }
+                        await intent.PrepareAsync(reader, token);
+                        break;
+                }
+                var current = await intent.GetAsync(reader, token);
+                var applied = reader.AppliedInventory?.SourceSettings;
+                return new(id, "ok", spec.Path, new HostProtocol.InventoryIntentData(
+                    "inventory_intent", spec.Id, InventoryIntentSnapshot.Capture(current),
+                    applied is null ? null : InventoryIntentSnapshot.Capture(applied), intent.HasPendingChanges, isValid));
+            }
+            if (spec.Operation is InteractiveOperation.InventoryStatus or InteractiveOperation.InventoryReports)
+            {
+                if (reader is null || !reader.IsConnected)
+                {
+                    throw new InvalidOperationException("Connect a reader first.");
+                }
+                if (spec.Operation == InteractiveOperation.InventoryStatus)
+                {
+                    bool refresh = arguments.Length == 1 && arguments[0].Equals("--refresh", StringComparison.OrdinalIgnoreCase);
+                    if (arguments.Length != 0 && !refresh)
+                    {
+                        throw new CliUsageException(spec.Usage);
+                    }
+                    var state = await intent.GetStatusAsync(reader, inventory, refresh, token);
+                    return new(id, "ok", "Inventory status", new HostProtocol.InventoryStatusData(
+                        "inventory_status", state.Status, state.Intent, state.Applied, state.Pending,
+                        state.IsCallerAuthored, state.ObservedManagedState, state.SessionState,
+                        state.SessionCompleted, state.DroppedReports));
+                }
+
+                // GET_REPORT is a correlated SDK transaction, not a second report stream.
+                // Keep the response bounded and never add polled rows to the live counters.
+                var reports = await reader.RequestTagReportsAsync(token);
+                var sample = reports.Take(100).Select(InventoryReportSnapshot.Capture).ToArray();
+                return new(id, "ok", "Reader reports", new HostProtocol.InventoryReportsData(
+                    "inventory_reports", reports.Count, sample));
+            }
+            if (spec.Operation == InteractiveOperation.Capabilities)
+            {
+                if (reader is null || !reader.IsConnected)
+                {
+                    throw new InvalidOperationException("Connect a reader first.");
+                }
+                var capabilities = await ReaderCapabilitiesSnapshot.RefreshAsync(reader, token);
+                return new(id, "ok", "Reader capabilities", new HostProtocol.CapabilitiesData("capabilities", capabilities));
+            }
+            string text = await ExecuteAsync(spec, arguments, token);
+            object? data = null;
+            if (spec.Operation == InteractiveOperation.Status)
             {
                 var snapshot = reader is { IsConnected: true } connected
                     ? ReaderStatusSnapshot.Capture(connected, connected.Options.Host, connected.Options.Port)
@@ -293,7 +386,7 @@ internal sealed class SdkSession : IAsyncDisposable
 
     public async Task RunAsync()
     {
-        Send(HostProtocol.Hello(false, Hints));
+        Send(HostProtocol.Hello(false, Hints, InteractiveCommandCatalog.Commands));
         var pump = PumpAsync();
         Task<OperationResult>? activeTask = null;
         CancellationTokenSource? activeCancellation = null;
@@ -355,14 +448,25 @@ internal sealed class SdkSession : IAsyncDisposable
                         Send(HostProtocol.Result(id, "busy", "SDK operation in progress; wait for its result."));
                         continue;
                     }
+                    InteractiveCommandSpec spec;
+                    string[] arguments;
+                    try
+                    {
+                        (spec, arguments) = InteractiveCommandCatalog.Resolve(command);
+                    }
+                    catch (CliUsageException ex)
+                    {
+                        Send(HostProtocol.Result(id, "invalid_command", ex.Message));
+                        continue;
+                    }
                     activeCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(15));
                     activeId = id;
-                    cancellable = command.StartsWith("connect ", StringComparison.OrdinalIgnoreCase) || command.Equals("reconnect", StringComparison.OrdinalIgnoreCase);
-                    exiting = command.Equals("exit", StringComparison.OrdinalIgnoreCase);
+                    cancellable = spec.Cancellable;
+                    exiting = spec.Operation == InteractiveOperation.Exit;
                     var operationToken = activeCancellation.Token;
                     var operationId = id;
                     Send(new { type = "started", id, text = command, cancellable });
-                    activeTask = Task.Run(() => RunOperationAsync(operationId, command, operationToken));
+                    activeTask = Task.Run(() => RunOperationAsync(operationId, spec, arguments, operationToken));
                 }
                 catch (Exception ex)
                 {

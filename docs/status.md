@@ -1,5 +1,24 @@
 # 当前状态
 
+## V3 TUI formal development: Q19 restart, status and reports (2026-12-10)
+
+The catalog now exposes 20 operations on feature/v3-tui. Restart checks the confirmed ordinary graph and active session authority, validates local intent before stopping, releases the prior report task before starting again, and uses current intent without silently replacing foreign resources or Plans. Inventory status distinguishes local intent, applied claim, SDK runtime and observation freshness; cached status issues no wire request, while --refresh observes resources. Inventory reports uses a correlated SDK GET_REPORT transaction, not another stream consumer; it reports total and a bounded sample of up to 100 rows, separate from live counters. InventoryReportSnapshot also supplies the legacy CLI table without altering grammar or output columns.
+
+Verified: 151/151 CLI (including five interactive intent tests); Rust 297/297 with default and no-default features; three-version loopback, debug build, extended SDK ConPTY, direct NDJSON and cancellation ConPTY all passed (process 21760 exit 0). Host focused build zero warnings/errors; existing Rust lifetime warnings remain. Wire-level tests check unchanged restart reuse, no cached status requests and retained caller-authored Plan rejection. Foreign restart rejection is covered in all three loopbacks. Nonempty GET_REPORT rendering tested using a Rust fixture; real-reader buffered report behavior remains unverified. No SDK changes, commit or push. Next: richer parameter metadata and editing, structured diagnostics, trigger/attached report/vendor fields; independent review, fault injection and Q26 generation work remain open.
+
+## V3 TUI formal development: Q19 continuation (2026-12-10)
+
+In the existing feature/v3-tui worktree at 7b69cd6, reviewed the uncommitted slices 3?5 and extended ordinary inventory with reset, clear --yes, load and save (17 registered Host operations). ManagedSettingsWorkflow moved unchanged into Core; existing CLI uses the same serializer. Reset/load validate before replacing local intent; save exports inventory-only Settings without deployment. Clear uses the SDK managed-resource API and preserves local intent as pending; failed clear does not release the Host report consumer. No SDK changes or takeover added. Current Rust presentation remains textual.
+
+New wire-level tests verify reuse of the identical prepared ROSpec without ADD/DELETE, changed-intent redeployment without SET_READER_CONFIG, reset/clear retention, and Settings file round-trip/invalid input isolation. Focused tests 3/3, full CLI 149/149, Host build zero warnings/errors, and loopback LLRP 1.0.1/1.1/2.0 passed (including quoted file paths). Current Rust regression: 295/295 default and 295/295 no-default features; debug build, SDK ConPTY, direct NDJSON, cancellation ConPTY and diff check passed (process 45036 exit 0). Existing nucleo-matcher warnings remain; queue cancellation still follows prototype discard behavior. Independent reviewer, fault injection, caller-authored Plan-specific tests, full solution/package/physical acceptance remain outstanding. No commit or push. See handoff continuation for next actions.
+
+## V3 TUI formal development: command registry, capabilities and inventory intent (2026-12-10)
+
+On feature/v3-tui at 7b69cd6, implemented uncommitted slices 3–5: InteractiveCommandCatalog (13 operations), ReaderCapabilitiesSnapshot shared with legacy CLI and typed Host/Rust results, and connection-scoped InventoryIntentSession with shared InventoryPatch and validation. Inventory get/set/validate/prepare/start/stop support local next-run intent, explicit PreserveForeign deployment, confirmed ordinary deployment reuse attempt, and pending-edit reconnect refusal. Explicit disconnect resets the local intent. Legacy grammar/one-shot JSON preserved; no SDK source change. Rust presentation is structured text, not the final editor.
+
+Verified focused regression: CLI 146/146; LLRP 1.0.1/1.1/2.0 loopback; Rust default and no-default features each 295/295; debug build, SDK ConPTY (including new inventory commands), NDJSON protocol, cancellation ConPTY and git diff --check passed (processes 1904/3564 exit 0). Rust lifetime-style warnings remain. Full solution/release/hardware acceptance and independent review not performed for this checkpoint. No commit or push. See [V3 TUI handoff](agents/v3-tui-handoff.md) for exact resume instructions and remaining work.
+
+
 ## V3 TUI formal development: shared reader lifecycle (2026-12-10)
 
 On feature/v3-tui after e7d4f5b, extracted ReaderConnectionSession into LlrpCli.Core and wired both C# interactive hosts. The SDK Host supports same-options connect no-op, idle replacement and fresh reconnect, refuses active-inventory replacement, and releases local state on disconnect even if remote cleanup fails. Legacy CLI behavior and one-shot arguments/JSON remain unchanged. SDK untouched.

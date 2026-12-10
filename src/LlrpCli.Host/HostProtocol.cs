@@ -13,6 +13,16 @@ internal sealed class HostProtocol
     internal sealed record StatusData(string Kind, bool Simulated, bool Connected, string Endpoint,
         string Inventory, bool Frames, ReaderStatusSnapshot? Reader = null);
 
+    internal sealed record CapabilitiesData(string Kind, ReaderCapabilitiesSnapshot Capabilities);
+
+    internal sealed record InventoryIntentData(string Kind, string Action, InventoryIntentSnapshot Intent,
+        InventoryIntentSnapshot? Applied, bool Pending, bool? IsValid = null);
+
+    internal sealed record InventoryStatusData(string Kind, ReaderStatusSnapshot Status,
+        InventoryIntentSnapshot? Intent, InventoryIntentSnapshot? Applied, bool Pending, bool? IsCallerAuthored,
+        string? ObservedManagedState, string? SessionState, bool? SessionCompleted, long? DroppedReports);
+    internal sealed record InventoryReportsData(string Kind, int Total, InventoryReportSnapshot[] Reports);
+
     // IDs are positive and strictly increasing for command requests; cancellation
     // references an existing ID and never allocates a new one.
     public Request Parse(string line)
@@ -44,10 +54,19 @@ internal sealed class HostProtocol
         return new(id, command, false);
     }
 
-    public static object Hello(bool simulated, IReadOnlyDictionary<string, string> hints) =>
-        new { type = "hello", protocol = Version, simulated, commands = hints.Keys, hints };
+    public static object Hello(bool simulated, IReadOnlyDictionary<string, string> hints,
+        IReadOnlyList<InteractiveCommandSpec>? operations = null) =>
+        new
+        {
+            type = "hello", protocol = Version, simulated, commands = hints.Keys, hints,
+            operations = operations?.Select(spec => new
+            {
+                spec.Id, spec.Path, spec.Aliases, spec.Usage, spec.Description,
+                spec.RequiresConnection, spec.Cancellable, spec.AcceptsArguments,
+            }),
+        };
 
-    public static object Result(long id, string code, string text, StatusData? data = null) =>
+    public static object Result(long id, string code, string text, object? data = null) =>
         new { type = "result", id, code, text, data };
 
     public static object InvalidRequest() => new { type = "protocol_error", text = "Invalid host request" };
