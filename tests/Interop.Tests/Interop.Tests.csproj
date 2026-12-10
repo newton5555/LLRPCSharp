@@ -12,6 +12,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../samples/LlrpSdk.Demo/LlrpSdk.Demo.csproj" />
     <ProjectReference Include="..\..\src\LlrpDevice.Abstractions\LlrpDevice.Abstractions.csproj" />
     <ProjectReference Include="..\..\src\LlrpDevice.Server\LlrpDevice.Server.csproj" />
     <ProjectReference Include="..\..\src\LlrpDevice.Virtual\LlrpDevice.Virtual.csproj" />
@@ -20,6 +21,7 @@
     <ProjectReference Include="..\..\src\LlrpNet\LlrpNet.Core\LlrpNet.Core.csproj" />
     <ProjectReference Include="..\..\src\LlrpNet\LlrpNet.Protocol\LlrpNet.Protocol.csproj" />
     <ProjectReference Include="..\..\src\LlrpNet\LlrpNet.Protocol.Impinj\LlrpNet.Protocol.Impinj.csproj" />
+    <ProjectReference Include="..\..\src\LlrpNet\LlrpNet.Protocol.Zebra\LlrpNet.Protocol.Zebra.csproj" />
     <ProjectReference Include="..\..\src\LlrpSdk.Extensions.Abstractions\LlrpSdk.Extensions.Abstractions.csproj" />
     <ProjectReference Include="..\..\src\LlrpSdk.Extensions.Impinj\LlrpSdk.Extensions.Impinj.csproj" />
     <ProjectReference Include="..\..\src\LlrpSdk\LlrpSdk.csproj" />

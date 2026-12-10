@@ -13,17 +13,19 @@ namespace LlrpCli.Commands;
 internal sealed class LiveSessionContext
 {
     private readonly object monitorStateLock = new();
-    private readonly List<CapturedFrame> deferredFrames = [];
+    private readonly Queue<CapturedFrame> deferredFrames = new();
+    internal const int MaxDeferredFrames = 256;
+    public long DeferredFramesDropped { get; private set; }
 
     public LlrpReader? Reader { get; set; }
 
     public DelegateFrameObserver? FrameObserver { get; set; }
 
-    public CancellationTokenSource? InventoryCancellation { get; set; }
 
-    public Task? InventoryPumpTask { get; set; }
 
     public InventorySession? InventorySession { get; set; }
+    public InventoryPlan? CompiledPlan { get; set; }
+    public InventorySettings? InventoryDraft { get; set; }
 
 
     public string? Host { get; set; }
@@ -42,6 +44,8 @@ internal sealed class LiveSessionContext
     {
         lock (monitorStateLock)
         {
+            if (ActiveMonitorMode.HasValue) { throw new InvalidOperationException("A foreground monitor is already active."); }
+            DeferredFramesDropped = 0;
             ActiveMonitorMode = mode;
             MonitorFilterType = filterType;
         }
@@ -52,6 +56,7 @@ internal sealed class LiveSessionContext
         lock (monitorStateLock)
         {
             ActiveMonitorMode = null;
+            MonitorFilterType = null;
             CapturedFrame[] frames = deferredFrames.ToArray();
             deferredFrames.Clear();
             return frames;
@@ -75,7 +80,12 @@ internal sealed class LiveSessionContext
                 return false;
             }
 
-            deferredFrames.Add(frame);
+            if (deferredFrames.Count == MaxDeferredFrames)
+            {
+                deferredFrames.Dequeue();
+                DeferredFramesDropped++;
+            }
+            deferredFrames.Enqueue(frame);
             return true;
         }
     }

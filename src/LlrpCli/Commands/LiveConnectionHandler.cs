@@ -16,14 +16,27 @@ internal sealed class LiveConnectionHandler(
     LiveSessionContext session,
     LiveInventoryHandler inventory)
 {
+    private CliConnectionOptions? lastOptions;
+
+    public Task<bool> ReconnectAsync(CancellationToken cancellationToken)
+    {
+        if (lastOptions is null)
+        {
+            throw new CliUsageException("No previous reader. Run 'connect <host>' first.");
+        }
+        // Establish a fresh session; do not resume inventory or restore resources implicitly.
+        return ConnectAsync(lastOptions, cancellationToken);
+    }
+
     public async Task<bool> ConnectAsync(CliConnectionOptions options, CancellationToken cancellationToken)
     {
         if (session.Reader is not null)
         {
-            await inventory.StopAsync(CancellationToken.None);
-            await session.Reader.DisposeAsync();
-            session.Reader = null;
+            await ReleaseReaderAsync(cancellationToken);
         }
+        lastOptions = options;
+        session.CompiledPlan = null;
+        session.InventoryDraft = null;
 
         session.FrameObserver = new DelegateFrameObserver(frame =>
         {
@@ -74,7 +87,10 @@ internal sealed class LiveConnectionHandler(
                 e.CurrentState is ReaderConnectionState.Faulted or ReaderConnectionState.Disconnected)
             {
                 UpdateWindowTitle("offline");
-                console.MarkupLine($"\n[bold red]✖ Reader disconnected ({Markup.Escape(options.Host)}:{options.Port}):[/] {Markup.Escape(e.Error?.Message ?? "Connection dropped")}");
+                if (session.ActiveMonitorMode is null)
+                {
+                    console.MarkupLine($"\n[bold red]✖ Reader disconnected ({Markup.Escape(options.Host)}:{options.Port}):[/] {Markup.Escape(e.Error?.Message ?? "Connection dropped")}");
+                }
             }
         };
 
@@ -102,33 +118,48 @@ internal sealed class LiveConnectionHandler(
 
     public async Task DisconnectAsync(CancellationToken cancellationToken)
     {
-        if (session.Reader is null || !session.Reader.IsConnected)
+        if (session.Reader is null)
         {
             console.MarkupLine("[yellow]Not connected to any reader.[/]");
             return;
         }
 
-        await inventory.StopAsync(cancellationToken);
-        await session.Reader.DisconnectAsync(cancellationToken);
-        await session.Reader.DisposeAsync();
-        session.Reader = null;
-        session.FrameObserver = null;
-        UpdateWindowTitle("offline");
-        console.MarkupLine("[grey]Disconnected from reader.[/]");
+        await ReleaseReaderAsync(cancellationToken);
+        console.MarkupLine("[grey]Reader session released.[/]");
     }
 
-    public async Task DisposeAsync()
-    {
-        if (session.Reader is null)
-        {
-            return;
-        }
+    public Task DisposeAsync() => ReleaseReaderAsync(CancellationToken.None);
 
-        await inventory.StopAsync(CancellationToken.None);
-        await session.Reader.DisposeAsync();
-        session.Reader = null;
-        session.FrameObserver = null;
-        UpdateWindowTitle("offline");
+    private async Task ReleaseReaderAsync(CancellationToken cancellationToken)
+    {
+        var reader = session.Reader;
+        if (reader is null) { return; }
+        try
+        {
+            if (reader.IsConnected)
+            {
+                await inventory.StopAsync(cancellationToken);
+                await reader.DisconnectAsync(cancellationToken);
+            }
+            else if (session.InventorySession is not null)
+            {
+                console.MarkupLine("[yellow]Reader offline; remote inventory stop cannot be confirmed. Inspect resources after reconnecting.[/]");
+            }
+        }
+        finally
+        {
+            try { await reader.DisposeAsync(); }
+            finally
+            {
+                session.Reader = null;
+                session.FrameObserver = null;
+                session.CompiledPlan = null;
+                session.InventoryDraft = null;
+                session.InventorySession = null;
+                session.Host = null;
+                UpdateWindowTitle("offline");
+            }
+        }
     }
 
     private static bool IsBackgroundTraffic(CapturedFrame frame)

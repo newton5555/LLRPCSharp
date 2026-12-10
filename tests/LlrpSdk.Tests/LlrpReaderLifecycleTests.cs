@@ -411,6 +411,93 @@ public sealed class LlrpReaderLifecycleTests
                 V101Messages.ENABLE_EVENTS_AND_REPORTS.MessageType);
     }
 
+    [Fact]
+    public async Task ThrowingLifecycleSubscriber_DoesNotSuppressOtherSubscribers()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var transport = new ScriptedLlrpTransport();
+        await using var reader = CreateReader(transport);
+        var transitions = new ConcurrentQueue<ReaderConnectionState>();
+        var observed = new TaskCompletionSource<ReaderErrorEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+        reader.ConnectionChanged += (_, _) => throw new InvalidOperationException("subscriber");
+        reader.ConnectionChanged += (_, args) => transitions.Enqueue(args.CurrentState);
+        reader.ErrorOccurred += (_, _) => throw new InvalidOperationException("subscriber");
+        reader.ErrorOccurred += (_, args) => observed.TrySetResult(args);
+        await reader.ConnectAsync(timeout.Token);
+        Assert.Contains(ReaderConnectionState.Ready, transitions);
+        transport.EnqueueFailure(new IOException("receive failure"));
+        await observed.Task.WaitAsync(timeout.Token);
+        Assert.Contains(ReaderConnectionState.Faulted, transitions);
+    }
+
+    [Fact]
+    public async Task FaultedReader_DoesNotGenerateNewKeepaliveTimeouts()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var transport = new ScriptedLlrpTransport();
+        await using var reader = LlrpReader.CreateBuilder("scripted.local")
+            .WithTransportFactory(_ => transport)
+            .WithKeepaliveTimeout(TimeSpan.FromMilliseconds(500))
+            .Build();
+        var faulted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stale = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        reader.ConnectionChanged += (_, args) =>
+        {
+            if (args.CurrentState == ReaderConnectionState.Faulted) { faulted.TrySetResult(); }
+        };
+        reader.KeepaliveTimedOut += (_, _) =>
+        {
+            if (reader.ConnectionState == ReaderConnectionState.Faulted) { stale.TrySetResult(); }
+        };
+        await reader.ConnectAsync(timeout.Token);
+        transport.EnqueueFailure(new IOException("receive failure"));
+        await faulted.Task.WaitAsync(timeout.Token);
+        await Task.Delay(TimeSpan.FromMilliseconds(1100), timeout.Token);
+        Assert.False(stale.Task.IsCompleted);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AutomaticReconnect_RespectsExplicitDisconnect(bool disconnect)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var transport = new ScriptedLlrpTransport();
+        await using var reader = LlrpReader.CreateBuilder("scripted.local")
+            .WithTransportFactory(_ => transport)
+            .WithAutomaticReconnect(new LlrpAutomaticReconnectOptions(
+                maximumAttempts: 2, initialDelay: TimeSpan.FromMilliseconds(300),
+                maximumDelay: TimeSpan.FromMilliseconds(300)))
+            .Build();
+        var faulted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var readyAgain = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        reader.ConnectionChanged += (_, args) =>
+        {
+            if (args.CurrentState == ReaderConnectionState.Faulted) { faulted.TrySetResult(); }
+            if (args.CurrentState == ReaderConnectionState.Ready && faulted.Task.IsCompleted) { readyAgain.TrySetResult(); }
+        };
+        await reader.ConnectAsync(timeout.Token);
+        transport.EnqueueFailure(new IOException("simulated receive failure"));
+        await faulted.Task.WaitAsync(timeout.Token);
+        if (disconnect)
+        {
+            await reader.DisconnectAsync(timeout.Token);
+            await Task.Delay(TimeSpan.FromMilliseconds(900), timeout.Token);
+            Assert.Equal(1, transport.ConnectCallCount);
+            Assert.Equal(ReaderConnectionState.Disconnected, reader.ConnectionState);
+        }
+        else
+        {
+            await readyAgain.Task.WaitAsync(timeout.Token);
+            Assert.True(reader.IsConnected);
+            Assert.Equal(2, transport.ConnectCallCount);
+            Assert.Equal(ReaderObservedState.Synchronized, reader.ObservedState);
+            Assert.Null(reader.AppliedInventory);
+            Assert.DoesNotContain(transport.SentFrames, frame =>
+                LlrpMessageHeader.Decode(frame).MessageType is V101Messages.ADD_ROSPEC.MessageType or V101Messages.ADD_ACCESSSPEC.MessageType);
+        }
+    }
+
     internal static LlrpReader CreateReader(ScriptedLlrpTransport transport)
     {
         LlrpReaderOptions options = new LlrpReaderBuilder("scripted.local")

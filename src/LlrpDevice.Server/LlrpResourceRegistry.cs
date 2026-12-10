@@ -1318,13 +1318,16 @@ internal sealed class LlrpDeviceInventoryBridge
 
     private LlrpTagAccessResult? Execute(ReadOnlySpan<byte> epc, LlrpTagAccessOperation operation)
     {
+        if (epc.Length is < 2 or > 62 || epc.Length % 2 != 0) { return null; }
+        byte[] data = [(byte)(epc.Length / 2 << 3), 0, .. epc];
+        byte[] mask = [0xf8, 0, .. Enumerable.Repeat((byte)0xff, epc.Length)];
         var selector = new LlrpTagSelector
         {
             MemoryBank = LlrpTagMemoryBank.ElectronicProductCode,
-            BitPointer = 32,
-            BitLength = checked((ushort)(epc.Length * 8)),
-            Mask = epc.ToArray(),
-            Data = epc.ToArray(),
+            BitPointer = 16,
+            BitLength = checked((ushort)(data.Length * 8)),
+            Mask = mask,
+            Data = data,
             Match = true,
         };
         return _device.ExecuteTagAccessAsync(new LlrpTagAccessRequest

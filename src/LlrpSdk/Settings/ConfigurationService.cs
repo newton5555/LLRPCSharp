@@ -53,6 +53,8 @@ internal sealed class ConfigurationService(
     internal IReadOnlyList<ILlrpParameter> BuildApplyParameters(ReaderConfiguration configuration)
     {
         using var callbackScope = connection.EnterExtensionCallback();
+        SettingsExtensionActivation.EnsureActive(ReaderSettingsExtensionScope.Configuration,
+            configuration.Extensions, reader.Options.ReaderExtensions, reader.Extensions);
         var customItems = new List<ILlrpParameter>();
         foreach (IReaderSettingsContributor contributor in GetSettingsContributors())
         {

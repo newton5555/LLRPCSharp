@@ -34,12 +34,16 @@ public sealed class CapsCommandSettings : CommandSettings
 public sealed class CapsCommand : AsyncCommand<CapsCommandSettings>
 {
     private readonly IAnsiConsole console;
+    private readonly TextWriter writer;
 
-    public CapsCommand() : this(AnsiConsole.Console) { }
+    public CapsCommand() : this(AnsiConsole.Console, Console.Out) { }
 
-    public CapsCommand(IAnsiConsole console)
+    public CapsCommand(IAnsiConsole console) : this(console, console.Profile.Out.Writer) { }
+
+    public CapsCommand(IAnsiConsole console, TextWriter writer)
     {
         this.console = console ?? AnsiConsole.Console;
+        this.writer = writer ?? TextWriter.Null;
     }
 
     protected override async Task<int> ExecuteAsync(
@@ -50,8 +54,7 @@ public sealed class CapsCommand : AsyncCommand<CapsCommandSettings>
         string output = settings.Output.Trim().ToLowerInvariant();
         if (output is not ("json" or "table"))
         {
-            console.MarkupLine("[red]--output must be json or table.[/]");
-            return 2;
+            return DeviceJson.Failure(writer, "caps", 2, "usage", "--output must be json or table.");
         }
         if (!CliConnectionOptions.TryCreate(
             settings.Host,
@@ -61,22 +64,22 @@ public sealed class CapsCommand : AsyncCommand<CapsCommandSettings>
             out CliConnectionOptions options,
             out string error))
         {
+            if (output == "json") { return DeviceJson.Failure(writer, "caps", 2, "usage", error); }
             console.MarkupLine($"[red]{Markup.Escape(error)}[/]");
             return 2;
         }
 
-        await using LlrpReader reader = options.CreateReaderBuilder()
-            .WithConnectTimeout(TimeSpan.FromSeconds(5))
-            .Build();
         try
         {
+            await using LlrpReader reader = options.CreateReaderBuilder()
+                .WithConnectTimeout(TimeSpan.FromSeconds(5))
+                .Build();
             await reader.ConnectAsync(cancellationToken).ConfigureAwait(false);
             ReaderCapabilities capabilities = await reader.RefreshCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
             if (output == "json")
             {
-                console.WriteLine(JsonSerializer.Serialize(new
+                var result = new
                 {
-                    success = true,
                     host = settings.Host,
                     port = settings.Port,
                     maxNumberOfAntennas = capabilities.MaxNumberOfAntennas,
@@ -88,7 +91,10 @@ public sealed class CapsCommand : AsyncCommand<CapsCommandSettings>
                     rfModes = capabilities.RfModes,
                     resourceLimits = capabilities.ResourceLimits,
                     additionalParameterCount = capabilities.AdditionalParameters.Count,
-                }, new JsonSerializerOptions { WriteIndented = true }));
+                };
+                await reader.DisconnectAsync(cancellationToken);
+                await reader.DisposeAsync();
+                return DeviceJson.Write(writer, "caps", DeviceCommandResult.Ok(result));
             }
             else
             {
@@ -114,7 +120,7 @@ public sealed class CapsCommand : AsyncCommand<CapsCommandSettings>
         {
             if (output == "json")
             {
-                console.WriteLine(JsonSerializer.Serialize(new { success = false, error = exception.Message }, new JsonSerializerOptions { WriteIndented = true }));
+                return DeviceJson.Exception(writer, "caps", exception);
             }
             else
             {

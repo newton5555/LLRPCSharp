@@ -35,6 +35,21 @@ public sealed class TagReportExtensionBuilder
         }
     }
 
+    internal void Merge(TagReportExtensionBuilder contribution)
+    {
+        foreach (string key in contribution.values.Keys)
+        {
+            if (values.ContainsKey(key))
+            {
+                throw new InvalidOperationException($"A tag-report extension value is already registered for key '{key}'.");
+            }
+        }
+        foreach (var item in contribution.values)
+        {
+            values.Add(item.Key, item.Value);
+        }
+    }
+
     internal IReadOnlyDictionary<string, object?> Build() =>
         values.Count == 0 ? Empty : new System.Collections.ObjectModel.ReadOnlyDictionary<string, object?>(values);
 

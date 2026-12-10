@@ -7,9 +7,8 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to create, for example v0.5.0
+        description: Release tag matching the project version, e.g. v3.0.0-preview.1
         required: true
-        default: v0.5.0
         type: string
 
 permissions:
@@ -21,7 +20,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  macos-cli:
+    name: Native macOS CLI release gate
+    uses: ./.github/workflows/cli-macos.yml
+    permissions:
+      contents: read
+
   release:
+    needs: macos-cli
     name: Build, Pack & Publish
     runs-on: ubuntu-latest
 
@@ -33,33 +39,16 @@ jobs:
 
     - name: Validate release version
       id: release
-      shell: bash
+      shell: pwsh
       env:
         RELEASE_TAG_INPUT: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
       run: |
-        set -euo pipefail
-        release_tag="$RELEASE_TAG_INPUT"
-        if [[ ! "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-          echo "Release tag must match vMAJOR.MINOR.PATCH, got: $release_tag" >&2
-          exit 1
-        fi
-
-        version="${release_tag#v}"
-        project_version="$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' Directory.Build.props | head -n 1)"
-        if [[ -z "$project_version" || "$project_version" != "$version" ]]; then
-          echo "Tag $release_tag does not match Directory.Build.props version $project_version" >&2
-          exit 1
-        fi
-
-        release_doc="docs/releases/${release_tag}.md"
-        if [[ ! -f "$release_doc" ]]; then
-          echo "Missing release notes: $release_doc" >&2
-          exit 1
-        fi
-
-        echo "tag=$release_tag" >> "$GITHUB_OUTPUT"
-        echo "version=$version" >> "$GITHUB_OUTPUT"
-        echo "release_doc=$release_doc" >> "$GITHUB_OUTPUT"
+        ./tools/Test-ReleaseVersion.ps1
+        $release = ./tools/Get-ReleaseVersion.ps1 -Tag $env:RELEASE_TAG_INPUT
+        "tag=$($release.Tag)" >> $env:GITHUB_OUTPUT
+        "version=$($release.Version)" >> $env:GITHUB_OUTPUT
+        "release_doc=$($release.ReleaseDoc)" >> $env:GITHUB_OUTPUT
+        "prerelease=$($release.Prerelease.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
 
     - name: Setup .NET SDK
       uses: actions/setup-dotnet@v4
@@ -89,6 +78,11 @@ jobs:
         dotnet test tests/LlrpSdk.Extensions.Zebra.Tests/LlrpSdk.Extensions.Zebra.Tests.csproj --no-build --configuration Release -p:EnableWindowsTargeting=true
         dotnet test tests/LlrpCli.Tests/LlrpCli.Tests.csproj --no-build --configuration Release -p:EnableWindowsTargeting=true
         dotnet test tests/Interop.Tests/Interop.Tests.csproj --no-build --configuration Release -p:EnableWindowsTargeting=true
+        dotnet test tests/LlrpDevice.Abstractions.Tests/LlrpDevice.Abstractions.Tests.csproj --no-build --configuration Release -p:EnableWindowsTargeting=true
+        dotnet test tests/LlrpDevice.Server.Tests/LlrpDevice.Server.Tests.csproj --no-build --configuration Release -p:EnableWindowsTargeting=true
+        dotnet test tests/LlrpDevice.Virtual.Hosting.Tests/LlrpDevice.Virtual.Hosting.Tests.csproj --no-build --configuration Release -p:EnableWindowsTargeting=true
+        dotnet test tests/LlrpDevice.Virtual.Tests/LlrpDevice.Virtual.Tests.csproj --no-build --configuration Release -p:EnableWindowsTargeting=true
+        dotnet test tests/LlrpVirtualDevice.Cli.Tests/LlrpVirtualDevice.Cli.Tests.csproj --no-build --configuration Release -p:EnableWindowsTargeting=true
 
     - name: Clean Artifacts Directory
       run: rm -rf ./artifacts
@@ -100,24 +94,40 @@ jobs:
         dotnet pack src/LlrpSdk.Extensions.Zebra/LlrpSdk.Extensions.Zebra.csproj --no-build --configuration Release -p:EnableWindowsTargeting=true --output ./artifacts/nupkgs
         dotnet pack src/LlrpDevice.Virtual.Hosting/LlrpDevice.Virtual.Hosting.csproj --no-build --configuration Release -p:EnableWindowsTargeting=true --output ./artifacts/nupkgs
 
+    - name: Verify NuGet packages in independent consumer
+      shell: pwsh
+      run: ./tools/Test-NuGetConsumer.ps1 -PackageDirectory ./artifacts/nupkgs -Version "${{ steps.release.outputs.version }}"
+
     - name: Publish LlrpCli (win-x64)
       run: dotnet publish src/LlrpCli/LlrpCli.csproj --configuration Release --runtime win-x64 --self-contained true --output ./artifacts/cli-win-x64
 
     - name: Publish LlrpCli (linux-x64)
       run: dotnet publish src/LlrpCli/LlrpCli.csproj --configuration Release --runtime linux-x64 --self-contained true --output ./artifacts/cli-linux-x64
 
-    - name: Publish LlrpCli (osx-x64)
-      run: dotnet publish src/LlrpCli/LlrpCli.csproj --configuration Release --runtime osx-x64 --self-contained true --output ./artifacts/cli-osx-x64
-
-    - name: Publish LlrpCli (osx-arm64)
-      run: dotnet publish src/LlrpCli/LlrpCli.csproj --configuration Release --runtime osx-arm64 --self-contained true --output ./artifacts/cli-osx-arm64
-
-    - name: Package LlrpCli archives
+    - name: Package Windows and Linux CLI archives
       run: |
-        for rid in win-x64 linux-x64 osx-x64 osx-arm64; do
-          cp README.md "./artifacts/cli-${rid}/"
-          cp LICENSE "./artifacts/cli-${rid}/"
+        for rid in win-x64 linux-x64; do
+          cp README.md LICENSE "./artifacts/cli-${rid}/"
           (cd "./artifacts/cli-${rid}" && zip -r "../LlrpCli-${{ steps.release.outputs.tag }}-${rid}.zip" .)
+        done
+
+    - name: Download native-tested macOS archives
+      uses: actions/download-artifact@v4
+      with:
+        pattern: llrp-cli-macos-*
+        merge-multiple: true
+        path: ./artifacts
+
+    - name: Verify all platform release archives
+      shell: bash
+      env:
+        RELEASE_TAG: ${{ steps.release.outputs.tag }}
+      run: |
+        set -euo pipefail
+        for rid in win-x64 linux-x64 osx-x64 osx-arm64; do
+          archive="./artifacts/LlrpCli-$RELEASE_TAG-$rid.zip"
+          test -s "$archive"
+          unzip -tq "$archive"
         done
 
     - name: NuGet Login (Trusted Publishing)
@@ -142,7 +152,8 @@ jobs:
           ./artifacts/nupkgs/*.snupkg
           ./artifacts/LlrpCli-*.zip
         draft: false
-        prerelease: false
+        prerelease: ${{ steps.release.outputs.prerelease == 'true' }}
+        make_latest: ${{ steps.release.outputs.prerelease == 'true' && 'false' || 'true' }}
         body_path: ${{ steps.release.outputs.release_doc }}
         generate_release_notes: true
         allowUpdates: true

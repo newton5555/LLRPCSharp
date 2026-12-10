@@ -10,28 +10,33 @@ internal static class LiveCommandParser
         var list = new List<string>();
         var sb = new System.Text.StringBuilder();
         bool inQuotes = false;
+        bool hasToken = false;
 
         foreach (char c in text)
         {
             if (c == '"')
             {
                 inQuotes = !inQuotes;
+                hasToken = true;
             }
             else if (char.IsWhiteSpace(c) && !inQuotes)
             {
-                if (sb.Length > 0)
+                if (hasToken)
                 {
                     list.Add(sb.ToString());
                     sb.Clear();
+                    hasToken = false;
                 }
             }
             else
             {
                 sb.Append(c);
+                hasToken = true;
             }
         }
 
-        if (sb.Length > 0)
+        if (inQuotes) { throw new CliUsageException("Unclosed double quote."); }
+        if (hasToken)
         {
             list.Add(sb.ToString());
         }
@@ -58,9 +63,11 @@ internal static class LiveCommandParser
             nextToken++;
         }
 
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         while (nextToken < tokens.Length)
         {
             string option = tokens[nextToken];
+            if (!seen.Add(option)) { throw new CliUsageException("Duplicate connection option."); }
             if (option.Equals("--llrp", StringComparison.OrdinalIgnoreCase) && nextToken + 1 < tokens.Length)
             {
                 llrpVersion = tokens[nextToken + 1];

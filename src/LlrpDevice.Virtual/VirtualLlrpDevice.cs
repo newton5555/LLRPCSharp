@@ -134,29 +134,33 @@ public sealed class VirtualLlrpDevice : ILlrpDevice
         ArgumentNullException.ThrowIfNull(request.Operations);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var results = new List<LlrpTagAccessResult>();
-        foreach (TagObservation tag in _tags.Snapshot())
+        return ValueTask.FromResult(_tags.WithLock<IReadOnlyList<LlrpTagAccessResult>>(() =>
         {
-            if (!Matches(request.Selector, tag))
+            var results = new List<LlrpTagAccessResult>();
+            foreach (TagObservation tag in _tags.Snapshot())
             {
-                continue;
+                if (!Matches(request.Selector, tag))
+                {
+                    continue;
+                }
+
+                TagObservation current = tag;
+                var operationResults = new List<LlrpTagAccessOperationResult>(request.Operations.Count);
+                foreach (LlrpTagAccessOperation operation in request.Operations)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    operationResults.Add(ExecuteOperation(ref current, operation));
+                }
+
+                results.Add(new LlrpTagAccessResult
+                {
+                    Tag = tag,
+                    Operations = operationResults,
+                });
             }
 
-            var operationResults = new List<LlrpTagAccessOperationResult>(request.Operations.Count);
-            foreach (LlrpTagAccessOperation operation in request.Operations)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                operationResults.Add(ExecuteOperation(tag, operation));
-            }
-
-            results.Add(new LlrpTagAccessResult
-            {
-                Tag = tag,
-                Operations = operationResults,
-            });
-        }
-
-        return ValueTask.FromResult<IReadOnlyList<LlrpTagAccessResult>>(results);
+            return results;
+        }));
     }
 
     public ValueTask DisposeAsync()
@@ -165,7 +169,7 @@ public sealed class VirtualLlrpDevice : ILlrpDevice
         return ValueTask.CompletedTask;
     }
 
-    private LlrpTagAccessOperationResult ExecuteOperation(TagObservation tag, LlrpTagAccessOperation operation)
+    private LlrpTagAccessOperationResult ExecuteOperation(ref TagObservation tag, LlrpTagAccessOperation operation)
     {
         LlrpTagAccessResultCode result;
         IReadOnlyList<ushort> readData = [];
@@ -189,8 +193,9 @@ public sealed class VirtualLlrpDevice : ILlrpDevice
                     tag.ElectronicProductCode.Span,
                     operation.MemoryBank,
                     operation.WordPointer,
-                    operation.WriteData))
+                    operation.WriteData, out TagObservation? updated))
                 {
+                    tag = updated!;
                     result = LlrpTagAccessResultCode.Success;
                     wordsWritten = checked((ushort)operation.WriteData.Count);
                 }

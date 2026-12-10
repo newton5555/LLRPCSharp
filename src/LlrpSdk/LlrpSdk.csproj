@@ -2,7 +2,7 @@
   <PropertyGroup>
     <IsPackable>true</IsPackable>
     <Title>LLRPCSharp Core SDK</Title>
-    <Description>Modern .NET LLRP SDK for RFID readers, supporting LLRP 1.0.1, auto-negotiation, managed inventory, tag access, and reader configuration.</Description>
+    <Description>Modern .NET LLRP SDK for RFID readers, supporting LLRP 1.0.1, 1.1 and 2.0, auto-negotiation, managed inventory, tag access, and reader configuration.</Description>
     <PackageTags>rfid;llrp;sdk;csharp;dotnet;rfid-reader</PackageTags>
     <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);IncludeReferencedProjectOutputs</TargetsForTfmSpecificBuildOutput>
   </PropertyGroup>

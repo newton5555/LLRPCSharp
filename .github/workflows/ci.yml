@@ -2,9 +2,9 @@ name: .NET CI
 
 on:
   push:
-    branches: [ master ]
+    branches: [ master, next/v3 ]
   pull_request:
-    branches: [ master ]
+    branches: [ master, next/v3 ]
 
 jobs:
   build:
@@ -19,6 +19,10 @@ jobs:
       uses: actions/setup-dotnet@v4
       with:
         global-json-file: global.json
+
+    - name: Verify release version contract
+      shell: pwsh
+      run: ./tools/Test-ReleaseVersion.ps1
 
     - name: Restore dependencies
       run: dotnet restore LLRPCSharp.slnx -p:EnableWindowsTargeting=true
@@ -43,3 +47,15 @@ jobs:
         dotnet test tests/LlrpSdk.Extensions.Zebra.Tests/LlrpSdk.Extensions.Zebra.Tests.csproj --no-build --configuration Release -p:EnableWindowsTargeting=true
         dotnet test tests/LlrpCli.Tests/LlrpCli.Tests.csproj --no-build --configuration Release -p:EnableWindowsTargeting=true
         dotnet test tests/Interop.Tests/Interop.Tests.csproj --no-build --configuration Release -p:EnableWindowsTargeting=true
+        dotnet test tests/LlrpDevice.Abstractions.Tests/LlrpDevice.Abstractions.Tests.csproj --no-build --configuration Release -p:EnableWindowsTargeting=true
+        dotnet test tests/LlrpDevice.Server.Tests/LlrpDevice.Server.Tests.csproj --no-build --configuration Release -p:EnableWindowsTargeting=true
+        dotnet test tests/LlrpDevice.Virtual.Hosting.Tests/LlrpDevice.Virtual.Hosting.Tests.csproj --no-build --configuration Release -p:EnableWindowsTargeting=true
+        dotnet test tests/LlrpDevice.Virtual.Tests/LlrpDevice.Virtual.Tests.csproj --no-build --configuration Release -p:EnableWindowsTargeting=true
+        dotnet test tests/LlrpVirtualDevice.Cli.Tests/LlrpVirtualDevice.Cli.Tests.csproj --no-build --configuration Release -p:EnableWindowsTargeting=true
+
+  macos-cli:
+    name: Native macOS CLI
+    needs: build
+    uses: ./.github/workflows/cli-macos.yml
+    permissions:
+      contents: read

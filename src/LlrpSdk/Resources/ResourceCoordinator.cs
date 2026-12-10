@@ -309,68 +309,175 @@ internal sealed class ResourceCoordinator(
         if (InventoryPlanGraph.AccessMetadata(current).State != 0)
         {
             await accessSpecs.DisableCoreAsync(id, cancellationToken).ConfigureAwait(false);
+            current = (await accessSpecs.GetAllCoreAsync(cancellationToken).ConfigureAwait(false))
+                .SingleOrDefault(item => protocol.GetAccessSpecId(item) == id);
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!ReferenceEquals(Applied, expected))
+        {
+            throw new InvalidOperationException("Inventory authority changed during temporary AccessSpec cleanup.");
+        }
+        if (current is null)
+        {
+            return;
+        }
+        if (!InventoryPlanGraph.MatchesAccessDefinitions(definition, current, protocol.Version, registry) ||
+            InventoryPlanGraph.AccessMetadata(current).State != 0)
+        {
+            throw new InvalidOperationException("Temporary AccessSpec definition or state changed before deletion.");
         }
         await accessSpecs.DeleteCoreAsync(id, cancellationToken).ConfigureAwait(false);
     }
 
-    internal async Task DisableGraphAsync(uint roSpecId, IReadOnlyCollection<uint> accessSpecIds, bool roAdded,
+    // Carry the exact acknowledged graph and authority generation through every cleanup query.
+    // A readback cannot make LLRP atomic, but a visible definition change must never be ignored.
+    private (InventoryPlanGraph Graph, long Generation) CaptureCleanup(InventoryDeployment expected)
+    {
+        lock (deploymentGate)
+        {
+            if (!ReferenceEquals(confirmed?.Identity, expected))
+            {
+                throw new LlrpResourceConflictException(LlrpResourceConflictReason.AuthorityChanged,
+                    "Inventory authority changed before cleanup.", [expected.RoSpecId], expected.AccessSpecIds);
+            }
+            return (confirmed!.Graph, deploymentGeneration);
+        }
+    }
+
+    internal Task DisableGraphAsync(InventoryDeployment expected, LlrpCodecRegistry registry,
         CancellationToken cancellationToken)
+    {
+        var (graph, generation) = CaptureCleanup(expected);
+        return DisableGraphAsync(graph, expected.AccessSpecIds, true, generation, registry, cancellationToken);
+    }
+
+    internal Task RemoveGraphAsync(InventoryDeployment expected, LlrpCodecRegistry registry,
+        CancellationToken cancellationToken)
+    {
+        var (graph, generation) = CaptureCleanup(expected);
+        return RemoveGraphAsync(graph, expected.AccessSpecIds, true, generation, registry, cancellationToken);
+    }
+
+    private void EnsureCleanupAuthority(InventoryPlanGraph graph, long generation, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!IsCurrentGeneration(generation))
+        {
+            throw new LlrpResourceConflictException(LlrpResourceConflictReason.AuthorityChanged,
+                "Inventory authority changed during cleanup.", [graph.RoSpecId], graph.AccessSpecIds);
+        }
+    }
+
+    private async Task<ILlrpParameter?> ObserveCleanupRoAsync(InventoryPlanGraph graph, long generation,
+        LlrpCodecRegistry registry, CancellationToken cancellationToken)
+    {
+        EnsureCleanupAuthority(graph, generation, cancellationToken);
+        var protocol = adapter();
+        var ro = (await roSpecs.GetAllCoreAsync(cancellationToken).ConfigureAwait(false))
+            .SingleOrDefault(item => protocol.GetRoSpecId(item) == graph.RoSpecId);
+        EnsureCleanupAuthority(graph, generation, cancellationToken);
+        if (ro is not null && !graph.MatchesRoDefinition(ro, protocol.Version, registry))
+        {
+            throw new LlrpResourceConflictException(LlrpResourceConflictReason.DefinitionChanged,
+                "ROSpec definition changed during cleanup; refusing mutation.", [graph.RoSpecId]);
+        }
+        return ro;
+    }
+
+    private async Task<ILlrpParameter?> ObserveCleanupAccessAsync(InventoryPlanGraph graph, uint id, long generation,
+        LlrpCodecRegistry registry, CancellationToken cancellationToken)
+    {
+        EnsureCleanupAuthority(graph, generation, cancellationToken);
+        var protocol = adapter();
+        var access = (await accessSpecs.GetAllCoreAsync(cancellationToken).ConfigureAwait(false))
+            .SingleOrDefault(item => protocol.GetAccessSpecId(item) == id);
+        EnsureCleanupAuthority(graph, generation, cancellationToken);
+        if (access is not null && !graph.MatchesAccessDefinition(access, protocol.Version, registry))
+        {
+            throw new LlrpResourceConflictException(LlrpResourceConflictReason.DefinitionChanged,
+                "AccessSpec definition changed during cleanup; refusing mutation.", accessSpecIds: [id]);
+        }
+        return access;
+    }
+
+    private async Task DisableGraphAsync(InventoryPlanGraph graph, IReadOnlyCollection<uint> accessSpecIds, bool roAdded,
+        long generation, LlrpCodecRegistry registry, CancellationToken cancellationToken)
     {
         var protocol = adapter();
         if (roAdded)
         {
-            var ro = (await roSpecs.GetAllCoreAsync(cancellationToken).ConfigureAwait(false))
-                .SingleOrDefault(item => protocol.GetRoSpecId(item) == roSpecId);
-            if (ro is not null)
+            var ro = await ObserveCleanupRoAsync(graph, generation, registry, cancellationToken).ConfigureAwait(false);
+            if (ro is not null && protocol.GetRoSpecRuntimeState(ro) == InventoryRuntimeState.Running)
             {
-                var state = protocol.GetRoSpecRuntimeState(ro);
-                if (state == InventoryRuntimeState.Running)
-                {
-                    await roSpecs.StopCoreAsync(roSpecId, cancellationToken).ConfigureAwait(false);
-                }
-
-                if (state != InventoryRuntimeState.Disabled)
-                {
-                    await roSpecs.DisableCoreAsync(roSpecId, cancellationToken).ConfigureAwait(false);
-                }
+                await roSpecs.StopCoreAsync(graph.RoSpecId, cancellationToken).ConfigureAwait(false);
+                ro = await ObserveCleanupRoAsync(graph, generation, registry, cancellationToken).ConfigureAwait(false);
+            }
+            if (ro is not null && protocol.GetRoSpecRuntimeState(ro) != InventoryRuntimeState.Disabled)
+            {
+                await roSpecs.DisableCoreAsync(graph.RoSpecId, cancellationToken).ConfigureAwait(false);
             }
         }
         foreach (uint accessId in accessSpecIds)
         {
-            var access = (await accessSpecs.GetAllCoreAsync(cancellationToken).ConfigureAwait(false))
-                .SingleOrDefault(item => protocol.GetAccessSpecId(item) == accessId);
+            var access = await ObserveCleanupAccessAsync(graph, accessId, generation, registry, cancellationToken).ConfigureAwait(false);
+            if (access is not null && InventoryPlanGraph.AccessMetadata(access).State != 0)
+            {
+                await accessSpecs.DisableCoreAsync(accessId, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        EnsureCleanupAuthority(graph, generation, cancellationToken);
+    }
+
+    internal async Task RemoveGraphAsync(InventoryPlanGraph graph, IReadOnlyCollection<uint> accessSpecIds, bool roAdded,
+        long generation, LlrpCodecRegistry registry, CancellationToken cancellationToken)
+    {
+        await DisableGraphAsync(graph, accessSpecIds, roAdded, generation, registry, cancellationToken).ConfigureAwait(false);
+        await RemoveDisabledGraphAsync(graph, accessSpecIds, roAdded, generation, registry, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal async Task RemoveDisabledGraphAsync(InventoryPlanGraph graph, IReadOnlyCollection<uint> accessSpecIds, bool roAdded,
+        long generation, LlrpCodecRegistry registry, CancellationToken cancellationToken)
+    {
+        var protocol = adapter();
+        foreach (uint accessId in accessSpecIds)
+        {
+            var access = await ObserveCleanupAccessAsync(graph, accessId, generation, registry, cancellationToken).ConfigureAwait(false);
             if (access is not null)
             {
                 if (InventoryPlanGraph.AccessMetadata(access).State != 0)
                 {
-                    await accessSpecs.DisableCoreAsync(accessId, cancellationToken).ConfigureAwait(false);
+                    throw new LlrpResourceConflictException(LlrpResourceConflictReason.ResourceNotDisabled,
+                        "AccessSpec became enabled before deletion.", accessSpecIds: [accessId]);
                 }
-
-            }
-        }
-    }
-
-    internal async Task RemoveGraphAsync(uint roSpecId, IReadOnlyCollection<uint> accessSpecIds, bool roAdded,
-        CancellationToken cancellationToken)
-    {
-        await DisableGraphAsync(roSpecId, accessSpecIds, roAdded, cancellationToken).ConfigureAwait(false);
-        var protocol = adapter();
-        foreach (uint accessId in accessSpecIds)
-        {
-            var remaining = await accessSpecs.GetAllCoreAsync(cancellationToken).ConfigureAwait(false);
-            if (remaining.Any(item => protocol.GetAccessSpecId(item) == accessId))
-            {
                 await accessSpecs.DeleteCoreAsync(accessId, cancellationToken).ConfigureAwait(false);
             }
         }
         if (roAdded)
         {
-            var remaining = await roSpecs.GetAllCoreAsync(cancellationToken).ConfigureAwait(false);
-            if (remaining.Any(item => protocol.GetRoSpecId(item) == roSpecId))
+            var ro = await ObserveCleanupRoAsync(graph, generation, registry, cancellationToken).ConfigureAwait(false);
+            if (ro is not null)
             {
-                await roSpecs.DeleteCoreAsync(roSpecId, cancellationToken).ConfigureAwait(false);
+                if (protocol.GetRoSpecRuntimeState(ro) != InventoryRuntimeState.Disabled)
+                {
+                    throw new LlrpResourceConflictException(LlrpResourceConflictReason.ResourceNotDisabled,
+                        "ROSpec became enabled before deletion.", [graph.RoSpecId]);
+                }
+                // DELETE_ROSPEC may cascade to every AccessSpec targeting this ROSpec.
+                // Even a matching, acknowledged ROSpec cannot authorize deletion of an
+                // unacknowledged or foreign dependent. Preserve the disabled parent instead.
+                var dependents = (await accessSpecs.GetAllCoreAsync(cancellationToken).ConfigureAwait(false))
+                    .Where(item => InventoryPlanGraph.AccessMetadata(item).Target == graph.RoSpecId)
+                    .Select(protocol.GetAccessSpecId).ToArray();
+                EnsureCleanupAuthority(graph, generation, cancellationToken);
+                if (dependents.Length != 0)
+                {
+                    throw new LlrpResourceConflictException(LlrpResourceConflictReason.ForeignResources,
+                        "ROSpec deletion could remove remaining unclaimed AccessSpecs; refusing deletion.",
+                        [graph.RoSpecId], dependents);
+                }
+                await roSpecs.DeleteCoreAsync(graph.RoSpecId, cancellationToken).ConfigureAwait(false);
             }
         }
+        EnsureCleanupAuthority(graph, generation, cancellationToken);
     }
-
 }

@@ -185,9 +185,24 @@ internal sealed class LlrpStandard101Handler : ILlrpDeviceVersionProfile
         V101Parameters.ROReportSpec? reportSpec = roSpec.ROReportSpec;
         V101Parameters.TagReportContentSelector selector = reportSpec?.TagReportContentSelector ?? FullTagReportSelector();
         ushort inventoryParameterSpecId = plan.InventoryParameterSpecId ?? 1;
-        var tagReports = tags
-            .Select(tag => BuildTagReport(roSpecId, null, tag, [], selector, inventoryParameterSpecId))
-            .ToArray();
+        var accessSpecs = _state.GetAccessSpecs().Where(access =>
+            access.CurrentState == V101Enumerations.AccessSpecState.Active &&
+            access.AccessSpecStopTrigger.AccessSpecStopTrigger_2 == V101Enumerations.AccessSpecStopTriggerType.Null &&
+            (access.ROSpecID == 0 || access.ROSpecID == roSpecId)).ToArray();
+        var tagReports = new List<V101Parameters.TagReportData>();
+        foreach (var tag in tags)
+        {
+            bool attached = false;
+            foreach (var access in accessSpecs)
+            {
+                if ((access.AntennaID != 0 && access.AntennaID != tag.AntennaId) ||
+                    !MatchesTag(access.AccessCommand.AirProtocolTagSpec, tag)) { continue; }
+                var results = BuildOperationResults(access, true, tag);
+                tagReports.Add(BuildTagReport(roSpecId, access.AccessSpecID, tag, results, selector, inventoryParameterSpecId));
+                attached = true;
+            }
+            if (!attached) { tagReports.Add(BuildTagReport(roSpecId, null, tag, [], selector, inventoryParameterSpecId)); }
+        }
         ushort reportEvery = reportSpec?.N ?? 1;
         V101Enumerations.ROReportTriggerType trigger = reportSpec?.ROReportTrigger ??
             V101Enumerations.ROReportTriggerType.Upon_N_Tags_Or_End_Of_AISpec;
@@ -926,10 +941,13 @@ internal sealed class LlrpStandard101Handler : ILlrpDeviceVersionProfile
                 _state.TryUpdateAccessSpec(
                     accessSpecId,
                     static current => current with { CurrentState = V101Enumerations.AccessSpecState.Active });
-                reports.Add(BuildAccessReport(allAccessSpec with
+                if (allAccessSpec.AccessSpecStopTrigger.AccessSpecStopTrigger_2 != V101Enumerations.AccessSpecStopTriggerType.Null)
                 {
-                    CurrentState = V101Enumerations.AccessSpecState.Active,
-                }));
+                    reports.Add(BuildAccessReport(allAccessSpec with
+                    {
+                        CurrentState = V101Enumerations.AccessSpecState.Active,
+                    }));
+                }
             }
 
             return new LlrpDeviceDispatchResult(
@@ -965,10 +983,12 @@ internal sealed class LlrpStandard101Handler : ILlrpDeviceVersionProfile
         var response = new V101Messages.ENABLE_ACCESSSPEC_RESPONSE(
             request.MessageId,
             Status(V101Enumerations.StatusCode.M_Success, string.Empty));
-        return LlrpDeviceDispatchResult.WithMessages(response, BuildAccessReport(accessSpec with
-        {
-            CurrentState = V101Enumerations.AccessSpecState.Active,
-        }));
+        return accessSpec.AccessSpecStopTrigger.AccessSpecStopTrigger_2 == V101Enumerations.AccessSpecStopTriggerType.Null
+            ? Response(response)
+            : LlrpDeviceDispatchResult.WithMessages(response, BuildAccessReport(accessSpec with
+            {
+                CurrentState = V101Enumerations.AccessSpecState.Active,
+            }));
     }
 
     private V101Messages.DISABLE_ACCESSSPEC_RESPONSE DisableAccessSpec(V101Messages.DISABLE_ACCESSSPEC request)
@@ -1009,16 +1029,16 @@ internal sealed class LlrpStandard101Handler : ILlrpDeviceVersionProfile
 
     private V101Messages.RO_ACCESS_REPORT BuildAccessReport(V101Parameters.AccessSpec accessSpec)
     {
-        LlrpDeviceTag tag = _state.Inventory.Observe(
-                new LlrpInventoryRound(
-                    accessSpec.ROSpecID,
-                    0,
-                    _state.GetInventoryAntennaIds(accessSpec.ROSpecID)))
-            .FirstOrDefault() ?? new LlrpDeviceTag
+        var observed = _state.Inventory.Observe(
+            new LlrpInventoryRound(accessSpec.ROSpecID, 0, _state.GetInventoryAntennaIds(accessSpec.ROSpecID)));
+        var matching = observed.FirstOrDefault(tag =>
+            (accessSpec.AntennaID == 0 || accessSpec.AntennaID == tag.AntennaId) &&
+            MatchesTag(accessSpec.AccessCommand.AirProtocolTagSpec, tag));
+        LlrpDeviceTag tag = matching ?? observed.FirstOrDefault() ?? new LlrpDeviceTag
         {
             ElectronicProductCode = Convert.FromHexString("E28011710000020D056E9BEE"),
         };
-        bool selected = MatchesTag(accessSpec.AccessCommand.AirProtocolTagSpec, tag);
+        bool selected = matching is not null;
         IReadOnlyList<ILlrpParameter> results = BuildOperationResults(accessSpec, selected, tag);
         return new V101Messages.RO_ACCESS_REPORT(
             NextAsyncMessageId(),
@@ -1044,12 +1064,27 @@ internal sealed class LlrpStandard101Handler : ILlrpDeviceVersionProfile
             return operations.Select(CreateNoResponseResult).ToArray();
         }
 
-        V101Parameters.C1G2TargetTag target = tagSpec.C1G2TargetTagItems[0];
+        // Match the observed EPC and its PC length bits, not just an EPC prefix.
+        // This prevents a shorter EPC from also selecting a longer tag during writes.
+        byte[] epc = tag.ElectronicProductCode.ToArray();
+        if (epc.Length is < 2 or > 62 || epc.Length % 2 != 0)
+        {
+            return operations.Select(CreateNoResponseResult).ToArray();
+        }
+        byte[] mask = [0xf8, 0, .. Enumerable.Repeat((byte)0xff, epc.Length)];
+        byte[] data = [(byte)(epc.Length / 2 << 3), 0, .. epc];
         var request = new LlrpTagAccessRequest
         {
             AccessSpecId = accessSpec.AccessSpecID,
             RoSpecId = accessSpec.ROSpecID,
-            Selector = BuildSelector(target),
+            Selector = new LlrpTagSelector
+            {
+                MemoryBank = LlrpTagMemoryBank.ElectronicProductCode,
+                BitPointer = 16,
+                BitLength = checked((ushort)(data.Length * 8)),
+                Mask = mask,
+                Data = data,
+            },
             Operations = operations.Select(BuildAccessOperation).ToArray(),
         };
         LlrpTagAccessResult? result = _state.Device.ExecuteTagAccessAsync(request)
@@ -1074,16 +1109,6 @@ internal sealed class LlrpStandard101Handler : ILlrpDeviceVersionProfile
         V101Parameters.C1G2BlockErase erase => new V101Parameters.C1G2BlockEraseOpSpecResult(
             V101Enumerations.C1G2BlockEraseResultType.No_Response_From_Tag, erase.OpSpecID),
         _ => throw new NotSupportedException($"The device server does not implement access operation {operation.GetType().Name}."),
-    };
-
-    private LlrpTagSelector BuildSelector(V101Parameters.C1G2TargetTag target) => new()
-    {
-        MemoryBank = (LlrpTagMemoryBank)target.MB,
-        BitPointer = target.Pointer,
-        BitLength = checked((ushort)target.TagMask.Count),
-        Mask = PackBits(target.TagMask),
-        Data = PackBits(target.TagData),
-        Match = target.Match,
     };
 
     private static LlrpTagAccessOperation BuildAccessOperation(ILlrpParameter operation) => operation switch
@@ -1235,20 +1260,6 @@ internal sealed class LlrpStandard101Handler : ILlrpDeviceVersionProfile
         _ => V101Enumerations.C1G2BlockEraseResultType.Nonspecific_Tag_Error,
     };
 
-    private static byte[] PackBits(IReadOnlyList<bool> bits)
-    {
-        var packed = new byte[(bits.Count + 7) / 8];
-        for (int index = 0; index < bits.Count; index++)
-        {
-            if (bits[index])
-            {
-                packed[index / 8] |= (byte)(1 << (7 - index % 8));
-            }
-        }
-
-        return packed;
-    }
-
     private bool MatchesTag(V101Choices.IAirProtocolTagSpec tagSpec, LlrpDeviceTag tag)
     {
         if (tagSpec is not V101Parameters.C1G2TagSpec c1g2)
@@ -1270,7 +1281,20 @@ internal sealed class LlrpStandard101Handler : ILlrpDeviceVersionProfile
 
     private bool MatchesTarget(V101Parameters.C1G2TargetTag target, LlrpDeviceTag tag)
     {
-        if (!_state.Inventory.TryGetMemoryBytes(tag.ElectronicProductCode.Span, target.MB, out ReadOnlyMemory<byte> bytes))
+        ReadOnlyMemory<byte> bytes;
+        if (target.MB == (byte)LlrpTagMemoryBank.ElectronicProductCode)
+        {
+            var memory = new byte[4 + tag.ElectronicProductCode.Length];
+            BinaryPrimitives.WriteUInt16BigEndian(memory, tag.Crc ?? CalculateCrc(tag.ElectronicProductCode.Span));
+            BinaryPrimitives.WriteUInt16BigEndian(memory.AsSpan(2), tag.PcBits ?? CalculatePcBits(tag.ElectronicProductCode.Length));
+            tag.ElectronicProductCode.Span.CopyTo(memory.AsSpan(4));
+            bytes = memory;
+        }
+        else if (target.MB == (byte)LlrpTagMemoryBank.Tid && !tag.Tid.IsEmpty)
+        {
+            bytes = tag.Tid;
+        }
+        else if (!_state.Inventory.TryGetMemoryBytes(tag.ElectronicProductCode.Span, target.MB, out bytes))
         {
             return false;
         }

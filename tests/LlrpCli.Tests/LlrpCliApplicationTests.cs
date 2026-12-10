@@ -16,6 +16,18 @@ namespace LlrpCli.Tests;
 public sealed class LlrpCliApplicationTests
 {
     [Fact]
+    public void Version_ReportsInformationalVersionWithoutBuildMetadata()
+    {
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        var expected = typeof(LlrpCliApplication).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+', 2)[0];
+        Assert.Equal(0, new LlrpCliApplication().Run(["--version"], output, error));
+        Assert.Equal(expected, output.ToString().Trim());
+        Assert.Empty(error.ToString());
+    }
+
+    [Fact]
     public void LiveHelp_RendersUsageContainingLiteralOptionPlaceholders()
     {
         using var output = new StringWriter();
@@ -341,7 +353,8 @@ public sealed class LlrpCliApplicationTests
         InputAssist assist = CommandCatalog.Assist("inventory ", cursor: 10, isConnected: true);
 
         Assert.DoesNotContain("settings", inv.CompletionCandidates, StringComparer.Ordinal);
-        Assert.DoesNotContain("--antennas", inv.CompletionCandidates, StringComparer.Ordinal);
+        Assert.Contains("set", inv.CompletionCandidates, StringComparer.Ordinal);
+        Assert.Contains("--antennas", inv.CompletionCandidates, StringComparer.Ordinal);
         Assert.Contains("start", assist.Candidates, StringComparer.Ordinal);
         Assert.Contains("stop", assist.Candidates, StringComparer.Ordinal);
         Assert.Null(CommandCatalog.Find("session"));

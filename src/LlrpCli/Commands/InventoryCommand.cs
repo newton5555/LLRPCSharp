@@ -17,7 +17,7 @@ public sealed class OneShotInventorySettings : CommandSettings
     public int Port { get; init; } = 5084;
 
     [CommandOption("--settings <FILE>")]
-    [Description("ReaderSettings JSON file; SDK defaults are used when omitted.")]
+    [Description("ReaderSettings JSON file (Inventory only by default); SDK defaults are used when omitted.")]
     public string? SettingsFile { get; init; }
 
     [CommandOption("--duration <SECONDS>")]
@@ -39,8 +39,12 @@ public sealed class OneShotInventorySettings : CommandSettings
     public string Vendor { get; init; } = "auto";
 
     [CommandOption("--yes")]
-    [Description("Confirm managed resource takeover and Reader configuration apply.")]
+    [Description("Confirm inventory deployment and any explicitly requested configuration apply.")]
     public bool Confirmed { get; init; }
+
+    [CommandOption("--apply-configuration")]
+    [Description("Also apply device configuration from the selected settings source.")]
+    public bool ApplyConfiguration { get; init; }
 
     [CommandOption("--replace-all")]
     [Description("Explicitly replace all standard ROSpec/AccessSpec resources.")]
@@ -51,12 +55,16 @@ public sealed class OneShotInventorySettings : CommandSettings
 public sealed class InventoryCommand : AsyncCommand<OneShotInventorySettings>
 {
     private readonly IAnsiConsole console;
+    private readonly TextWriter writer;
 
-    public InventoryCommand() : this(AnsiConsole.Console) { }
+    public InventoryCommand() : this(AnsiConsole.Console, Console.Out) { }
 
-    public InventoryCommand(IAnsiConsole console)
+    public InventoryCommand(IAnsiConsole console) : this(console, console.Profile.Out.Writer) { }
+
+    public InventoryCommand(IAnsiConsole console, TextWriter writer)
     {
         this.console = console ?? AnsiConsole.Console;
+        this.writer = writer ?? TextWriter.Null;
     }
 
     protected override async Task<int> ExecuteAsync(
@@ -65,19 +73,20 @@ public sealed class InventoryCommand : AsyncCommand<OneShotInventorySettings>
         CancellationToken cancellationToken)
     {
         string output = settings.Output.Trim().ToLowerInvariant();
-        if (settings.DurationSeconds <= 0)
+        if (settings.DurationSeconds is <= 0 or > 4294967)
         {
-            console.MarkupLine("[red]--duration must be a positive whole number of seconds.[/]");
+            if (output == "json") { return DeviceJson.Failure(writer, "inventory", 2, "usage", "--duration must be between 1 and 4294967 whole seconds."); }
+            console.MarkupLine("[red]--duration must be between 1 and 4294967 whole seconds.[/]");
             return 2;
         }
         if (output is not ("json" or "table"))
         {
-            console.MarkupLine("[red]--output must be json or table.[/]");
-            return 2;
+            return DeviceJson.Failure(writer, "inventory", 2, "usage", "--output must be json or table.");
         }
         if (!settings.Confirmed)
         {
-            console.MarkupLine("[red]inventory applies ReaderSettings and takes over ROSpec/AccessSpec resources. Repeat with --yes.[/]");
+            if (output == "json") { return DeviceJson.Failure(writer, "inventory", 2, "usage", "inventory deploys ROSpec/AccessSpec resources. Repeat with --yes."); }
+            console.MarkupLine("[red]inventory deploys ROSpec/AccessSpec resources. Repeat with --yes.[/]");
             return 2;
         }
         if (!CliConnectionOptions.TryCreate(
@@ -88,15 +97,16 @@ public sealed class InventoryCommand : AsyncCommand<OneShotInventorySettings>
             out CliConnectionOptions options,
             out string error))
         {
+            if (output == "json") { return DeviceJson.Failure(writer, "inventory", 2, "usage", error); }
             console.MarkupLine($"[red]{Markup.Escape(error)}[/]");
             return 2;
         }
 
-        await using LlrpReader reader = options.CreateReaderBuilder()
-            .WithConnectTimeout(TimeSpan.FromSeconds(5))
-            .Build();
         try
         {
+            await using LlrpReader reader = options.CreateReaderBuilder()
+                .WithConnectTimeout(TimeSpan.FromSeconds(5))
+                .Build();
             if (output == "table")
             {
                 console.MarkupLine($"[grey]Connecting to[/] [cyan1]{Markup.Escape(options.Host)}:{options.Port}[/]...");
@@ -128,10 +138,9 @@ public sealed class InventoryCommand : AsyncCommand<OneShotInventorySettings>
                 },
             };
 
-            SettingsValidationResult validation = await ManagedSettingsWorkflow.ValidateAsync(
-                reader,
-                requested,
-                cancellationToken).ConfigureAwait(false);
+            SettingsValidationResult validation = settings.ApplyConfiguration
+                ? await reader.ValidateSettingsAsync(requested, cancellationToken).ConfigureAwait(false)
+                : await reader.ValidateInventoryAsync(requested.Inventory!, cancellationToken).ConfigureAwait(false);
             if (!validation.IsValid)
             {
                 RenderValidationFailure(output, validation);
@@ -141,17 +150,23 @@ public sealed class InventoryCommand : AsyncCommand<OneShotInventorySettings>
             ResourceTakeoverPolicy takeoverPolicy = settings.ReplaceAll
                 ? ResourceTakeoverPolicy.ReplaceAll
                 : ResourceTakeoverPolicy.PreserveForeign;
-            if (settings.ReplaceAll && requested.Inventory is null)
-            {
-                throw new CliUsageException("inventory --replace-all requires Inventory intent; Inventory=null does not take over resources.");
-            }
-            await ManagedSettingsWorkflow.ApplyAsync(reader, requested, cancellationToken, takeoverPolicy).ConfigureAwait(false);
             var tags = new Dictionary<string, ScanTagAccumulator>(StringComparer.Ordinal);
             InventorySession? inventorySession = null;
+            bool prepared = false;
+            Exception? operationFailure = null;
             try
             {
-                // ApplyAsync already performed the requested takeover; starting the just-deployed managed
-                // resource only needs the non-destructive default policy.
+                // Configuration is independent; the old combined behavior is explicit opt-in.
+                if (settings.ApplyConfiguration)
+                {
+                    await reader.ApplySettingsAsync(requested, takeoverPolicy, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    await reader.PrepareInventoryAsync(requested.Inventory!, takeoverPolicy, cancellationToken).ConfigureAwait(false);
+                }
+                prepared = true;
+                // Start only the just-prepared confirmed graph.
                 inventorySession = await reader.StartPreparedInventoryAsync(cancellationToken).ConfigureAwait(false);
                 using var duration = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 duration.CancelAfter(TimeSpan.FromSeconds(settings.DurationSeconds));
@@ -171,42 +186,82 @@ public sealed class InventoryCommand : AsyncCommand<OneShotInventorySettings>
                 catch (OperationCanceledException) when (duration.IsCancellationRequested)
                 {
                 }
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!duration.IsCancellationRequested)
+                {
+                    throw new InvalidOperationException("Inventory report session ended before the requested duration.");
+                }
+            }
+            catch (Exception exception)
+            {
+                operationFailure = exception;
+                throw;
             }
             finally
             {
-                if (inventorySession is not null && reader.OperationState == ReaderOperationState.Inventorying)
+                // Never delete by reserved ID after losing authority. Clear verifies the confirmed
+                // definition and stops/disables/removes only the owned graph.
+                if (reader.IsConnected && reader.AppliedInventory is { IsCallerAuthored: false })
                 {
-                    await inventorySession.StopAsync(CancellationToken.None).ConfigureAwait(false);
+                    using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                    try
+                    {
+                        await reader.ClearInventorySettingsAsync(cleanup.Token).ConfigureAwait(false);
+                    }
+                    catch (Exception exception)
+                    {
+                        throw new InventoryCleanupException(operationFailure, exception);
+                    }
                 }
-                if (reader.AppliedInventory?.SourceSettings is not null)
+                else if (prepared || ((!reader.IsConnected || reader.DesiredSettings?.Inventory is not null)
+                    && operationFailure is not (LlrpResourceConflictException or LlrpResourceCapacityException)))
                 {
-                    await reader.ClearInventorySettingsAsync(CancellationToken.None).ConfigureAwait(false);
+                    throw new InventoryCleanupException(operationFailure,
+                        new InvalidOperationException("Inventory authority or connection was lost; resource cleanup cannot be confirmed."));
                 }
             }
 
-            RenderResult(settings, output, reader, settingsSource, tags.Values);
+            cancellationToken.ThrowIfCancellationRequested();
+            var identity = reader.Identity;
+            long droppedReports = inventorySession?.DroppedReportCount ?? 0;
+            await reader.DisconnectAsync(cancellationToken);
+            await reader.DisposeAsync();
+            RenderResult(settings, output, identity?.ManufacturerId, identity?.ModelId, identity?.FirmwareVersion, settingsSource, tags.Values, droppedReports);
             return 0;
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (InventoryCleanupException exception)
         {
+            if (output == "json")
+            {
+                return DeviceJson.Failure(writer, "inventory", 1, "cleanup_unconfirmed", exception.Message,
+                    new { managedInventoryCleared = false, operationError = exception.OperationFailure?.Message, cleanupError = exception.InnerException?.Message });
+            }
+            console.MarkupLine($"[red]{Markup.Escape(exception.Message)}[/]");
+            return 1;
+        }
+        catch (OperationCanceledException exception) when (cancellationToken.IsCancellationRequested)
+        {
+            if (output == "json") { return DeviceJson.Exception(writer, "inventory", exception); }
+            console.MarkupLine("[yellow]Inventory cancelled.[/]");
+            return 1;
+        }
+        catch (LlrpResourceConflictException exception)
+        {
+            if (output == "json")
+            {
+                return DeviceJson.Exception(writer, "inventory", exception);
+            }
+            else
+            {
+                console.MarkupLine($"[bold red]Resource conflict ({exception.Reason}):[/] {Markup.Escape(exception.Message)}");
+            }
             return 1;
         }
         catch (LlrpResourceCapacityException exception)
         {
             if (output == "json")
             {
-                console.WriteLine(JsonSerializer.Serialize(new
-                {
-                    success = false,
-                    error = "resource_capacity",
-                    resourceType = exception.ResourceType,
-                    limit = exception.Limit,
-                    current = exception.Current,
-                    required = exception.Required,
-                    takeoverPolicy = exception.TakeoverPolicy.ToString(),
-                    detail = exception.Detail,
-                    message = exception.Message,
-                }, JsonOptions));
+                return DeviceJson.Exception(writer, "inventory", exception);
             }
             else
             {
@@ -222,7 +277,7 @@ public sealed class InventoryCommand : AsyncCommand<OneShotInventorySettings>
         {
             if (output == "json")
             {
-                console.WriteLine(JsonSerializer.Serialize(new { success = false, error = exception.Message }, JsonOptions));
+                return DeviceJson.Exception(writer, "inventory", exception);
             }
             else
             {
@@ -236,12 +291,7 @@ public sealed class InventoryCommand : AsyncCommand<OneShotInventorySettings>
     {
         if (output == "json")
         {
-            console.WriteLine(JsonSerializer.Serialize(new
-            {
-                success = false,
-                error = "settings_validation_failed",
-                diagnostics = validation.Diagnostics,
-            }, JsonOptions));
+            DeviceJson.Write(writer, "inventory", DeviceCommandResult.Validation(validation));
         }
         else
         {
@@ -252,9 +302,12 @@ public sealed class InventoryCommand : AsyncCommand<OneShotInventorySettings>
     private void RenderResult(
         OneShotInventorySettings settings,
         string output,
-        LlrpReader reader,
+        uint? manufacturerId,
+        uint? modelId,
+        string? firmware,
         string settingsSource,
-        IEnumerable<ScanTagAccumulator> values)
+        IEnumerable<ScanTagAccumulator> values,
+        long droppedReports)
     {
         ScanTagResult[] tags = values
             .OrderBy(static item => item.Epc, StringComparer.Ordinal)
@@ -262,24 +315,25 @@ public sealed class InventoryCommand : AsyncCommand<OneShotInventorySettings>
             .ToArray();
         if (output == "json")
         {
-            console.WriteLine(JsonSerializer.Serialize(new
+            DeviceJson.Write(writer, "inventory", DeviceCommandResult.Ok(new
             {
-                success = true,
                 reader = new
                 {
                     host = settings.Host,
                     port = settings.Port,
-                    manufacturerId = reader.Identity?.ManufacturerId,
-                    modelId = reader.Identity?.ModelId,
-                    firmware = reader.Identity?.FirmwareVersion,
+                    manufacturerId,
+                    modelId,
+                    firmware,
                 },
                 settingsSource,
                 durationSeconds = settings.DurationSeconds,
                 uniqueTagCount = tags.Length,
+                droppedReports,
                 tags,
                 managedInventoryCleared = true,
                 readerConfigurationRetained = true,
-            }, JsonOptions));
+                readerConfigurationApplied = settings.ApplyConfiguration,
+            }));
             return;
         }
 
@@ -299,20 +353,23 @@ public sealed class InventoryCommand : AsyncCommand<OneShotInventorySettings>
         console.Write(new Panel(table)
             .Header($"[bold deepskyblue1] Scan complete: {tags.Length} unique tags [/]")
             .Border(BoxBorder.Rounded));
-        console.MarkupLine("[grey]Managed inventory resources were cleared; Reader configuration remains applied.[/]");
+        console.MarkupLine(settings.ApplyConfiguration
+            ? "[grey]Managed inventory resources were cleared; applied Reader configuration remains.[/]"
+            : "[grey]Managed inventory resources were cleared; Reader configuration was not applied.[/]");
     }
 
-    private static JsonSerializerOptions JsonOptions { get; } = new(JsonSerializerDefaults.Web)
+    private sealed class InventoryCleanupException(Exception? operationFailure, Exception cleanupFailure)
+        : Exception("Inventory resource cleanup could not be confirmed. Inspect reader resources before retrying.", cleanupFailure)
     {
-        WriteIndented = true,
-    };
+        public Exception? OperationFailure { get; } = operationFailure;
+    }
 
     private sealed class ScanTagAccumulator(string epc)
     {
         private readonly HashSet<ushort> antennas = [];
 
         public string Epc { get; } = epc;
-        public int SeenCount { get; private set; }
+        public long SeenCount { get; private set; }
         public sbyte? PeakRssi { get; private set; }
         public ushort? ChannelIndex { get; private set; }
         public IReadOnlyDictionary<string, object?>? Extensions { get; private set; }
@@ -343,7 +400,7 @@ public sealed class InventoryCommand : AsyncCommand<OneShotInventorySettings>
 
     private sealed record ScanTagResult(
         string Epc,
-        int SeenCount,
+        long SeenCount,
         IReadOnlyList<ushort> AntennaIds,
         sbyte? PeakRssi,
         ushort? ChannelIndex,

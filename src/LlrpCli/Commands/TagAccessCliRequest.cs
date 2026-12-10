@@ -6,7 +6,7 @@ namespace LlrpCli.Commands;
 /// Validated, host-neutral input for a standard C1G2 tag access command.
 /// </summary>
 internal sealed record TagAccessCliRequest(
-    ReadOnlyMemory<byte> Epc,
+    TagSelection Selection,
     TagMemoryBank MemoryBank,
     ushort WordPointer,
     ushort AntennaId,
@@ -21,17 +21,13 @@ internal sealed record TagAccessCliRequest(
         string? password,
         uint? timeoutSeconds)
     {
-        byte[] epcBytes = ParseHex(epc, "EPC");
-        if (epcBytes.Length == 0)
-        {
-            throw new CliUsageException("EPC must contain at least one byte.");
-        }
+        TagSelection selection = ParseSelection(epc);
 
         TagMemoryBank memoryBank = ParseBank(bank);
 
         string accessPassword = NormalizeHex32(password, "--password");
         TimeSpan? timeout = timeoutSeconds is null ? null : TimeSpan.FromSeconds(timeoutSeconds.Value);
-        return new TagAccessCliRequest(epcBytes, memoryBank, wordPointer, antennaId, accessPassword, timeout);
+        return new TagAccessCliRequest(selection, memoryBank, wordPointer, antennaId, accessPassword, timeout);
     }
 
     public static TagMemoryBank ParseBank(string bank) => bank.ToLowerInvariant() switch
@@ -120,14 +116,30 @@ internal sealed record TagAccessCliRequest(
             .ToArray();
     }
 
-    public TagSelection CreateSelection() => new()
+    public TagSelection CreateSelection() => Selection;
+
+    internal static TagSelection ParseSelection(string selector)
     {
-        MemoryBank = TagMemoryBank.ElectronicProductCode,
-        BitPointer = 32,
-        BitLength = checked((ushort)(Epc.Length * 8)),
-        Mask = Epc,
-        Data = Epc,
-    };
+        bool tid = selector.StartsWith("tid:", StringComparison.OrdinalIgnoreCase);
+        bool epc = selector.StartsWith("epc:", StringComparison.OrdinalIgnoreCase);
+        byte[] bytes = ParseHex(tid || epc ? selector[4..] : selector, "Tag selection");
+        if (bytes.Length == 0 || bytes.Length > ushort.MaxValue / 8)
+        {
+            throw new CliUsageException("Tag selection must contain a non-empty EPC or TID within the wire bit-count limit.");
+        }
+        string hex = Convert.ToHexString(bytes);
+        return tid ? TagSelection.ByTid(hex) : TagSelection.ByEpc(hex);
+    }
+
+    internal static string ParseNewEpc(string value)
+    {
+        byte[] bytes = ParseHex(value, "New EPC");
+        if (bytes.Length == 0 || bytes.Length % 2 != 0 || bytes.Length > 58)
+        {
+            throw new CliUsageException("New EPC must contain 1 to 29 complete hexadecimal words.");
+        }
+        return Convert.ToHexString(bytes);
+    }
 
     public static byte[] ParseHex(string value, string name)
     {

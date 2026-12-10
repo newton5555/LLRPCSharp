@@ -16,14 +16,7 @@ internal enum LiveMonitorMode
 /// <summary>Owns foreground tag and raw-frame monitor scopes for one Live Shell session.</summary>
 internal sealed class LiveMonitorHandler(IAnsiConsole console, LiveSessionContext session)
 {
-    private sealed class TagStat
-    {
-        public required string Epc { get; init; }
-        public ushort AntennaId { get; set; }
-        public sbyte PeakRssi { get; set; }
-        public long ReadCount { get; set; }
-        public DateTime LastSeen { get; set; }
-    }
+    internal sealed record TagStat(string Epc, ushort? AntennaId, sbyte? PeakRssi, long ReadCount, DateTime LastSeen);
 
     public async Task HandleAsync(string[] tokens, CancellationToken cancellationToken)
     {
@@ -50,8 +43,7 @@ internal sealed class LiveMonitorHandler(IAnsiConsole console, LiveSessionContex
             return;
         }
 
-        session.BeginMonitor(mode, filterType);
-
+        LlrpReader reader = session.Reader;
         using var monitorCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (seconds is int duration)
         {
@@ -63,7 +55,14 @@ internal sealed class LiveMonitorHandler(IAnsiConsole console, LiveSessionContex
             args.Cancel = true;
             monitorCancellation.Cancel();
         };
+        EventHandler<ReaderConnectionChangedEventArgs> connectionHandler = (_, _) =>
+        {
+            if (!reader.IsConnected) { monitorCancellation.Cancel(); }
+        };
+        session.BeginMonitor(mode, filterType);
+        reader.ConnectionChanged += connectionHandler;
         Console.CancelKeyPress += cancelHandler;
+        if (!reader.IsConnected) { monitorCancellation.Cancel(); }
         try
         {
             if (mode == LiveMonitorMode.Frames)
@@ -82,8 +81,17 @@ internal sealed class LiveMonitorHandler(IAnsiConsole console, LiveSessionContex
         finally
         {
             Console.CancelKeyPress -= cancelHandler;
-            IReadOnlyList<CapturedFrame> deferredFrames = session.EndMonitor();
+            reader.ConnectionChanged -= connectionHandler;
+            var deferredFrames = session.EndMonitor();
             RenderDeferredFrames(deferredFrames);
+            if (session.DeferredFramesDropped > 0)
+            {
+                console.MarkupLine($"[yellow]Dropped {session.DeferredFramesDropped} older deferred frames (bounded monitor buffer).[/]");
+            }
+            if (!reader.IsConnected)
+            {
+                console.MarkupLine("[yellow]Monitor ended because the reader disconnected; inspect device state after reconnecting.[/]");
+            }
         }
 
     }
@@ -98,34 +106,47 @@ internal sealed class LiveMonitorHandler(IAnsiConsole console, LiveSessionContex
             string token = tokens[index];
             string lowerToken = token.ToLowerInvariant();
             
-            if (lowerToken == "--type" && index + 1 < tokens.Length)
+            if (lowerToken == "--type")
             {
-                filterType = tokens[index + 1];
-                index++;
+                if (filterType is not null || index + 1 >= tokens.Length || string.IsNullOrWhiteSpace(tokens[index + 1])
+                    || tokens[index + 1].StartsWith("--", StringComparison.Ordinal))
+                {
+                    throw new CliUsageException("--type requires one message name.");
+                }
+                filterType = tokens[++index];
                 continue;
             }
+
+            if (int.TryParse(token, out int duration))
+            {
+                if (seconds.HasValue || duration is <= 0 or > 4294967) { throw new CliUsageException("Specify one monitor duration between 1 and 4294967 seconds."); }
+                seconds = duration;
+                continue;
+            }
+            if (mode.HasValue) { throw new CliUsageException("Specify one monitor mode."); }
 
             mode = lowerToken switch
             {
                 "live" or "--live" or "--table" or "-t" => LiveMonitorMode.Live,
                 "frames" or "--frames" or "-f" or "raw" => LiveMonitorMode.Frames,
                 "none" => LiveMonitorMode.None,
-                _ when int.TryParse(token, out int parsed) && parsed > 0 => mode,
                 _ => throw new CliUsageException("Usage: monitor [live|frames] [duration-sec] [--type MessageName]")
             };
-            if (int.TryParse(token, out int parsedSeconds) && parsedSeconds > 0)
-            {
-                seconds = parsedSeconds;
-            }
+
         }
         
         LiveMonitorMode resolvedMode = mode ?? (filterType != null ? LiveMonitorMode.Frames : LiveMonitorMode.Live);
+        if (resolvedMode == LiveMonitorMode.Live && filterType is not null && !filterType.Equals("KEEPALIVE", StringComparison.OrdinalIgnoreCase)
+            || resolvedMode == LiveMonitorMode.None && (seconds.HasValue || filterType is not null))
+        {
+            throw new CliUsageException("Use monitor frames --type <message> for frame filtering; live supports only KEEPALIVE.");
+        }
         return (resolvedMode, seconds, filterType);
     }
 
     private async Task MonitorFramesAsync(CancellationToken cancellationToken, string? filterType)
     {
-        string extraInfo = filterType != null ? $" (Filtered by type: [yellow]{filterType}[/])" : "";
+        string extraInfo = filterType != null ? $" (Filtered by type: [yellow]{Markup.Escape(filterType)}[/])" : "";
         console.MarkupLine($"[bold springgreen2]📡 Monitoring raw LLRP frames{extraInfo}. Press Ctrl+C to return to the prompt; inventory keeps running.[/]");
         try
         {
@@ -137,7 +158,7 @@ internal sealed class LiveMonitorHandler(IAnsiConsole console, LiveSessionContex
         }
         finally
         {
-            console.MarkupLine("[bold cyan1]✔ Frame monitor ended; inventory state was unchanged.[/]");
+            console.MarkupLine("[bold cyan1]✔ Frame monitor ended; monitor did not issue a stop command.[/]");
         }
     }
 
@@ -145,25 +166,27 @@ internal sealed class LiveMonitorHandler(IAnsiConsole console, LiveSessionContex
     {
         console.MarkupLine("[bold springgreen2]📊 Monitoring live tag statistics. Press Ctrl+C to return to the prompt; inventory keeps running.[/]");
         var tagStats = new ConcurrentDictionary<string, TagStat>();
-        InventorySession? inventorySession = session.InventorySession;
+        LlrpReader reader = session.Reader!;
+        InventorySession? inventorySession = session.InventorySession is { IsCompleted: false } active ? active : null;
+        using var pumpCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         EventHandler<TagReportEventArgs>? reportHandler = (_, args) =>
         {
             ObserveTagReport(tagStats, args.Report);
         };
 
-        DateTime? lastKeepalive = null;
-        EventHandler<EventArgs>? keepaliveHandler = (_, _) => lastKeepalive = DateTime.Now;
+        long lastKeepaliveTicks = 0;
+        EventHandler<EventArgs>? keepaliveHandler = (_, _) => Interlocked.Exchange(ref lastKeepaliveTicks, DateTime.Now.Ticks);
 
         Task reportPump = Task.CompletedTask;
         if (inventorySession is not null)
         {
-            reportPump = PumpSessionReportsAsync(inventorySession, tagStats, cancellationToken);
+            reportPump = PumpSessionReportsAsync(inventorySession, tagStats, pumpCancellation.Token);
         }
         else
         {
-            session.Reader!.TagsReported += reportHandler;
+            reader.TagsReported += reportHandler;
         }
-        session.Reader!.KeepaliveReceived += keepaliveHandler;
+        reader.KeepaliveReceived += keepaliveHandler;
         var table = new Table { Border = TableBorder.Rounded, BorderStyle = new Style(Color.DeepSkyBlue1) }.Expand();
         table.AddColumn("[bold deepskyblue1]🏷️ EPC (Hex)[/]");
         table.AddColumn("[bold springgreen2]📡 Antenna[/]");
@@ -173,20 +196,26 @@ internal sealed class LiveMonitorHandler(IAnsiConsole console, LiveSessionContex
 
         try
         {
-            await console.Live(table).AutoClear(false).Overflow(VerticalOverflow.Ellipsis).StartAsync(async context =>
+            await RunTableAsync(table, async refresh =>
             {
                 while (!cancellationToken.IsCancellationRequested)
                 {
+                    if (inventorySession is not null && reportPump.IsCompleted && !cancellationToken.IsCancellationRequested)
+                    {
+                        await reportPump.ConfigureAwait(false);
+                        break;
+                    }
                     table.Rows.Clear();
                     IReadOnlyList<TagStat> topTags = tagStats.Values.OrderByDescending(stat => stat.LastSeen).Take(15).ToArray();
                     long totalReads = tagStats.Values.Sum(stat => stat.ReadCount);
                     foreach (TagStat tag in topTags)
                     {
-                        table.AddRow($"[bold white]{tag.Epc}[/]", $"[cyan1]{tag.AntennaId}[/]", $"[yellow1]{tag.PeakRssi} dBm[/]", $"[bold springgreen2]{tag.ReadCount:N0}[/]", $"[grey]{tag.LastSeen:HH:mm:ss.fff}[/]");
+                        table.AddRow($"[bold white]{tag.Epc}[/]", $"[cyan1]{tag.AntennaId?.ToString() ?? "-"}[/]", $"[yellow1]{(tag.PeakRssi is sbyte rssi ? $"{rssi} dBm" : "-")}[/]", $"[bold springgreen2]{tag.ReadCount:N0}[/]", $"[grey]{tag.LastSeen:HH:mm:ss.fff}[/]");
                     }
-                    string keepaliveMarkup = lastKeepalive.HasValue ? $" | [grey]💓 Heartbeat:[/] [bold deeppink1]{lastKeepalive:HH:mm:ss}[/]" : "";
-                    table.Title = new TableTitle($"[bold white on deepskyblue1] 🏷️ LIVE TAG MONITOR [/] [grey]Unique Tags:[/] [bold yellow]{tagStats.Count}[/] | [grey]Total Reads:[/] [bold springgreen2]{totalReads:N0}[/]{keepaliveMarkup}");
-                    context.Refresh();
+                    long ticks = Interlocked.Read(ref lastKeepaliveTicks);
+                    string keepaliveMarkup = ticks != 0 ? $" | [grey]Heartbeat:[/] {new DateTime(ticks):HH:mm:ss}" : "";
+                    table.Title = new TableTitle($"[bold white on deepskyblue1] 🏷️ LIVE TAG MONITOR [/] [grey]Unique Tags:[/] [bold yellow]{tagStats.Count}[/] | [grey]Total Reads:[/] [bold springgreen2]{totalReads:N0}[/] | [grey]Dropped reports:[/] {inventorySession?.DroppedReportCount.ToString() ?? "n/a"}{keepaliveMarkup}");
+                    refresh();
                     try { await Task.Delay(100, cancellationToken); }
                     catch (OperationCanceledException) { break; }
                 }
@@ -194,17 +223,12 @@ internal sealed class LiveMonitorHandler(IAnsiConsole console, LiveSessionContex
         }
         finally
         {
-            if (inventorySession is not null)
-            {
-                try { await reportPump.ConfigureAwait(false); }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
-            }
-            else
-            {
-                session.Reader.TagsReported -= reportHandler;
-            }
-            session.Reader.KeepaliveReceived -= keepaliveHandler;
-            console.MarkupLine($"[bold cyan1]✔ Live tag monitor ended ({tagStats.Count} unique tags); inventory state was unchanged.[/]");
+            pumpCancellation.Cancel();
+            reader.TagsReported -= reportHandler;
+            reader.KeepaliveReceived -= keepaliveHandler;
+            try { await reportPump.ConfigureAwait(false); }
+            catch (OperationCanceledException) when (pumpCancellation.IsCancellationRequested) { }
+            console.MarkupLine($"[bold cyan1]✔ Live tag monitor ended ({tagStats.Count} unique tags); monitor did not issue a stop command.[/]");
         }
     }
 
@@ -219,7 +243,7 @@ internal sealed class LiveMonitorHandler(IAnsiConsole console, LiveSessionContex
         }
     }
 
-    private static void ObserveTagReport(ConcurrentDictionary<string, TagStat> tagStats, TagReport report)
+    internal static void ObserveTagReport(ConcurrentDictionary<string, TagStat> tagStats, TagReport report)
     {
         string epc = Convert.ToHexString(report.ElectronicProductCode.Span);
         if (string.IsNullOrEmpty(epc))
@@ -227,32 +251,33 @@ internal sealed class LiveMonitorHandler(IAnsiConsole console, LiveSessionContex
             return;
         }
 
-        tagStats.AddOrUpdate(
-            epc,
-            key => new TagStat { Epc = key, AntennaId = report.AntennaId ?? 0, PeakRssi = report.PeakRssi ?? 0, ReadCount = 1, LastSeen = DateTime.Now },
-            (_, existing) =>
+        long count = report.SeenCount ?? 1;
+        DateTime now = DateTime.Now;
+        tagStats.AddOrUpdate(epc,
+            key => new TagStat(key, report.AntennaId, report.PeakRssi, count, now),
+            (_, existing) => existing with
             {
-                existing.ReadCount++;
-                existing.AntennaId = report.AntennaId ?? existing.AntennaId;
-                existing.PeakRssi = report.PeakRssi ?? existing.PeakRssi;
-                existing.LastSeen = DateTime.Now;
-                return existing;
+                ReadCount = existing.ReadCount + count,
+                AntennaId = report.AntennaId ?? existing.AntennaId,
+                PeakRssi = report.PeakRssi ?? existing.PeakRssi,
+                LastSeen = now,
             });
     }
 
     private async Task MonitorKeepaliveTableAsync(CancellationToken cancellationToken)
     {
         console.MarkupLine("[bold deeppink1]💓 Monitoring live heartbeats (KEEPALIVE). Press Ctrl+C to return to the prompt; inventory keeps running.[/]");
-        DateTime? lastKeepalive = null;
+        LlrpReader reader = session.Reader!;
+        long lastKeepaliveTicks = 0;
         int keepaliveCount = 0;
         
         EventHandler<EventArgs>? keepaliveHandler = (_, _) =>
         {
-            lastKeepalive = DateTime.Now;
+            Interlocked.Exchange(ref lastKeepaliveTicks, DateTime.Now.Ticks);
             Interlocked.Increment(ref keepaliveCount);
         };
 
-        session.Reader!.KeepaliveReceived += keepaliveHandler;
+        reader.KeepaliveReceived += keepaliveHandler;
 
         try
         {
@@ -267,26 +292,28 @@ internal sealed class LiveMonitorHandler(IAnsiConsole console, LiveSessionContex
             table.AddColumn(new TableColumn("Label").RightAligned());
             table.AddColumn(new TableColumn("Value").LeftAligned());
 
-            await console.Live(table).AutoClear(false).StartAsync(async context =>
+            await RunTableAsync(table, async refresh =>
             {
                 while (!cancellationToken.IsCancellationRequested)
                 {
                     table.Rows.Clear();
-                    if (lastKeepalive.HasValue)
+                    long ticks = Interlocked.Read(ref lastKeepaliveTicks);
+                    if (ticks != 0)
                     {
-                        var timeSince = DateTime.Now - lastKeepalive.Value;
-                        string status = timeSince.TotalSeconds < 15 ? "[springgreen2]🟢 Healthy[/]" : "[yellow]🟡 Delayed / Silent[/]";
+                        var lastKeepalive = new DateTime(ticks);
+                        var timeSince = DateTime.Now - lastKeepalive;
+                        string status = "[springgreen2]Heartbeat observed[/]";
                         
                         table.AddRow("[grey70]Status:[/]", status);
-                        table.AddRow("[grey70]Last Heartbeat:[/]", $"[bold white]{lastKeepalive.Value:HH:mm:ss}[/] [grey]({timeSince.TotalSeconds:F1}s ago)[/]");
-                        table.AddRow("[grey70]Total Received:[/]", $"[bold deeppink1]{keepaliveCount}[/]");
+                        table.AddRow("[grey70]Last Heartbeat:[/]", $"[bold white]{lastKeepalive:HH:mm:ss}[/] [grey]({timeSince.TotalSeconds:F1}s ago)[/]");
+                        table.AddRow("[grey70]Total Received:[/]", $"[bold deeppink1]{Volatile.Read(ref keepaliveCount)}[/]");
                     }
                     else
                     {
                         table.AddRow("[grey70]Status:[/]", "[yellow]Waiting for first heartbeat...[/]");
                     }
                     
-                    context.Refresh();
+                    refresh();
                     try { await Task.Delay(100, cancellationToken); }
                     catch (OperationCanceledException) { break; }
                 }
@@ -294,8 +321,23 @@ internal sealed class LiveMonitorHandler(IAnsiConsole console, LiveSessionContex
         }
         finally
         {
-            session.Reader.KeepaliveReceived -= keepaliveHandler;
-            console.MarkupLine($"[bold cyan1]✔ Live keepalive monitor ended ({keepaliveCount} total received); inventory state was unchanged.[/]");
+            reader.KeepaliveReceived -= keepaliveHandler;
+            console.MarkupLine($"[bold cyan1]✔ Live keepalive monitor ended ({keepaliveCount} total received); monitor did not issue a stop command.[/]");
+        }
+    }
+
+    private async Task RunTableAsync(Table table, Func<Action, Task> update)
+    {
+        if (console.Profile.Capabilities.Interactive && console.Profile.Capabilities.Ansi)
+        {
+            await console.Live(table).AutoClear(false).Overflow(VerticalOverflow.Ellipsis)
+                .StartAsync(context => update(context.Refresh));
+        }
+        else
+        {
+            // Redirected/non-ANSI outputs cannot safely move the terminal cursor.
+            await update(static () => { });
+            console.Write(table);
         }
     }
 

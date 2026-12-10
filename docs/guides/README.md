@@ -10,3 +10,5 @@ the architecture and protocol reference sections.
   an agent-friendly one-shot command.
 - [Virtual Device CLI and SDK tool](virtual-device-cli.md): host one virtual
   LLRP device through the device-side CLI or public SDK facade when writing tests.
+
+- [SDK developer demo](sdk-demo.md): executable examples using the frozen public V3 SDK.

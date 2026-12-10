@@ -63,39 +63,39 @@ Priority、InventoryParameterSpecId、报告扩展字段、过滤器动作和周
 二次确认。`settings validate <file>` 只读取并校验文件，不写入设备；写入统一使用
 `settings apply [--defaults|<file>] --yes`。
 
-专家 ROSpec/AccessSpec 或 Raw 操作后，SDK 托管状态会变为未知：
-
-* 需要保留并检查设备现有资源时，先执行 `sync`，再使用 `settings show` 或
-  `inventory start`；
-* 需要 SDK 覆盖设备现状时，直接执行带 `Inventory` 的 `settings apply <file.json> --yes` 或
-  `settings apply --defaults --yes`；若要删除外部资源则附加 `--replace-all`，之后再执行
-  `inventory start`。
-* `rospec`、`accessspec` 和 `raw` 始终可在连接 Ready 后直接执行，不需要额外的资源模式切换；写入后可用
-  `sync` 检查设备事实，或直接用带 Inventory 的托管 API 重新接管。
+专家 ROSpec/AccessSpec 或 Raw 写操作可能使 SDK 原有资源管理权失效。
+先执行 sync（只观察，不接管），然后根据实际资源选择专家操作或重新部署。
+普通盘点默认 PreserveForeign；只有显式 --replace-all 才删除全部标准 ROSpec/AccessSpec。
+不再根据固定资源 ID 自动接管重连前的资源。
 
 ---
 
 ## 📡 3. 标签实时盘点 (Inventory)
 
 ```text
-> inventory start                 # 启动标签盘点，终端实时滚动显示刷卡数据
-> inventory status                # 查看当前盘点运行状态
-> inventory status --refresh      # 从设备重新读取托管 Settings/ROSpec 后显示
-> inventory stop                  # 停止盘点
+> inventory prepare --defaults
+> inventory start --monitor none
+> inventory status --refresh
+> inventory stop
+> inventory start --monitor live
+> inventory stop
 ```
 
-`inventory start` 会在托管状态已同步但当前连接尚未读取托管资源时自动执行一次
-Settings/ROSpec 实况查询，因此重连到仍保留 `14150` 的设备后不需要先手动执行
-`settings show`。如果此前执行过 raw 或专家资源操作，可以先 `sync`，也可以直接用带
-Inventory 的 Settings Apply 强制接管。
-若实况中的 ROSpec 只配置了某个天线，盘点也只会扫描该天线；没有标签报告时应先
-检查 `settings show` 返回的 `inventory.antennaIds` 和设备天线连接状态。
+inventory prepare --defaults 或 --settings <file> 只验证并部署 Inventory，
+不下发 ReaderConfiguration，也不启用或启动盘点。
+inventory start 带同样的来源参数时先准备再启动；不带来源参数时只启动本连接已确认的部署。
+需要设备配置时显式执行 settings apply <file> --yes。
+inventory stop 停止 SDK 所管理的运行，保留已确认的 Settings 图。
+inventory status --refresh 只观察标准资源，不查询设备配置。
+重连、专家写入或不确定故障后，必须重新确认或部署资源，不把同 ID 当作管理权。
+带 --replace-all 的 start 无来源时使用保留的 Inventory 意图重新部署。
+监控参数在设备操作前验证。
 
 ### 监控模式选项
 
 ```text
 > inventory start --monitor live                  # 实时汇总标签数据 (默认)
-> inventory start --replace-all                   # 启动前显式替换全部标准资源
+> inventory start --replace-all                   # 用保留意图显式替换全部标准资源
 > inventory start --monitor frames                # 实时打印原始 LLRP 协议数据帧
 > inventory start --monitor live --monitor-duration 30  # 前台监控 30 秒后退出前台（后台仍运行）
 ```
@@ -122,6 +122,8 @@ Live 盘点监控使用当前 `InventorySession` 的报告流；CLI 不会同时
 > tag kill E28011910000000000000001 --yes
 ```
 
+Tag command options are action-specific. Only `tag write` supports `--dry-run`; other actions reject this flag rather than silently performing a mutation. Duplicate scalar options and unknown lock targets are rejected. Repeat sequence operation options only when multiple operations are intended.
+
 ---
 
 ## 🤖 5. 脚本与自动化单条命令 (Agent 命令)
@@ -134,9 +136,14 @@ dotnet run --project src/LlrpCli -- inventory 192.168.1.100 --duration 10 --yes
 
 # 使用自定义配置文件进行 30 秒自动化盘点
 dotnet run --project src/LlrpCli -- inventory 192.168.1.100 --settings config.json --duration 30 --yes
+
+# 显式应用设备配置（V3 默认只部署 Inventory）
+dotnet run --project src/LlrpCli -- inventory 192.168.1.100 --settings config.json --apply-configuration --duration 30 --yes
 ```
 
 ---
+
+单次盘点默认只部署 Inventory；若需保持旧版组合下发行为，使用 --apply-configuration。JSON 的 data.readerConfigurationApplied 表示是否请求并完成设备配置应用。资源冲突返回 error=resource_conflict，detail 包含 reason、roSpecIds 和 accessSpecIds。
 
 ## 🔍 6. 离线协议诊断工具 (Inspect / Decode / Validate / Encode)
 
@@ -297,3 +304,141 @@ Adapter 和自动协商能力；CLI 实时与离线命令都按显式版本选�
 并在 1.1 Adapter 下运行。当前仓库的自动化测试主要覆盖 1.0.1 和虚拟 Reader；
 1.1 的真实设备兼容性仍需要使用目标 Reader 执行硬件验收，不能仅凭 CLI 构建通过
 就视为已验证。
+
+
+## V3 independent operation commands
+
+Interactive shell (requires an established Reader connection except reconnect):
+
+```text
+reconnect
+configuration show [--json]
+configuration edit
+configuration validate <file>
+configuration apply <file> --yes
+configuration save <file>
+inventory show
+inventory edit
+inventory validate <file>
+inventory restart [--monitor live|frames|none]
+inventory reports
+inventory clear --yes
+plan compile <settings-file>
+plan show
+plan start [--retain]
+plan stop
+plan release --yes
+plan clear --yes
+tag read-tid <selector> [--word N] [--count N]
+tag write-epc <selector> <new-epc> --yes
+gpi list
+gpi status
+gpo list
+gpo set <port> on|off --yes
+```
+
+Configuration uses the canonical SDK settings JSON format with Inventory=null; applying it does not deploy inventory. Inventory show reports submitted intent rather than actual device readback; inventory edit prepares the inventory without starting it or writing device configuration. The combined settings commands remain available for full schemes. Scoped editors expose only the corresponding controls; vendor device settings not exposed by the interactive configuration editor can be edited in the canonical file.
+
+Tag selectors accept bare EPC hex, epc:HEX, or tid:HEX. These are bit-pattern matches, not a guarantee of tag uniqueness. read-tid defaults to six words; write-epc uses the SDK PC-length-aware write and requires one to 29 complete words and explicit confirmation. Inspect the tag after an uncertain outcome before retrying. GPIO reads report the values actually returned by the reader; absence of returned ports is not evidence of absent hardware.
+
+Plan compilation is local and the draft is tied to the current connection. plan start defaults to removing resources on stop; --retain preserves them. plan clear removes a stopped retained graph and discards the local draft. plan release only relinquishes local authority; inspect actual resources afterwards with sync. Reconnect establishes a fresh session and never automatically restarts inventory.
+
+
+### V3 one-shot device operations
+
+```powershell
+llrp configuration show 192.168.1.100
+llrp configuration save 192.168.1.100 reader.json
+llrp configuration validate 192.168.1.100 reader.json
+llrp configuration apply 192.168.1.100 reader.json --yes
+llrp tag read-tid 192.168.1.100 E20000112233445566778899
+llrp tag write 192.168.1.100 1234 --bank user --data ABCD --dry-run
+llrp gpi status 192.168.1.100
+llrp gpo list 192.168.1.100
+llrp gpo set 192.168.1.100 1 on --yes
+```
+
+These commands accept --port, --llrp, --vendor and --output json|table after the host, default to JSON, and use the same device handlers as the interactive shell. JSON output is a single document containing success, exitCode and command/data or error/message. Exit codes: 0 success, 1 runtime or unsuccessful device operation, 2 usage, 3 validation. Configuration edit requires the interactive shell. Dry-run connects to the reader but does not write a tag. The previous inventory/status/caps and offline output contracts remain unchanged for now.
+
+### 快捷设备配置与盘点草稿
+
+```text
+configuration get keepalive
+configuration set keepalive 5000 --yes
+configuration set keepalive off --yes
+configuration get antenna 1
+configuration set antenna 1 --power-index 80 --yes
+configuration set antenna 1 --sensitivity-index 2 --yes
+configuration set antenna 1 --power-index 80 --hop-table 1 --channel 1 --yes
+configuration get events
+configuration get event gpi
+configuration set event gpi on --yes
+configuration set hold-events on --yes
+inventory get
+inventory set --antennas 1,2 --session 2 --population 128
+inventory set --mode 1000 --tari 6250 --report-every 10
+inventory save reader.json
+inventory prepare
+inventory start
+```
+
+支持的事件：hopping、gpi、rospec、buffer-warning、reader-exception、rf-survey、aispec、antenna、connection-attempt、connection-close。设备 set 必须以 --yes 确认。其实际语义为读取 SDK 可表示的设备配置、合并、校验、完整配置下发，并不是原子的设备局部更新。功率、灵敏度均为能力表索引，不是 dBm；若读回缺少 RF transmitter 的三个必需字段，需要明确给出 --power-index、--hop-table、--channel。未知或 SDK 无法表示的厂商参数没有完整保留保证。
+
+盘点 get/set/save 针对本地草稿，默认从已提交 intent 或 SDK 默认值初始化；不修改设备配置或 ROSpec。set 对整个合并后的草稿校验；选择部分天线时，删除不再选中的天线的 RF 覆盖配置。prepare 部署草稿但不启动；有未部署草稿时，start/restart 不得隐式启动旧图。显式 prepare/start --defaults 或 --settings <file> 成功后替换草稿。断开、重连及 clear 清理本地草稿。
+
+单次调用示例：llrp configuration set 192.168.1.100 keepalive 5000 --yes；llrp configuration get 192.168.1.100 keepalive。支持共同连接参数及 JSON 输出。inventory set 是交互式会话草稿操作，不是跨进程持久状态。
+
+### 专家资源与前台监控
+
+```text
+rospec add --id 100 --antennas 1 --session 2 --yes
+rospec list
+accessspec add --id 101 --rospec 100 --bank tid --word 0 --count 6 --yes
+accessspec list
+rospec enable 100 --yes
+accessspec enable 101 --yes
+rospec start 100 --yes
+monitor live
+rospec stop 100 --yes
+accessspec disable 101 --yes
+rospec disable 100 --yes
+accessspec delete 101 --yes
+rospec delete 100 --yes
+sync
+```
+
+专家资源写操作必须明确提供非零 ID 和末尾的 --yes。AccessSpec add 目前只支持标准只读内存访问定义，默认匹配所有符合关联 ROSpec 条件的标签；创建时为 Disabled，不会自动启用。专家操作可能使 SDK 管理权失效；sync 读取实际 ROSpec/AccessSpec 定义，不清空 DesiredState。
+
+`monitor live 30` 前台监控 30 秒；`monitor frames --type RO_ACCESS_REPORT` 按消息名称过滤实时帧；`monitor live --type KEEPALIVE` 查看心跳。退出监控不会主动停止盘点；连接断开时监控结束。重定向或非 ANSI 终端输出最终统计表，帧历史保留最近 2048 条、实时表格期间延迟输出最多 256 条，发生淘汰时提示。标签计数采用报告的 SeenCount（缺省时计 1），未提供的 RSSI 或天线号显示为未知。
+
+### V3 单次设备命令 JSON 契约
+
+status、caps、inventory、configuration、tag、gpi、gpo 的单次调用默认输出一个 JSON 文档。统一字段如下：
+
+```json
+{
+  "success": true,
+  "command": "configuration get",
+  "exitCode": 0,
+  "data": { "trigger": "Periodic", "intervalMs": 5000 },
+  "error": null
+}
+```
+
+设备操作/校验失败使用相应的非零 exitCode；异常返回 error、message 和可选 detail，资源冲突的 reason、roSpecIds、accessSpecIds 位于 detail 中。status/caps/inventory 的原顶层业务字段移入 data（V3 输出迁移）；例如 data.negotiatedVersion、data.maxNumberOfAntennas、data.tags、data.readerConfigurationApplied。单次盘点增加 data.droppedReports（SDK session 丢失报告数）。退出码 0=成功，1=运行或设备操作失败，2=用法错误，3=校验失败。离线协议 decode 保留自身协议文档格式，不使用设备命令信封。
+
+### Settings 编辑器及应用结果
+
+编辑事件通知时保留并预选已有设置；Review 显示 canonical ReaderSettings 中发生变化的字段路径，不显示具体值（避免意外输出访问密码）。设备天线编辑不会为缺失的跳频表或信道猜测默认值。
+
+`settings apply --defaults --yes --json` 在实际部署及读回成功后输出结构化结果；校验失败或部署异常返回失败结果，不再提前输出 accepted。文件/语法错误仍走交互 Shell 错误提示。带 Inventory 的成功 apply 替换本地未部署草稿；仅配置 apply 不改变草稿和盘点资源。
+
+虚拟设备支持 User Bank 写入与读回，但当前 VirtualTagStore 不支持修改 EPC Bank；EPC 写入命令失败时应检查结果和标签状态，不得将失败或丢失确认当作写入成功。
+
+### 单次盘点取消和清理失败
+
+单次设备命令支持 Ctrl+C 取消；与交互 Shell 的 monitor 不同，单次 inventory 取消后会清理已确认归本次操作管理的盘点资源。清理使用独立的 15 秒取消预算。若成功清理后取消，退出码为 1、error 为 cancelled；若断线、管理权丢失或设备拒绝清理，返回 error=cleanup_unconfirmed、detail.managedInventoryCleared=false，并包含可用的原始操作错误与清理错误。此时不能假定设备已停止或删除资源，应重新连接并 sync 检查实际资源，不自动按保留 ID 删除。强制终止进程或网络/设备故障不能保证远端资源已清除。
+
+### Shell 输入与历史记录
+
+双引号用于带空格的参数，未闭合引号或重复连接选项会报错。补全仅在行尾提供，避免覆盖其他参数。标签访问和 raw 命令不进入持久化历史；旧版历史文件中的敏感数据并非已安全擦除。离线 decode 的 text、summary、json 在交互式和单次调用中采用同一实现。断线后可使用 disconnect 释放旧本地会话；如果停止盘点失败，仍释放本地资源并返回错误，不能据此认定设备端已停止。重连不自动恢复草稿或盘点。

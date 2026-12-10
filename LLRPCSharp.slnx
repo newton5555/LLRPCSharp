@@ -1,4 +1,8 @@
 <Solution>
+  <Folder Name="/samples/">
+    <Project Path="samples/LlrpSdk.Demo/LlrpSdk.Demo.csproj" />
+    <Project Path="samples/LlrpSdk.Demo.WinForms/LlrpSdk.Demo.WinForms.csproj" />
+  </Folder>
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />
     <File Path="Directory.Build.props" />

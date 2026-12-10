@@ -147,8 +147,15 @@ public sealed class ImpinjReaderExtension :
     {
         ArgumentNullException.ThrowIfNull(connection);
         var enableMsg = new IMPINJ_ENABLE_EXTENSIONS(connection.NextMessageId(), []);
-        await connection.TransactAsync<IMPINJ_ENABLE_EXTENSIONS_RESPONSE>(enableMsg, timeout: null, cancellationToken)
+        var response = await connection.TransactAsync<IMPINJ_ENABLE_EXTENSIONS_RESPONSE>(enableMsg, timeout: null, cancellationToken)
             .ConfigureAwait(false);
+        // A correctly typed response is not proof that the reader enabled the extension.
+        var status = response.LLRPStatus;
+        if (status.StatusCode != global::LlrpNet.Protocol.Enumerations.V1_0_1.StatusCode.M_Success)
+        {
+            throw new LlrpReaderOperationException(nameof(IMPINJ_ENABLE_EXTENSIONS),
+                checked((ushort)status.StatusCode), status.ErrorDescription, status);
+        }
     }
 
     /// <inheritdoc />

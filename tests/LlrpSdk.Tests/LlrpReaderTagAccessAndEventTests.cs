@@ -1321,6 +1321,225 @@ public sealed class LlrpReaderTagAccessAndEventTests
         Assert.Null(reader.AppliedInventory);
     }
 
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task ClearSettings_RejectsRoDefinitionChangedDuringCleanup(int changeAtQuery)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        var resources = ConfigureManagementSuccessResponses(transport);
+        var responder = transport.OnSendAsync!;
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        var session = await reader.StartInventoryAsync(new InventorySettings(), timeout.Token);
+        int queries = 0;
+        transport.OnSendAsync = (frame, token) =>
+        {
+            if (Registry.DecodeMessage(frame.Span) is V101.GET_ROSPECS && ++queries == changeAtQuery)
+            {
+                var existing = Assert.Single(resources.RoSpecs);
+                resources.Track(new V101.ADD_ROSPEC(0, existing with { Priority = 3 }));
+            }
+            return responder(frame, token);
+        };
+        int before = transport.SentFrames.Count;
+        var conflict = await Assert.ThrowsAsync<LlrpResourceConflictException>(() => reader.ClearInventorySettingsAsync(timeout.Token));
+        Assert.Equal(LlrpResourceConflictReason.DefinitionChanged, conflict.Reason);
+        Assert.Equal((byte)3, Assert.Single(resources.RoSpecs).Priority);
+        var sent = transport.SentFrames.Skip(before).Select(frame => Registry.DecodeMessage(frame)).ToArray();
+        Assert.DoesNotContain(sent, message => message is V101.DELETE_ROSPEC or V101.DISABLE_ROSPEC);
+        if (changeAtQuery == 2) { Assert.DoesNotContain(sent, message => message is V101.STOP_ROSPEC); }
+        Assert.True(session.IsCompleted);
+        Assert.Null(reader.AppliedInventory);
+        Assert.Equal(ReaderResourceMode.StateUnknown, reader.ResourceMode);
+    }
+
+    [Fact]
+    public async Task ClearSettings_RejectsAccessDefinitionChangedBeforeDelete()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        var resources = ConfigureManagementSuccessResponses(transport);
+        var responder = transport.OnSendAsync!;
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        await reader.StartInventoryAsync(new InventorySettings
+        {
+            AttachedData = new AttachedDataOptions { Enabled = true, WordCount = 1 },
+        }, timeout.Token);
+        int queries = 0;
+        transport.OnSendAsync = (frame, token) =>
+        {
+            if (Registry.DecodeMessage(frame.Span) is V101.GET_ACCESSSPECS && ++queries == 3)
+            {
+                var existing = Assert.Single(resources.AccessSpecs);
+                resources.Track(new V101.ADD_ACCESSSPEC(0, existing with { AntennaID = 1 }));
+            }
+            return responder(frame, token);
+        };
+        int before = transport.SentFrames.Count;
+        var conflict = await Assert.ThrowsAsync<LlrpResourceConflictException>(() => reader.ClearInventorySettingsAsync(timeout.Token));
+        Assert.Equal(LlrpResourceConflictReason.DefinitionChanged, conflict.Reason);
+        Assert.Equal((ushort)1, Assert.Single(resources.AccessSpecs).AntennaID);
+        Assert.Single(resources.RoSpecs);
+        Assert.DoesNotContain(transport.SentFrames.Skip(before).Select(frame => Registry.DecodeMessage(frame)),
+            message => message is V101.DELETE_ACCESSSPEC or V101.DELETE_ROSPEC);
+        Assert.Null(reader.AppliedInventory);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Replacement_RejectsDefinitionChangeAfterPreflight(bool plan)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        var resources = ConfigureManagementSuccessResponses(transport);
+        var responder = transport.OnSendAsync!;
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        await reader.PrepareInventoryAsync(new InventorySettings(), timeout.Token);
+        var compiled = await reader.CompileInventoryPlanAsync(new InventorySettings(), timeout.Token);
+        int queries = 0;
+        transport.OnSendAsync = (frame, token) =>
+        {
+            if (Registry.DecodeMessage(frame.Span) is V101.GET_ACCESSSPECS && ++queries == 1)
+            {
+                var old = Assert.Single(resources.RoSpecs);
+                resources.Track(new V101.ADD_ROSPEC(0, old with { Priority = 3 }));
+            }
+            return responder(frame, token);
+        };
+        int before = transport.SentFrames.Count;
+        var error = await Assert.ThrowsAsync<LlrpResourceConflictException>(async () =>
+        {
+            if (plan) { await reader.StartInventoryPlanAsync(compiled, timeout.Token); }
+            else { await reader.PrepareInventoryAsync(new InventorySettings(), timeout.Token); }
+        });
+        Assert.Equal(LlrpResourceConflictReason.DefinitionChanged, error.Reason);
+        Assert.Equal((byte)3, Assert.Single(resources.RoSpecs).Priority);
+        Assert.DoesNotContain(transport.SentFrames.Skip(before).Select(frame => Registry.DecodeMessage(frame)),
+            message => message is V101.STOP_ROSPEC or V101.DISABLE_ROSPEC or V101.DELETE_ROSPEC or V101.ADD_ROSPEC);
+        Assert.Null(reader.AppliedInventory);
+    }
+
+    [Fact]
+    public async Task TemporaryAccess_RejectsDefinitionReplacementAfterDisable()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var cancel = new CancellationTokenSource();
+        var transport = new ScriptedLlrpTransport();
+        var resources = ConfigureManagementSuccessResponses(transport);
+        var responder = transport.OnSendAsync!;
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        await reader.StartAsync(new InventorySettings(), timeout.Token);
+        var enabled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        uint id = 0;
+        transport.OnSendAsync = async (frame, token) =>
+        {
+            var message = Registry.DecodeMessage(frame.Span);
+            await responder(frame, token);
+            if (message is V101.ENABLE_ACCESSSPEC enable)
+            {
+                id = enable.AccessSpecID;
+                enabled.TrySetResult();
+            }
+            if (message is V101.DISABLE_ACCESSSPEC disable && disable.AccessSpecID == id)
+            {
+                var old = Assert.Single(resources.AccessSpecs);
+                resources.Track(new V101.ADD_ACCESSSPEC(0, old with { AntennaID = 1 }));
+            }
+        };
+        var task = reader.ExecuteTagAccessAsync(new ReadTagRequest
+        {
+            Selection = MatchAllSelection(), MemoryBank = TagMemoryBank.Tid, WordCount = 1,
+        }, cancellationToken: cancel.Token);
+        await enabled.Task.WaitAsync(timeout.Token);
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
+        Assert.Equal((ushort)1, Assert.Single(resources.AccessSpecs).AntennaID);
+        Assert.DoesNotContain(transport.SentFrames.Select(frame => Registry.DecodeMessage(frame)),
+            message => message is V101.DELETE_ACCESSSPEC delete && delete.AccessSpecID == id);
+        Assert.Null(reader.AppliedInventory);
+        Assert.Equal(ReaderResourceMode.StateUnknown, reader.ResourceMode);
+    }
+
+    [Theory]
+    [InlineData(false, "ro")]
+    [InlineData(false, "access")]
+    [InlineData(false, "start")]
+    [InlineData(true, "ro")]
+    [InlineData(true, "access")]
+    [InlineData(true, "start")]
+    public async Task Deployment_AppliedButUnacknowledgedMutationRollsBackOnlyAcknowledgedGraph(bool plan, string phase)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        var transport = new ScriptedLlrpTransport();
+        var resources = ConfigureManagementSuccessResponses(transport);
+        var responder = transport.OnSendAsync!;
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        var settings = new InventorySettings
+        {
+            AttachedData = new AttachedDataOptions { Enabled = true, WordCount = 1 },
+        };
+        var compiled = await reader.CompileInventoryPlanAsync(settings, timeout.Token);
+        transport.OnSendAsync = (frame, token) =>
+        {
+            var message = Registry.DecodeMessage(frame.Span);
+            bool lose = phase switch
+            {
+                "ro" => message is V101.ADD_ROSPEC,
+                "access" => message is V101.ADD_ACCESSSPEC,
+                "start" => message is V101.START_ROSPEC,
+                _ => false,
+            };
+            if (lose)
+            {
+                // The reader executes the mutation, but the response never arrives.
+                resources.Track(message);
+                cancel.Cancel();
+                return ValueTask.CompletedTask;
+            }
+            return responder(frame, token);
+        };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        {
+            if (plan) { await reader.StartInventoryPlanAsync(compiled, cancel.Token); }
+            else { await reader.StartInventoryAsync(settings, cancel.Token); }
+        });
+        var sent = transport.SentFrames.Select(frame => Registry.DecodeMessage(frame)).ToArray();
+        Assert.DoesNotContain(sent, message => message is V101.DELETE_ROSPEC { ROSpecID: 0 }
+            or V101.DELETE_ACCESSSPEC { AccessSpecID: 0 });
+        if (phase == "ro")
+        {
+            Assert.Single(resources.RoSpecs);
+            Assert.Empty(resources.AccessSpecs);
+            Assert.Empty(sent.OfType<V101.DELETE_ROSPEC>());
+        }
+        else if (phase == "access")
+        {
+            Assert.Equal(ROSpecState.Disabled, Assert.Single(resources.RoSpecs).CurrentState);
+            Assert.Single(resources.AccessSpecs);
+            Assert.Empty(sent.OfType<V101.DELETE_ACCESSSPEC>());
+            Assert.Empty(sent.OfType<V101.DELETE_ROSPEC>());
+        }
+        else
+        {
+            Assert.Empty(resources.RoSpecs);
+            Assert.Empty(resources.AccessSpecs);
+            Assert.Single(sent.OfType<V101.DELETE_ROSPEC>());
+            Assert.Single(sent.OfType<V101.DELETE_ACCESSSPEC>());
+        }
+        Assert.Null(reader.AppliedInventory);
+        Assert.Equal(ReaderOperationState.Idle, reader.OperationState);
+        Assert.Equal(ReaderResourceMode.StateUnknown, reader.ResourceMode);
+        if (plan) { await reader.ReleaseInventoryPlanAsync(timeout.Token); }
+    }
+
     [Fact]
     public async Task MultiAccessPlan_RollsBackAcknowledgedResourcesOnly()
     {
@@ -1350,8 +1569,10 @@ public sealed class LlrpReaderTagAccessAndEventTests
         };
         int before = transport.SentFrames.Count;
         await Assert.ThrowsAsync<LlrpReaderOperationException>(() => reader.StartInventoryPlanAsync(plan, timeout.Token));
-        Assert.Empty(resources.RoSpecs);
+        Assert.Equal(ROSpecState.Disabled, Assert.Single(resources.RoSpecs).CurrentState);
         Assert.Equal(600u, Assert.Single(resources.AccessSpecs).AccessSpecID);
+        Assert.DoesNotContain(transport.SentFrames.Skip(before).Select(frame => Registry.DecodeMessage(frame)),
+            message => message is V101.DELETE_ROSPEC);
         Assert.Null(reader.AppliedInventory);
         Assert.DoesNotContain(transport.SentFrames.Skip(before).Select(frame => Registry.DecodeMessage(frame)),
             message => message is V101.DELETE_ACCESSSPEC { AccessSpecID: 600 or 0 });
@@ -2350,8 +2571,11 @@ public sealed class LlrpReaderTagAccessAndEventTests
             item => Assert.Equal((ushort)2, Assert.IsType<C1G2Write>(item).OpSpecID));
     }
 
-    [Fact]
-    public async Task ExecuteTagAccessSequenceAsync_ReusesStoppedManagedInventoryAndReturnsAllOperationResults()
+    [Theory]
+    [InlineData("none")]
+    [InlineData("foreign")]
+    [InlineData("duplicate")]
+    public async Task ExecuteTagAccessSequenceAsync_ReusesStoppedManagedInventoryAndReturnsAllOperationResults(string badReport)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var transport = new ScriptedLlrpTransport();
@@ -2389,6 +2613,26 @@ public sealed class LlrpReaderTagAccessAndEventTests
             }
             if (header.MessageType == V101.ENABLE_ACCESSSPEC.MessageType && sequenceAccessSpecId is uint accessSpecId)
             {
+                // A contradictory ROSpec or duplicate requested OpSpec result must not
+                // complete the current access operation, even with the same AccessSpec ID.
+                if (badReport == "foreign")
+                {
+                    var foreign = CreateTagReportData(accessSpecId,
+                        new C1G2ReadOpSpecResult(C1G2ReadResultType.Success, 1, [0x9999]),
+                        new C1G2WriteOpSpecResult(C1G2WriteResultType.Success, 2, 1))
+                        with { ROSpecID = new ROSpecID(uint.MaxValue) };
+                    transport.EnqueueFrame(Registry.EncodeMessage(LlrpProtocolVersion.Version101,
+                        new V101.RO_ACCESS_REPORT(97, [foreign], [], [])));
+                }
+                else if (badReport == "duplicate")
+                {
+                    var duplicate = CreateTagReportData(accessSpecId,
+                        new C1G2ReadOpSpecResult(C1G2ReadResultType.Success, 1, [0x9999]),
+                        new C1G2ReadOpSpecResult(C1G2ReadResultType.Success, 1, [0x1234]),
+                        new C1G2WriteOpSpecResult(C1G2WriteResultType.Success, 2, 1));
+                    transport.EnqueueFrame(Registry.EncodeMessage(LlrpProtocolVersion.Version101,
+                        new V101.RO_ACCESS_REPORT(98, [duplicate], [], [])));
+                }
                 var report = new V101.RO_ACCESS_REPORT(
                     99,
                     [CreateTagReportData(accessSpecId,
@@ -2856,6 +3100,53 @@ public sealed class LlrpReaderTagAccessAndEventTests
         Mask = new byte[] { 0 },
         Data = new byte[] { 0 },
     };
+
+    [Fact]
+    public async Task ThrowingReportContributor_DoesNotFaultConnectionOrPublishPartialFields()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var transport = new ScriptedLlrpTransport();
+        ConfigureManagementSuccessResponses(transport);
+        await using var reader = LlrpReader.CreateBuilder("scripted.local")
+            .WithTransportFactory(_ => transport)
+            .UseReaderExtension(new ThrowingReportExtension())
+            .UseReaderExtension(new GoodReportExtension())
+            .Build();
+        await reader.ConnectAsync(timeout.Token);
+        await using var reports = reader.ReadTagReportsAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
+        transport.EnqueueFrame(Registry.EncodeMessage(LlrpProtocolVersion.Version101,
+            new V101.RO_ACCESS_REPORT(600, [CreateTagReportData(null), CreateTagReportData(null)], [], [])));
+        for (int i = 0; i < 2; i++)
+        {
+            Assert.True(await reports.MoveNextAsync());
+            Assert.Equal("E28011910000000000000001", reports.Current.EpcHex);
+            Assert.False(reports.Current.Extensions.ContainsKey("test.partial"));
+            Assert.Equal(42, reports.Current.Extensions["test.good"]);
+        }
+        Assert.True(reader.IsConnected);
+        await reader.ObserveResourcesAsync(timeout.Token);
+    }
+
+    private sealed class ThrowingReportExtension : LlrpSdk.Extensions.IReaderExtension, LlrpSdk.Extensions.ITagReportContributor
+    {
+        public string Id => "test.throwing-report";
+        public string? MutualExclusionGroup => null;
+        public bool Matches(LlrpSdk.Extensions.ReaderExtensionMatchContext context) => true;
+        public void Contribute(LlrpSdk.Extensions.TagReportContributionContext context, LlrpSdk.Extensions.TagReportExtensionBuilder extensions)
+        {
+            extensions.Add("test.partial", 1);
+            throw new InvalidOperationException("Injected report contributor failure");
+        }
+    }
+
+    private sealed class GoodReportExtension : LlrpSdk.Extensions.IReaderExtension, LlrpSdk.Extensions.ITagReportContributor
+    {
+        public string Id => "test.good-report";
+        public string? MutualExclusionGroup => null;
+        public bool Matches(LlrpSdk.Extensions.ReaderExtensionMatchContext context) => true;
+        public void Contribute(LlrpSdk.Extensions.TagReportContributionContext context, LlrpSdk.Extensions.TagReportExtensionBuilder extensions) =>
+            extensions.Add("test.good", 42);
+    }
 
     private static TagReportData CreateTagReportData(uint? accessSpecId, params ILlrpParameter[] results) => new(
         new EPC_96(new byte[] { 0xE2, 0x80, 0x11, 0x91, 0, 0, 0, 0, 0, 0, 0, 1 }),

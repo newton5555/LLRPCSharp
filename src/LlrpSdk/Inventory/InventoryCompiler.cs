@@ -10,7 +10,8 @@ internal sealed class InventoryCompiler(
     ConnectionCoordinator connection,
     Func<ILlrpProtocolAdapter> adapterFactory,
     Func<ReaderMetadataSnapshot?> metadataFactory,
-    Func<IReaderExtensionCollection> extensionsFactory)
+    Func<IReaderExtensionCollection> extensionsFactory,
+    Func<IEnumerable<IReaderExtension>> registeredExtensionsFactory)
 {
     internal ILlrpParameter CompileRoSpec(InventorySettings settings, uint roSpecId = LlrpReader.ManagedInventoryRoSpecId)
     {
@@ -89,6 +90,8 @@ internal sealed class InventoryCompiler(
     {
         using var callbackScope = connection.EnterExtensionCallback();
 
+        SettingsExtensionActivation.EnsureActive(ReaderSettingsExtensionScope.Inventory,
+            settings.Extensions, registeredExtensionsFactory(), extensionsFactory());
         var values = new InventoryExtensionBuilder();
         var context = new InventoryContributionContext(
             settings,

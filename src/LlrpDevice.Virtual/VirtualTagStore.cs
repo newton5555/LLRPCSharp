@@ -95,12 +95,31 @@ public sealed class VirtualTagStore
         }
     }
 
-    public bool WriteWords(ReadOnlySpan<byte> epc, LlrpTagMemoryBank bank, int pointer, IReadOnlyList<ushort> words)
+    public bool WriteWords(ReadOnlySpan<byte> epc, LlrpTagMemoryBank bank, int pointer, IReadOnlyList<ushort> words) =>
+        WriteWords(epc, bank, pointer, words, out _);
+
+    internal bool WriteWords(ReadOnlySpan<byte> epc, LlrpTagMemoryBank bank, int pointer, IReadOnlyList<ushort> words, out TagObservation? updated)
     {
         lock (_gate)
         {
-            return TryGet(epc, out VirtualTagState tag) && tag.WriteWords(bank, pointer, words);
+            updated = null;
+            if (!TryGet(epc, out VirtualTagState tag) || tag.Killed) { return false; }
+            string oldKey = Convert.ToHexString(epc);
+            if (!tag.WriteWords(bank, pointer, words, key => key == oldKey || !_tags.ContainsKey(key))) { return false; }
+            updated = tag.ToObservation();
+            string newKey = Convert.ToHexString(updated.ElectronicProductCode.Span);
+            if (newKey != oldKey)
+            {
+                _tags.Remove(oldKey);
+                _tags.Add(newKey, tag);
+            }
+            return true;
         }
+    }
+
+    internal T WithLock<T>(Func<T> operation)
+    {
+        lock (_gate) { return operation(); }
     }
 
     public bool BlockErase(ReadOnlySpan<byte> epc, LlrpTagMemoryBank bank, int pointer, int count)
@@ -158,6 +177,8 @@ public sealed class VirtualTagStore
     {
         private readonly VirtualTagDefinition _definition;
         private readonly ushort[] _userMemory;
+        private ushort[] _epcMemory;
+        private ReadOnlyMemory<byte> _epc;
         private readonly Dictionary<LlrpTagMemoryBank, LlrpTagLockPrivilege> _locks = [];
         private bool _selected;
         private readonly bool[] _sessionStateB = new bool[4];
@@ -169,6 +190,11 @@ public sealed class VirtualTagStore
         {
             _definition = definition;
             _userMemory = definition.UserMemory.ToArray();
+            _epc = definition.ElectronicProductCode.ToArray();
+            ushort[] initial = BytesToWords(_epc.Span);
+            _epcMemory = new ushort[Math.Max(33, initial.Length + 2)];
+            _epcMemory[1] = (ushort)(Math.Min(initial.Length, 31) << 11);
+            initial.CopyTo(_epcMemory, 2);
         }
 
         public bool Killed { get; private set; }
@@ -251,7 +277,8 @@ public sealed class VirtualTagStore
 
         public TagObservation ToObservation() => new()
         {
-            ElectronicProductCode = _definition.ElectronicProductCode,
+            ElectronicProductCode = _epc,
+            PcBits = _epcMemory[1],
             Tid = _definition.Tid,
             PeakRssi = _definition.PeakRssi,
             AntennaId = _definition.AntennaId,
@@ -279,11 +306,11 @@ public sealed class VirtualTagStore
             return memory.Skip(pointer).Take(count).ToArray();
         }
 
-        public bool WriteWords(LlrpTagMemoryBank bank, int pointer, IReadOnlyList<ushort> words)
+        public bool WriteWords(LlrpTagMemoryBank bank, int pointer, IReadOnlyList<ushort> words, Func<string, bool> canChangeEpc)
         {
             ArgumentNullException.ThrowIfNull(words);
             if (bank is not (LlrpTagMemoryBank.ElectronicProductCode or LlrpTagMemoryBank.User) ||
-                pointer < 0 || IsWriteLocked(bank))
+                pointer < 0 || words.Count == 0 || IsWriteLocked(bank))
             {
                 return false;
             }
@@ -303,7 +330,17 @@ public sealed class VirtualTagStore
                 return true;
             }
 
-            return false;
+            // PC length determines the observed EPC. CRC word zero is not writable.
+            if (pointer < 1 || pointer > _epcMemory.Length - words.Count || _epc.Length > 62) { return false; }
+            ushort[] next = (ushort[])_epcMemory.Clone();
+            for (int index = 0; index < words.Count; index++) { next[pointer + index] = words[index]; }
+            int length = next[1] >> 11;
+            if (length == 0 || length > next.Length - 2) { return false; }
+            byte[] nextEpc = WordsToBytes(next.AsSpan(2, length));
+            if (!canChangeEpc(Convert.ToHexString(nextEpc))) { return false; }
+            _epcMemory = next;
+            _epc = nextEpc;
+            return true;
         }
 
         public bool BlockErase(LlrpTagMemoryBank bank, int pointer, int count)
@@ -348,7 +385,7 @@ public sealed class VirtualTagStore
         {
             LlrpTagMemoryBank.Reserved => WordsToBytes(new ushort[8]),
             LlrpTagMemoryBank.ElectronicProductCode =>
-                WordsToBytes([0, 0, .. BytesToWords(_definition.ElectronicProductCode.Span)]),
+                WordsToBytes(_epcMemory.AsSpan(0, 2 + _epc.Length / 2)),
             LlrpTagMemoryBank.Tid => _definition.Tid,
             LlrpTagMemoryBank.User => WordsToBytes(_userMemory),
             _ => ReadOnlyMemory<byte>.Empty,
@@ -357,7 +394,7 @@ public sealed class VirtualTagStore
         private ushort[] GetWords(LlrpTagMemoryBank bank) => bank switch
         {
             LlrpTagMemoryBank.Reserved => new ushort[8],
-            LlrpTagMemoryBank.ElectronicProductCode => [0, 0, .. BytesToWords(_definition.ElectronicProductCode.Span)],
+            LlrpTagMemoryBank.ElectronicProductCode => _epcMemory,
             LlrpTagMemoryBank.Tid => BytesToWords(_definition.Tid.Span),
             LlrpTagMemoryBank.User => _userMemory,
             _ => [],

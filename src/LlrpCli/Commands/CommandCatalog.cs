@@ -4,14 +4,18 @@ public enum LiveCommandRoute
 {
     Connect,
     Disconnect,
+    Reconnect,
     Status,
     Capabilities,
     Inventory,
+    Plan,
     Monitor,
     Frames,
     RoSpec,
     AccessSpec,
     Settings,
+    Configuration,
+    Gpio,
     TagAccess,
     Raw,
     Synchronize,
@@ -47,11 +51,12 @@ public static class CommandCatalog
 {
     public static IReadOnlyList<CommandSpec> Commands { get; } =
     [
-        new("connect", LiveCommandRoute.Connect, "connect [host] [port] [--llrp auto|1.0.1|1.1] [--vendor auto|impinj|seuic|none]", "Connect to an LLRP Reader.")
+        new("connect", LiveCommandRoute.Connect, "connect <host> [port] [--llrp auto|1.0.1|1.1|2.0] [--vendor auto|impinj|zebra|seuic|none]", "Connect to an LLRP Reader.")
         {
-            CompletionCandidates = ["--llrp", "--vendor", "auto", "1.0.1", "1.1", "impinj", "seuic", "none"],
+            CompletionCandidates = ["--llrp", "--vendor", "auto", "1.0.1", "1.1", "2.0", "impinj", "zebra", "seuic", "none"],
         },
-        new("disconnect", LiveCommandRoute.Disconnect, "disconnect", "Disconnect current Reader session.", RequiresConnection: true),
+        new("disconnect", LiveCommandRoute.Disconnect, "disconnect", "Disconnect or release the current Reader session."),
+        new("reconnect", LiveCommandRoute.Reconnect, "reconnect", "Connect again using the last endpoint and policies; does not resume inventory."),
         new("status", LiveCommandRoute.Status, "status [--full]", "Show session status; --full refreshes managed settings and resources.")
         {
             CompletionCandidates = ["--full"],
@@ -64,21 +69,37 @@ public static class CommandCatalog
         {
             CompletionCandidates = ["show", "edit", "validate", "apply", "save", "--json", "--raw", "--yes", "--from", "--defaults", "--replace-all"],
         },
-        new("tag", LiveCommandRoute.TagAccess, "tag read|write|lock|kill|erase|sequence <epc> [options]", "Read, write, lock, kill, erase, or sequence tag memory operations.", RequiresConnection: true)
+        new("configuration", LiveCommandRoute.Configuration, LiveConfigurationHandler.Usage, "Query, validate, apply or save device configuration without inventory deployment.", RequiresConnection: true)
         {
-            CompletionCandidates = ["read", "write", "lock", "kill", "erase", "sequence", "--op", "--read", "--write", "--erase", "--lock", "--kill", "--bank", "--word", "--count", "--data", "--privilege", "--target", "--kill-pwd", "--antenna", "--password", "--timeout", "--yes", "user", "tid", "epc", "reserved", "unlock", "perma-lock", "read:tid:0:2", "write:user:0:1234"],
+            CompletionCandidates = ["get", "set", "show", "edit", "validate", "apply", "save", "keepalive", "hold-events", "event", "events", "antenna", "--power-index", "--sensitivity-index", "--hop-table", "--channel", "--json", "--yes"],
         },
-        new("inventory", LiveCommandRoute.Inventory, "inventory start [--defaults|--settings <file>] [--replace-all] [--monitor live|frames|none] [--monitor-duration seconds] | stop | status [--refresh]", "Control managed inventory; --replace-all explicitly replaces foreign resources.")
+        new("gpi", LiveCommandRoute.Gpio, "gpi list|status", "Query reported input port states.", RequiresConnection: true)
         {
-            CompletionCandidates = ["start", "stop", "status", "--defaults", "--settings", "--replace-all", "--monitor", "--monitor-duration", "--refresh", "live", "frames", "none", "30", "60"],
+            CompletionCandidates = ["list", "status"],
         },
-        new("rospec", LiveCommandRoute.RoSpec, "rospec add [--id n] [AISpec options] | list|enable|disable|start|stop|delete [id]", "Expert ROSpec protocol resources; writes are available whenever connected.", RequiresConnection: true)
+        new("gpo", LiveCommandRoute.Gpio, "gpo list | set <port> on|off --yes", "Query or control output ports.", RequiresConnection: true)
         {
-            CompletionCandidates = ["add", "list", "enable", "disable", "start", "stop", "delete", "--id", "--antennas", "--mode", "--tari", "--session", "--population", "all"],
+            CompletionCandidates = ["list", "set", "on", "off", "--yes"],
         },
-        new("accessspec", LiveCommandRoute.AccessSpec, "accessspec list|enable|disable|delete [id]", "Expert AccessSpec protocol resources; writes are available whenever connected.", RequiresConnection: true)
+        new("tag", LiveCommandRoute.TagAccess, "tag read|write|read-tid|write-epc|lock|kill|erase|sequence <epc|tid:hex> [options]", "Read, write, lock, kill, erase, or sequence tag memory operations.", RequiresConnection: true)
         {
-            CompletionCandidates = ["list", "enable", "disable", "delete"],
+            CompletionCandidates = ["read", "write", "read-tid", "write-epc", "lock", "kill", "erase", "sequence", "--op", "--read", "--write", "--erase", "--lock", "--kill", "--bank", "--word", "--count", "--data", "--privilege", "--target", "--kill-pwd", "--antenna", "--password", "--timeout", "--dry-run", "--yes", "user", "tid", "epc", "reserved", "unlock", "perma-lock", "read:tid:0:2", "write:user:0:1234"],
+        },
+        new("inventory", LiveCommandRoute.Inventory, "inventory get | set <options> | save <file> | show | edit | validate <file> | prepare [--defaults|--settings <file>] [--replace-all] | start [--defaults|--settings <file>] [--replace-all] [--monitor live|frames|none] [--monitor-duration seconds] | stop | restart [--monitor live|frames|none] | reports | clear --yes | status [--refresh]", "Prepare or run inventory without applying device configuration; --replace-all explicitly replaces foreign resources.", RequiresConnection: true)
+        {
+            CompletionCandidates = ["get", "set", "save", "--antennas", "--session", "--population", "--mode", "--tari", "--report-every", "--priority", "show", "edit", "validate", "prepare", "start", "stop", "restart", "reports", "clear", "status", "--defaults", "--settings", "--replace-all", "--monitor", "--monitor-duration", "--refresh", "--yes", "live", "frames", "none", "30", "60"],
+        },
+        new("plan", LiveCommandRoute.Plan, LivePlanHandler.Usage, "Compile and run a caller-authored Plan with explicit resource lifetime.", RequiresConnection: true)
+        {
+            CompletionCandidates = ["compile", "show", "start", "stop", "release", "clear", "--retain", "--yes"],
+        },
+        new("rospec", LiveCommandRoute.RoSpec, LiveExpertHandler.RoUsage, "Expert ROSpec protocol resources; writes are available whenever connected.", RequiresConnection: true)
+        {
+            CompletionCandidates = ["add", "list", "enable", "disable", "start", "stop", "delete", "--id", "--antennas", "--mode", "--tari", "--session", "--population", "all", "--yes"],
+        },
+        new("accessspec", LiveCommandRoute.AccessSpec, LiveExpertHandler.AccessUsage, "Expert AccessSpec protocol resources; writes are available whenever connected.", RequiresConnection: true)
+        {
+            CompletionCandidates = ["list", "add", "enable", "disable", "delete", "--id", "--rospec", "--bank", "--word", "--count", "--yes"],
         },
         new("raw", LiveCommandRoute.Raw, "raw send|transact <hex> [--response-type type] --yes", "Send an exact LLRP frame; resource observation may become stale while DesiredState is retained.", RequiresConnection: true),
         new("sync", LiveCommandRoute.Synchronize, "sync", "Refresh the device ROSpec/AccessSpec snapshot without clearing DesiredState.", RequiresConnection: true),
@@ -89,7 +110,7 @@ public static class CommandCatalog
         new("inspect", LiveCommandRoute.Inspect, "inspect <hex>", "Inspect basic header of an LLRP hexadecimal payload."),
         new("decode", LiveCommandRoute.Decode, "decode <hex-or-pcapng> [--output text|summary|json] [--message-type NUMBER]", "Decode an LLRP hex frame or a .pcapng capture file into a parameter tree; --message-type filters by command code."),
         new("validate", LiveCommandRoute.Validate, "validate <hex>", "Validate structural integrity of an LLRP payload."),
-        new("encode", LiveCommandRoute.Encode, "encode <message-type-or-json>", "Encode message template to hex."),
+        new("encode", LiveCommandRoute.Encode, "encode <message-name> [--llrp VERSION] [--message-id ID] [--rospec-id ID] [--requested-data DATA]", "Encode message template to hex."),
         new("monitor", LiveCommandRoute.Monitor, "monitor [live|frames] [duration-sec] [--type MessageName]", "Foreground monitor for tags or raw LLRP frames; Ctrl+C returns to the prompt.", RequiresConnection: true)
         {
             CompletionCandidates = ["live", "frames", "none", "--type", "KEEPALIVE", "RO_ACCESS_REPORT", "GET_READER_CAPABILITIES_RESPONSE", "GET_READER_CONFIG_RESPONSE", "KEEPALIVE_ACK"],
@@ -131,11 +152,12 @@ public static class CommandCatalog
 
     /// <summary>
     /// Returns completion suggestions for the current input, taking connection state into account.
-    /// The <paramref name="cursor"/> parameter is accepted for API symmetry but not currently used for
-    /// intra-token completion; suggestions are based on the token sequence preceding the trailing space.
+    /// Completion is available at the end of input only; the <paramref name="cursor"/> parameter prevents
+    /// mid-line completion from replacing an unrelated token.
     /// </summary>
     public static InputAssist Assist(string input, int cursor, bool isConnected)
     {
+        if (cursor != input.Length) { return InputAssist.Empty; }
         if (string.IsNullOrWhiteSpace(input))
         {
             return isConnected
@@ -170,7 +192,7 @@ public static class CommandCatalog
             return InputAssist.Empty;
         }
 
-        if (parts.Length > 1 && spec.CompletionCandidates.Count > 0)
+        if (parts.Length > 1 && !char.IsWhiteSpace(input[^1]) && spec.CompletionCandidates.Count > 0)
         {
             string lastToken = parts[^1].ToLowerInvariant();
             var matches = spec.CompletionCandidates

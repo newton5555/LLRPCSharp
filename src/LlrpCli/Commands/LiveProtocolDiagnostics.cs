@@ -12,11 +12,7 @@ internal static class LiveProtocolDiagnostics
 {
     public static void Inspect(string[] tokens, IAnsiConsole console)
     {
-        if (tokens.Length < 2)
-        {
-            console.MarkupLine("[red]Usage:[/] inspect <hex-frame>");
-            return;
-        }
+        if (tokens.Length != 2) { throw new CliUsageException("Usage: inspect <hex-frame>"); }
 
         OfflineProtocolTool.InspectFrame(tokens[1], console);
     }
@@ -32,8 +28,10 @@ internal static class LiveProtocolDiagnostics
         string target = tokens[1];
         string outputFormat = "text";
         ushort? messageTypeFilter = null;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (int index = 2; index < tokens.Length; index++)
         {
+            if (!seen.Add(tokens[index])) { throw new CliUsageException("Duplicate decode option."); }
             if (index + 1 < tokens.Length && tokens[index].Equals("--output", StringComparison.OrdinalIgnoreCase))
             {
                 outputFormat = tokens[++index];
@@ -46,10 +44,14 @@ internal static class LiveProtocolDiagnostics
                 continue;
             }
 
-            console.MarkupLine("[red]Usage:[/] decode <hex-frame|pcapng-file> [--output text|summary|json] [--message-type NUMBER]");
-            return;
+            throw new CliUsageException("Usage: decode <hex-frame|pcapng-file> [--output text|summary|json] [--message-type NUMBER]");
         }
 
+        outputFormat = outputFormat.ToLowerInvariant();
+        if (outputFormat is not ("text" or "summary" or "json") || messageTypeFilter > 1023)
+        {
+            throw new CliUsageException("Invalid decode output or message type (0..1023).");
+        }
         byte[]? capture = OfflineProtocolTool.TryReadPcapNg(target);
         if (capture is not null)
         {
@@ -57,16 +59,13 @@ internal static class LiveProtocolDiagnostics
             return;
         }
 
-        OfflineProtocolTool.DecodeFrame(target, console);
+        if (messageTypeFilter.HasValue) { throw new CliUsageException("--message-type is supported only for pcapng captures."); }
+        OfflineProtocolTool.DecodeFrame(target, console, outputFormat);
     }
 
     public static void Validate(string[] tokens, IAnsiConsole console)
     {
-        if (tokens.Length < 2)
-        {
-            console.MarkupLine("[red]Usage:[/] validate <hex-frame>");
-            return;
-        }
+        if (tokens.Length != 2) { throw new CliUsageException("Usage: validate <hex-frame>"); }
 
         OfflineProtocolTool.ValidateFrame(tokens[1], console);
     }
@@ -85,11 +84,12 @@ internal static class LiveProtocolDiagnostics
         uint? roSpecId = null;
         string requestedData = "All";
 
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (int index = 2; index < tokens.Length; index += 2)
         {
-            if (index + 1 >= tokens.Length)
+            if (index + 1 >= tokens.Length || !seen.Add(tokens[index]) || tokens[index + 1].StartsWith("--", StringComparison.Ordinal))
             {
-                break;
+                throw new CliUsageException("Missing or duplicate encode option.");
             }
 
             if (tokens[index].Equals("--llrp", StringComparison.OrdinalIgnoreCase))
@@ -111,6 +111,7 @@ internal static class LiveProtocolDiagnostics
             {
                 requestedData = tokens[index + 1];
             }
+            else { throw new CliUsageException("Unknown encode option."); }
         }
 
         string normalizedRequestedData = Helpers.ParseRequestedData(version, requestedData);

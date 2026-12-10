@@ -35,3 +35,7 @@
 # 6. 校验模式（仅检查生成的代码是否最新，不修改磁盘文件，适用于 CI）
 ./tools/Generate-ProtocolCode.ps1 -Verify
 ```
+
+## NuGet consumer acceptance
+
+After packing the four release packages into a local directory, run `./tools/Test-NuGetConsumer.ps1 -PackageDirectory ./artifacts/nupkgs -Version <exact-version>`. The script restores an isolated package-only consumer, runs all three protocol versions and leaves its temporary workspace for inspection. Use `-DependencySource <local-cache-path>` for an offline dependency source. It never publishes packages or connects to hardware.
