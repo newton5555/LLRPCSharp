@@ -22,12 +22,34 @@ internal static class OfflineProtocolTool
         return header;
     }
 
-    public static ILlrpMessage DecodeFrame(string hex, IAnsiConsole console)
+    public static ILlrpMessage DecodeFrame(string hex, IAnsiConsole console, string format = "text", TextWriter? output = null)
     {
         byte[] frame = Helpers.ParseHex(hex);
-        Helpers.DecodeExactHeader(frame);
+        var header = Helpers.DecodeExactHeader(frame);
         ILlrpMessage message = Helpers.CreateRegistry().DecodeMessage(frame);
-        FrameRenderer.RenderDecodedMessage(message, frame, console);
+        switch (format)
+        {
+            case "json":
+                string json = JsonSerializer.Serialize(new
+                {
+                    protocolVersion = (byte)header.Version,
+                    messageType = header.MessageType,
+                    messageId = header.MessageId,
+                    messageLength = header.MessageLength,
+                    model = message.GetType().FullName,
+                    rawHex = Convert.ToHexString(frame),
+                });
+                (output ?? console.Profile.Out.Writer).WriteLine(json);
+                break;
+            case "summary":
+                FrameRenderer.RenderHeader(header, frame.Length, console);
+                break;
+            case "text":
+                FrameRenderer.RenderDecodedMessage(message, frame, console);
+                break;
+            default:
+                throw new CliUsageException("Invalid decode output format.");
+        }
         return message;
     }
 

@@ -10,7 +10,10 @@ public sealed record CapturedFrame(
 public sealed class DelegateFrameObserver : ILlrpFrameObserver
 {
     private readonly Action<CapturedFrame> _onObserve;
-    private readonly List<CapturedFrame> _capturedFrames = new();
+    private readonly Queue<CapturedFrame> _capturedFrames = new();
+    public const int HistoryCapacity = 2048;
+    private long droppedHistoryFrames;
+    public long DroppedHistoryFrames => Interlocked.Read(ref droppedHistoryFrames);
     private readonly object _lock = new();
 
     public DelegateFrameObserver(Action<CapturedFrame> onObserve)
@@ -34,6 +37,7 @@ public sealed class DelegateFrameObserver : ILlrpFrameObserver
         lock (_lock)
         {
             _capturedFrames.Clear();
+            Interlocked.Exchange(ref droppedHistoryFrames, 0);
         }
     }
 
@@ -46,7 +50,12 @@ public sealed class DelegateFrameObserver : ILlrpFrameObserver
 
         lock (_lock)
         {
-            _capturedFrames.Add(frame);
+            if (_capturedFrames.Count == HistoryCapacity)
+            {
+                _capturedFrames.Dequeue();
+                Interlocked.Increment(ref droppedHistoryFrames);
+            }
+            _capturedFrames.Enqueue(frame);
         }
 
         try

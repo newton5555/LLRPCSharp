@@ -39,38 +39,27 @@ public sealed class DecodeCommand : Command<DecodeSettings>
 
     protected override int Execute(CommandContext context, DecodeSettings settings, CancellationToken cancellationToken)
     {
+        string format = settings.Output.Trim().ToLowerInvariant();
+        if (format is not ("json" or "text" or "summary"))
+        {
+            throw new CliUsageException("--output must be json, text, or summary.");
+        }
         byte[]? captureBytes = OfflineProtocolTool.TryReadPcapNg(settings.Hex);
         if (captureBytes is not null)
         {
             ushort? messageTypeFilter = settings.MessageTypeRaw is null
                 ? null
                 : Helpers.ParseUInt16(settings.MessageTypeRaw, "--message-type");
-            OfflineProtocolTool.DecodePcap(settings.Hex, captureBytes, settings.Output, _console, _output, messageTypeFilter);
+            if (messageTypeFilter > 1023) { throw new CliUsageException("--message-type must be 0..1023."); }
+            OfflineProtocolTool.DecodePcap(settings.Hex, captureBytes, format, _console, _output, messageTypeFilter);
             return 0;
         }
 
-        byte[] frame = Helpers.ParseHex(settings.Hex);
-        LlrpMessageHeader header = Helpers.DecodeExactHeader(frame);
-        ILlrpMessage message = Helpers.CreateRegistry().DecodeMessage(frame);
-
-        if (string.Equals(settings.Output, "json", StringComparison.OrdinalIgnoreCase))
+        if (settings.MessageTypeRaw is not null)
         {
-            var decoded = new
-            {
-                protocolVersion = (byte)header.Version,
-                messageType = header.MessageType,
-                messageId = header.MessageId,
-                messageLength = header.MessageLength,
-                model = message.GetType().FullName,
-                rawHex = Convert.ToHexString(frame),
-            };
-
-            _output.WriteLine(JsonSerializer.Serialize(decoded));
+            throw new CliUsageException("--message-type is supported only for pcapng captures.");
         }
-        else
-        {
-            FrameRenderer.RenderDecodedMessage(message, frame, _console);
-        }
+        OfflineProtocolTool.DecodeFrame(settings.Hex, _console, format, _output);
 
         return 0;
     }

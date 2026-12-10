@@ -34,12 +34,16 @@ public sealed class StatusCommandSettings : CommandSettings
 public sealed class StatusCommand : AsyncCommand<StatusCommandSettings>
 {
     private readonly IAnsiConsole console;
+    private readonly TextWriter writer;
 
-    public StatusCommand() : this(AnsiConsole.Console) { }
+    public StatusCommand() : this(AnsiConsole.Console, Console.Out) { }
 
-    public StatusCommand(IAnsiConsole console)
+    public StatusCommand(IAnsiConsole console) : this(console, console.Profile.Out.Writer) { }
+
+    public StatusCommand(IAnsiConsole console, TextWriter writer)
     {
         this.console = console ?? AnsiConsole.Console;
+        this.writer = writer ?? TextWriter.Null;
     }
 
     protected override async Task<int> ExecuteAsync(
@@ -50,8 +54,7 @@ public sealed class StatusCommand : AsyncCommand<StatusCommandSettings>
         string output = settings.Output.Trim().ToLowerInvariant();
         if (output is not ("json" or "table"))
         {
-            console.MarkupLine("[red]--output must be json or table.[/]");
-            return 2;
+            return DeviceJson.Failure(writer, "status", 2, "usage", "--output must be json or table.");
         }
         if (!CliConnectionOptions.TryCreate(
             settings.Host,
@@ -61,21 +64,21 @@ public sealed class StatusCommand : AsyncCommand<StatusCommandSettings>
             out CliConnectionOptions options,
             out string error))
         {
+            if (output == "json") { return DeviceJson.Failure(writer, "status", 2, "usage", error); }
             console.MarkupLine($"[red]{Markup.Escape(error)}[/]");
             return 2;
         }
 
-        await using LlrpReader reader = options.CreateReaderBuilder()
-            .WithConnectTimeout(TimeSpan.FromSeconds(5))
-            .Build();
         try
         {
+            await using LlrpReader reader = options.CreateReaderBuilder()
+                .WithConnectTimeout(TimeSpan.FromSeconds(5))
+                .Build();
             await reader.ConnectAsync(cancellationToken).ConfigureAwait(false);
             var observed = reader.ResourceObservation;
             var runtime = reader.RuntimeState;
             var result = new
             {
-                success = true,
                 host = settings.Host,
                 port = settings.Port,
                 connectionState = reader.ConnectionState.ToString(),
@@ -95,19 +98,21 @@ public sealed class StatusCommand : AsyncCommand<StatusCommandSettings>
             };
             if (output == "json")
             {
-                console.WriteLine(JsonSerializer.Serialize(result, new JsonSerializerOptions { WriteIndented = true }));
+                await reader.DisconnectAsync(cancellationToken);
+                await reader.DisposeAsync();
+                return DeviceJson.Write(writer, "status", DeviceCommandResult.Ok(result));
             }
             else
             {
                 var table = new Table().Border(TableBorder.Rounded);
                 table.AddColumn("[bold]Property[/]");
                 table.AddColumn("[bold]Value[/]");
-                table.AddRow("Host", $"{settings.Host}:{settings.Port}");
+                table.AddRow("Host", Markup.Escape($"{settings.Host}:{settings.Port}"));
                 table.AddRow("LLRP Version", reader.NegotiatedVersion.ToString());
                 table.AddRow("Manufacturer", reader.Identity?.ManufacturerId.ToString() ?? "-");
                 table.AddRow("Model", reader.Identity?.ModelId.ToString() ?? "-");
-                table.AddRow("Firmware", reader.Identity?.FirmwareVersion ?? "-");
-                table.AddRow("Extensions", string.Join(", ", reader.Extensions.Select(static ext => ext.Id)));
+                table.AddRow("Firmware", Markup.Escape(reader.Identity?.FirmwareVersion ?? "-"));
+                table.AddRow("Extensions", Markup.Escape(string.Join(", ", reader.Extensions.Select(static ext => ext.Id))));
                 table.AddRow("Observed Resources", observed.State.ToString());
                 table.AddRow("Foreign Resources", observed.HasForeignResources switch { true => "yes", false => "no", null => "unknown" });
                 console.Write(table);
@@ -118,7 +123,7 @@ public sealed class StatusCommand : AsyncCommand<StatusCommandSettings>
         {
             if (output == "json")
             {
-                console.WriteLine(JsonSerializer.Serialize(new { success = false, error = exception.Message }, new JsonSerializerOptions { WriteIndented = true }));
+                return DeviceJson.Exception(writer, "status", exception);
             }
             else
             {

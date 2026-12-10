@@ -9,6 +9,19 @@ public static class Program
         Console.InputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
-        return new LlrpCliApplication().Run(args, Console.Out, Console.Error);
+        var app = new LlrpCliApplication();
+        bool device = args.Length > 0 && (Commands.OneShotDeviceCommands.Matches(args[0])
+            || args[0].ToLowerInvariant() is "inventory" or "status" or "caps");
+        if (!device) { return app.Run(args, Console.Out, Console.Error); }
+
+        using var cancellation = new CancellationTokenSource();
+        ConsoleCancelEventHandler handler = (_, e) =>
+        {
+            e.Cancel = true;
+            cancellation.Cancel();
+        };
+        Console.CancelKeyPress += handler;
+        try { return app.Run(args, Console.Out, Console.Error, cancellation.Token); }
+        finally { Console.CancelKeyPress -= handler; }
     }
 }

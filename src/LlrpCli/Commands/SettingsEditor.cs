@@ -17,19 +17,22 @@ internal enum EditorResultAction
 
 internal sealed record EditorResult(ReaderSettings Settings, EditorResultAction Action);
 
+internal enum SettingsEditorScope { Full, Configuration, Inventory }
+
 /// <summary>Interactive editor for the canonical SDK settings records.</summary>
-internal sealed class SettingsEditor(IAnsiConsole console, LlrpReader reader)
+internal sealed class SettingsEditor(IAnsiConsole console, LlrpReader reader, SettingsEditorScope scope = SettingsEditorScope.Full)
 {
     public async Task<EditorResult> EditAsync(ReaderSettings source, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(source);
+        source = ProjectScope(source, scope);
         ReaderSettings working = source;
-        SettingsArea? previous = null;
         while (true)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             SettingsArea area = console.Prompt(new SelectionPrompt<SettingsArea>()
                 .Title("[bold yellow]Settings area[/]")
-                .AddChoices(Enum.GetValues<SettingsArea>())
+                .AddChoices(Enum.GetValues<SettingsArea>().Where(IsAreaAvailable))
                 .UseConverter(FormatSettingsArea));
 
             if (area == SettingsArea.Back)
@@ -37,15 +40,13 @@ internal sealed class SettingsEditor(IAnsiConsole console, LlrpReader reader)
                 continue; // Back: return to the area selector; numbered areas above are always reachable
             }
 
-            if (area != SettingsArea.ImportJson && area != SettingsArea.Review)
-            {
-                previous = area;
-            }
-
             switch (area)
             {
                 case SettingsArea.AntennasAndRf:
                     working = EditAntennasAndRf(working);
+                    break;
+                case SettingsArea.DeviceAntennas:
+                    working = EditDeviceAntennas(working);
                     break;
                 case SettingsArea.Singulation:
                     working = EditSingulation(working);
@@ -73,13 +74,16 @@ internal sealed class SettingsEditor(IAnsiConsole console, LlrpReader reader)
                     RenderReviewDiff(source, working);
                     break;
                 case SettingsArea.Validate:
-                    SettingsValidationResult validation = await ManagedSettingsWorkflow
-                        .ValidateAsync(reader, working, cancellationToken)
-                        .ConfigureAwait(false);
+                    SettingsValidationResult validation = await (scope switch
+                    {
+                        SettingsEditorScope.Configuration => reader.ValidateConfigurationAsync(working.Configuration, cancellationToken),
+                        SettingsEditorScope.Inventory => reader.ValidateInventoryAsync(working.Inventory!, cancellationToken),
+                        _ => ManagedSettingsWorkflow.ValidateAsync(reader, working, cancellationToken)
+                    }).ConfigureAwait(false);
                     SettingsRenderer.RenderValidation(console, validation);
                     break;
                 case SettingsArea.ImportJson:
-                    working = ImportJson(working);
+                    working = ProjectScope(ImportJson(working), scope);
                     break;
                 case SettingsArea.ApplyToReader:
                     SettingsRenderer.RenderSummary(console, "Settings to apply", working);
@@ -96,6 +100,22 @@ internal sealed class SettingsEditor(IAnsiConsole console, LlrpReader reader)
         }
     }
 
+    internal static ReaderSettings ProjectScope(ReaderSettings settings, SettingsEditorScope scope) => scope switch
+    {
+        SettingsEditorScope.Configuration => new ReaderSettings { Configuration = settings.Configuration },
+        SettingsEditorScope.Inventory => new ReaderSettings { Inventory = settings.Inventory ?? new InventorySettings() },
+        _ => settings,
+    };
+
+    private bool IsAreaAvailable(SettingsArea area) => scope switch
+    {
+        SettingsEditorScope.Configuration => area is SettingsArea.DeviceAntennas or SettingsArea.ReaderConfiguration
+            or SettingsArea.Review or SettingsArea.Validate or SettingsArea.ImportJson
+            or SettingsArea.ApplyToReader or SettingsArea.SaveToFile or SettingsArea.Discard,
+        SettingsEditorScope.Inventory => area is not (SettingsArea.ReaderConfiguration or SettingsArea.DeviceAntennas),
+        _ => area is not SettingsArea.DeviceAntennas,
+    };
+
     private ReaderSettings ImportJson(ReaderSettings working)
     {
         string path = console.Prompt(new TextPrompt<string>("[grey]JSON settings file path:[/]"));
@@ -103,6 +123,14 @@ internal sealed class SettingsEditor(IAnsiConsole console, LlrpReader reader)
         try
         {
             imported = ManagedSettingsWorkflow.Load(reader, path);
+            if (scope == SettingsEditorScope.Inventory && imported.Inventory is null)
+            {
+                throw new CliUsageException("Imported settings must contain Inventory intent.");
+            }
+            if (scope == SettingsEditorScope.Configuration && imported.Inventory is not null)
+            {
+                throw new CliUsageException("Use a configuration-only file (Inventory must be null).");
+            }
         }
         catch (Exception exception)
         {
@@ -113,17 +141,15 @@ internal sealed class SettingsEditor(IAnsiConsole console, LlrpReader reader)
         return imported;
     }
 
-    private static bool HasChanges(ReaderSettings source, ReaderSettings working) =>
-        !ReferenceEquals(source, working)
-        && (source.Inventory is null) != (working.Inventory is null)
-        || (source.Inventory is not null && working.Inventory is not null && !source.Inventory.Equals(working.Inventory))
-        || (source.Configuration is not null && !source.Configuration.Equals(working.Configuration));
+    private bool HasChanges(ReaderSettings source, ReaderSettings working) =>
+        GetChangedPaths(source, working, ManagedSettingsWorkflow.GetSerializationContributors(reader)).Count != 0;
 
     private static string FormatSettingsArea(SettingsArea area)
     {
         return area switch
         {
             SettingsArea.AntennasAndRf => "1) Antennas and RF",
+            SettingsArea.DeviceAntennas => "Device antenna configuration",
             SettingsArea.Singulation => "2) Singulation",
             SettingsArea.Reports => "3) Reports",
             SettingsArea.Filters => "4) Filters",
@@ -145,6 +171,7 @@ internal sealed class SettingsEditor(IAnsiConsole console, LlrpReader reader)
     private enum SettingsArea
     {
         AntennasAndRf,
+        DeviceAntennas,
         Singulation,
         Reports,
         Filters,
@@ -186,7 +213,9 @@ internal sealed class SettingsEditor(IAnsiConsole console, LlrpReader reader)
 
         var sharedInventoryConfigurations = new List<InventoryAntennaConfiguration>();
         var sharedReaderConfigurations = new List<AntennaConfigurationSettings>();
-        console.MarkupLine("[dim]The RF values below are written identically to reader defaults and the managed Inventory ROSpec.[/]");
+        console.MarkupLine(scope == SettingsEditorScope.Inventory
+            ? "[dim]RF values apply only to Inventory ROSpec; device configuration is unchanged.[/]"
+            : "[dim]The RF values below are written identically to reader defaults and the managed Inventory ROSpec.[/]");
         foreach (ushort antennaId in configuredAntennaIds)
         {
             RenderTxRxHint(antennaId);
@@ -238,8 +267,25 @@ internal sealed class SettingsEditor(IAnsiConsole console, LlrpReader reader)
                 ModeIndex = mode,
                 Tari = tari,
             },
-            Configuration = settings.Configuration with { Antennas = sharedReaderConfigurations },
+            Configuration = scope == SettingsEditorScope.Inventory ? settings.Configuration : settings.Configuration with { Antennas = sharedReaderConfigurations },
         };
+    }
+
+    private ReaderSettings EditDeviceAntennas(ReaderSettings settings)
+    {
+        var existing = settings.Configuration.Antennas.ToDictionary(static antenna => antenna.AntennaId);
+        string ids = console.Prompt(new TextPrompt<string>("[grey]Antenna IDs (all or comma-separated):[/]").DefaultValue("all"));
+        foreach (ushort id in ExpandReaderAntennaIds(ParseAntennaIds(ids)))
+        {
+            RenderTxRxHint(id);
+            var current = existing.GetValueOrDefault(id) ?? new AntennaConfigurationSettings { AntennaId = id };
+            ushort? rx = PromptOptionalIndex($"[grey]Antenna {id} Rx sensitivity index:[/]", current.ReceiverSensitivityIndex);
+            ushort? tx = PromptOptionalIndex($"[grey]Antenna {id} Tx power index:[/]", current.TransmitPowerIndex);
+            ushort? hop = tx.HasValue ? PromptOptionalIndex($"[grey]Antenna {id} hop table ID:[/]", current.HopTableId) : null;
+            ushort? channel = tx.HasValue ? PromptOptionalIndex($"[grey]Antenna {id} channel index:[/]", current.ChannelIndex) : null;
+            existing[id] = current with { ReceiverSensitivityIndex = rx, TransmitPowerIndex = tx, HopTableId = hop, ChannelIndex = channel };
+        }
+        return settings with { Configuration = settings.Configuration with { Antennas = existing.Values.OrderBy(static antenna => antenna.AntennaId).ToArray() } };
     }
 
     private void RenderRfModeHint()
@@ -290,45 +336,42 @@ internal sealed class SettingsEditor(IAnsiConsole console, LlrpReader reader)
 
     private void RenderReviewDiff(ReaderSettings source, ReaderSettings working)
     {
-        var changes = new List<string>();
-        if ((source.Inventory is null) != (working.Inventory is null))
-        {
-            changes.Add("Inventory: " + (working.Inventory is null ? "removed" : "added"));
-        }
-        else if (working.Inventory is not null && source.Inventory is not null)
-        {
-            if (source.Inventory.AntennaIds.Count != working.Inventory.AntennaIds.Count
-                || !source.Inventory.AntennaIds.SequenceEqual(working.Inventory.AntennaIds))
-            {
-                changes.Add($"Inventory antennas: {FormatAntennaIds(source.Inventory.AntennaIds)} -> {FormatAntennaIds(working.Inventory.AntennaIds)}");
-            }
-            if (source.Inventory.ModeIndex != working.Inventory.ModeIndex)
-            {
-                changes.Add($"RF ModeIndex: {source.Inventory.ModeIndex} -> {working.Inventory.ModeIndex}");
-            }
-            if (source.Inventory.Tari != working.Inventory.Tari)
-            {
-                changes.Add($"Tari: {source.Inventory.Tari} -> {working.Inventory.Tari}");
-            }
-            if (source.Inventory.AttachedData.Enabled != working.Inventory.AttachedData.Enabled)
-            {
-                changes.Add($"AttachedData: {(source.Inventory.AttachedData.Enabled ? "on" : "off")} -> {(working.Inventory.AttachedData.Enabled ? "on" : "off")}");
-            }
-        }
-        if (source.Configuration.Keepalive.TriggerType != working.Configuration.Keepalive.TriggerType)
-        {
-            changes.Add($"Keepalive trigger: {source.Configuration.Keepalive.TriggerType} -> {working.Configuration.Keepalive.TriggerType}");
-        }
-
+        var changes = GetChangedPaths(source, working, ManagedSettingsWorkflow.GetSerializationContributors(reader));
         if (changes.Count == 0)
         {
             console.MarkupLine("[dim]No changes yet.[/]");
             return;
         }
-        console.MarkupLine("[springgreen2]Changed fields:[/]");
-        foreach (string change in changes)
+        console.MarkupLine("[springgreen2]Changed fields (values omitted to avoid displaying access passwords):[/]");
+        foreach (string path in changes)
         {
-            console.MarkupLine($"  [yellow]- {Markup.Escape(change)}[/]");
+            console.MarkupLine($"  [yellow]- {Markup.Escape(path)}[/]");
+        }
+    }
+
+    internal static IReadOnlyList<string> GetChangedPaths(ReaderSettings source, ReaderSettings working,
+        IEnumerable<IReaderSettingsSerializationContributor>? contributors = null)
+    {
+        using var before = System.Text.Json.JsonDocument.Parse(ReaderSettingsSerializer.SerializeToJson(source, contributors));
+        using var after = System.Text.Json.JsonDocument.Parse(ReaderSettingsSerializer.SerializeToJson(working, contributors));
+        var paths = new List<string>();
+        Compare(before.RootElement, after.RootElement, "");
+        return paths;
+
+        void Compare(System.Text.Json.JsonElement a, System.Text.Json.JsonElement b, string path)
+        {
+            if (System.Text.Json.JsonElement.DeepEquals(a, b)) { return; }
+            if (a.ValueKind == System.Text.Json.JsonValueKind.Object && b.ValueKind == a.ValueKind)
+            {
+                var keys = a.EnumerateObject().Select(p => p.Name).Union(b.EnumerateObject().Select(p => p.Name), StringComparer.Ordinal);
+                foreach (string key in keys)
+                {
+                    string next = path.Length == 0 ? key : path + "." + key;
+                    if (a.TryGetProperty(key, out var av) && b.TryGetProperty(key, out var bv)) { Compare(av, bv, next); }
+                    else { paths.Add(next); }
+                }
+            }
+            else { paths.Add(path.Length == 0 ? "$" : path); }
         }
     }
 
@@ -547,12 +590,17 @@ internal sealed class SettingsEditor(IAnsiConsole console, LlrpReader reader)
             ("Connection close", e => e.ConnectionCloseEventEnabled, (e, v) => e with { ConnectionCloseEventEnabled = v }),
         };
 
-        List<string> selected = console.Prompt(new MultiSelectionPrompt<string>()
+        var prompt = new MultiSelectionPrompt<string>()
             .Title("[bold yellow]Enable events[/]")
             .NotRequired()
             .InstructionsText("[grey]Toggle with Space, confirm with Enter.[/]")
-            .AddChoices(all.Select(static item => item.Item1))
-            .UseConverter(static label => label));
+            .AddChoices(all.Select(static item => item.Label))
+            .UseConverter(static label => label);
+        foreach (var item in all.Where(item => item.Get(current)))
+        {
+            prompt.Select(item.Label);
+        }
+        List<string> selected = console.Prompt(prompt);
 
         var selectedSet = new HashSet<string>(selected, StringComparer.Ordinal);
         EventNotificationConfiguration result = current;

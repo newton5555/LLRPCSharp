@@ -100,13 +100,7 @@ internal static class SettingsRenderer
         console.Write(table);
     }
 
-    public static void RenderApplyResultJson(IAnsiConsole console, SettingsValidationResult validation, bool isConfirmed)
-    {
-        string status = isConfirmed ? (validation.IsValid ? "accepted" : "rejected") : "requested";
-        console.MarkupLine($"[bold]apply.status=[/]{status} valid={validation.IsValid}");
-    }
-
-    public static void RenderApplyImpact(IAnsiConsole console, ReaderSettings settings)
+    public static void RenderApplyImpact(IAnsiConsole console, ReaderSettings settings, bool replaceAll = false)
     {
         if (settings.Inventory is null)
         {
@@ -114,7 +108,9 @@ internal static class SettingsRenderer
             return;
         }
 
-        console.MarkupLine("[yellow]Apply will replace SDK-owned ROSpec/AccessSpec resources, preserve foreign resources, write Reader configuration, and deploy SDK ROSpec 14150 in Disabled state.[/]");
+        console.MarkupLine(replaceAll
+            ? "[yellow]Apply will replace all standard ROSpec/AccessSpec resources, including foreign resources, write Reader configuration, and deploy SDK ROSpec 14150 in Disabled state.[/]"
+            : "[yellow]Apply will replace SDK-owned ROSpec/AccessSpec resources, preserve foreign resources, write Reader configuration, and deploy SDK ROSpec 14150 in Disabled state.[/]");
         if (settings.Inventory.AttachedData.Enabled)
         {
             console.MarkupLine("[yellow]AttachedData also deploys SDK AccessSpec 14151.[/]");

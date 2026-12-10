@@ -16,7 +16,7 @@ public sealed class TerminalLineEditor : IDisposable
         _historyPath = historyPath ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LLRPCSharp", "cli_history.txt");
         _history = LoadHistory(_historyPath)
-            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Where(CanRemember)
             .TakeLast(MaximumHistoryEntries)
             .ToList();
     }
@@ -25,7 +25,7 @@ public sealed class TerminalLineEditor : IDisposable
     {
         if (Console.IsInputRedirected || Console.IsOutputRedirected)
         {
-            Console.Write(prompt);
+            Console.Write(CleanMarkup(prompt));
             return new LineReadResult(Console.ReadLine());
         }
 
@@ -77,7 +77,7 @@ public sealed class TerminalLineEditor : IDisposable
                     cursor = 0;
                     redraw = true;
                 }
-                else if (key.Key == ConsoleKey.Tab && assist.Candidates.Count > 0)
+                else if (key.Key == ConsoleKey.Tab && (assist.Candidates.Count > 0 || completionState is not null))
                 {
                     bool reverse = key.Modifiers.HasFlag(ConsoleModifiers.Shift);
                     if (!reverse && cursor == buffer.Length && !string.IsNullOrEmpty(assist.GhostSuffix))
@@ -140,6 +140,7 @@ public sealed class TerminalLineEditor : IDisposable
                         buffer.Clear();
                         buffer.Append(_history[historyIndex]);
                         cursor = buffer.Length;
+                        redraw = true;
                     }
                     else if (historyIndex == _history.Count - 1)
                     {
@@ -353,7 +354,7 @@ public sealed class TerminalLineEditor : IDisposable
 
     private void Remember(string text)
     {
-        if (string.IsNullOrWhiteSpace(text))
+        if (!CanRemember(text))
         {
             return;
         }
@@ -367,6 +368,19 @@ public sealed class TerminalLineEditor : IDisposable
         }
 
         SaveHistory(_historyPath, _history);
+    }
+
+    internal static bool CanRemember(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) { return false; }
+        try
+        {
+            string[] tokens = LiveCommandParser.Tokenize(text);
+            // Raw frames and tag commands can contain access/kill passwords and tag data.
+            return tokens.Length > 0 && !tokens[0].Equals("tag", StringComparison.OrdinalIgnoreCase)
+                && !tokens[0].Equals("raw", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Commands.CliUsageException) { return false; }
     }
 
     private static List<string> LoadHistory(string path)

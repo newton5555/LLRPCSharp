@@ -21,11 +21,30 @@ public sealed class LlrpCliApplication
     public int Run(
         IReadOnlyList<string> args,
         TextWriter output,
-        TextWriter error)
+        TextWriter error) => Run(args, output, error, CancellationToken.None);
+
+    internal int Run(IReadOnlyList<string> args, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
+
+        if (args.Count == 1 && args[0] == "--version")
+        {
+            output.WriteLine(CliVersion.Display);
+            return 0;
+        }
+
+        if (args.Count > 0 && OneShotDeviceCommands.Matches(args[0]))
+        {
+            return OneShotDeviceCommands.RunAsync(args, output, error, cancellationToken).GetAwaiter().GetResult();
+        }
+
+        string? deviceCommand = args.Count > 0 && args[0].ToLowerInvariant() is ("status" or "caps" or "inventory")
+            ? args[0].ToLowerInvariant() : null;
+        bool jsonDevice = deviceCommand is not null && !args.Any(a => a is "--help" or "-h")
+            && !args.Select((a, i) => (a, i)).Any(pair => pair.a.Equals("--output", StringComparison.OrdinalIgnoreCase)
+                && pair.i + 1 < args.Count && args[pair.i + 1].Equals("table", StringComparison.OrdinalIgnoreCase));
 
         var console = AnsiConsole.Create(new AnsiConsoleSettings
         {
@@ -58,7 +77,7 @@ public sealed class LlrpCliApplication
                 .WithDescription("Encode standard LLRP messages into hexadecimal format.");
 
             config.AddCommand<InventoryCommand>("inventory")
-                .WithDescription("Connect, apply ReaderSettings, inventory tags, and clean managed resources.");
+                .WithDescription("Connect, prepare inventory, scan tags, and clean managed resources.");
 
             config.AddCommand<StatusCommand>("status")
                 .WithDescription("Connect, report negotiated identity/version/extension status, and disconnect.");
@@ -70,16 +89,37 @@ public sealed class LlrpCliApplication
 
         try
         {
-            return app.Run(args);
+            if (deviceCommand is not null && !args.Any(a => a is "--help" or "-h"))
+            {
+                for (int i = 1; i < args.Count; i++)
+                {
+                    string option = args[i].ToLowerInvariant();
+                    if (option != "--port" && !(deviceCommand == "inventory" && option == "--duration")) { continue; }
+                    if (i + 1 >= args.Count || !int.TryParse(args[i + 1], out int number)
+                        || number <= 0 || option == "--port" && number > 65535)
+                    {
+                        throw new CliUsageException(option == "--port" ? "--port must be between 1 and 65535." : "--duration must be a positive whole number of seconds.");
+                    }
+                    i++;
+                }
+            }
+            int exitCode = app.RunAsync(args, cancellationToken).GetAwaiter().GetResult();
+            if (exitCode == 0 && args.Count == 1 && args[0] is "--help" or "-h")
+            {
+                output.WriteLine(OneShotDeviceCommands.Help);
+            }
+            return exitCode;
         }
         catch (CommandParseException exception)
         {
+            if (jsonDevice) { return DeviceJson.Failure(output, deviceCommand!, 2, "usage", exception.Message); }
             error.WriteLine(exception.Message);
             error.WriteLine("Run 'llrp --help' for usage.");
             return 2;
         }
         catch (CliUsageException exception)
         {
+            if (jsonDevice) { return DeviceJson.Exception(output, deviceCommand!, exception); }
             error.WriteLine(exception.Message);
             error.WriteLine("Run 'llrp --help' for usage.");
             return 2;
@@ -90,8 +130,15 @@ public sealed class LlrpCliApplication
                 or ArgumentException
                 or LlrpProtocolException)
         {
+            if (jsonDevice) { return DeviceJson.Failure(output, deviceCommand!, 3, "validation", exception.Message); }
             error.WriteLine($"Invalid LLRP input: {exception.Message}");
             return 3;
+        }
+        catch (Exception exception)
+        {
+            if (jsonDevice) { return DeviceJson.Exception(output, deviceCommand!, exception); }
+            error.WriteLine(exception.Message);
+            return 1;
         }
     }
 

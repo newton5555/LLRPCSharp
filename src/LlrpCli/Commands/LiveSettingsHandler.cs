@@ -76,6 +76,10 @@ internal sealed class LiveSettingsHandler(IAnsiConsole console, LiveSessionConte
             {
                 sourceSettings = (await reader.GetDefaultSettingsAsync(cancellationToken).ConfigureAwait(false)).Settings;
             }
+            else if (source.Equals("reader", StringComparison.OrdinalIgnoreCase))
+            {
+                sourceSettings = (await reader.QuerySettingsAsync(cancellationToken).ConfigureAwait(false)).Settings;
+            }
             else
             {
                 sourceSettings = ManagedSettingsWorkflow.Load(reader, source);
@@ -83,7 +87,7 @@ internal sealed class LiveSettingsHandler(IAnsiConsole console, LiveSessionConte
         }
         else
         {
-            throw new CliUsageException("Usage: settings edit [--from defaults|<file>]");
+            throw new CliUsageException("Usage: settings edit [--from reader|defaults|<file>]");
         }
 
         EditorResult result = await new SettingsEditor(console, reader)
@@ -121,8 +125,15 @@ internal sealed class LiveSettingsHandler(IAnsiConsole console, LiveSessionConte
                 return;
             }
             ReaderSettingsSnapshot deployed = await ManagedSettingsWorkflow.ApplyAsync(reader, result.Settings, cancellationToken).ConfigureAwait(false);
+            if (result.Settings.Inventory is not null)
+            {
+                session.InventoryDraft = null;
+                session.InventorySession = null;
+            }
             SettingsRenderer.RenderSummary(console, "Deployed reader settings", deployed.Settings, deployed.Resources.ManagedRoSpecState);
-            console.MarkupLine("[bold springgreen2]✔ Settings applied. Inventory remains Disabled until 'inventory start'.[/]");
+            console.MarkupLine(result.Settings.Inventory is null
+                ? "[green]Device configuration applied; inventory resources unchanged.[/]"
+                : "[green]Settings applied. Inventory remains Disabled until 'inventory start'.[/]");
         }
     }
 
@@ -165,8 +176,10 @@ internal sealed class LiveSettingsHandler(IAnsiConsole console, LiveSessionConte
             .Where(static token => !token.Equals("--replace-all", StringComparison.OrdinalIgnoreCase))
             .ToArray();
 
-        bool hasFile = positional.Length == 1;
-        if (!confirmed || (useDefaults && hasFile) || (!useDefaults && !hasFile))
+        bool hasFile = positional.Length == 1 && !positional[0].StartsWith("--", StringComparison.Ordinal);
+        bool duplicates = tokens.Skip(2).Where(t => t.StartsWith("--", StringComparison.Ordinal))
+            .GroupBy(t => t, StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1);
+        if (duplicates || !confirmed || (useDefaults ? positional.Length != 0 : !hasFile))
         {
             throw new CliUsageException("Usage: settings apply --defaults|<file> --yes [--replace-all] [--json]");
         }
@@ -176,18 +189,25 @@ internal sealed class LiveSettingsHandler(IAnsiConsole console, LiveSessionConte
             : ManagedSettingsWorkflow.Load(reader, positional[0]);
 
         SettingsValidationResult validation = await ManagedSettingsWorkflow.ValidateAsync(reader, settings, cancellationToken).ConfigureAwait(false);
-        if (json)
-        {
-            SettingsRenderer.RenderApplyResultJson(console, validation, isConfirmed: true);
-        }
-        SettingsRenderer.RenderValidation(console, validation);
         if (!validation.IsValid)
         {
-            console.MarkupLine("[bold red]Apply aborted due to validation errors.[/]");
+            if (json)
+            {
+                DeviceJson.Write(console.Profile.Out.Writer, "settings apply", DeviceCommandResult.Validation(validation));
+            }
+            else
+            {
+                SettingsRenderer.RenderValidation(console, validation);
+                console.MarkupLine("[bold red]Apply aborted due to validation errors.[/]");
+            }
             return;
         }
 
-        SettingsRenderer.RenderApplyImpact(console, settings);
+        if (!json)
+        {
+            SettingsRenderer.RenderValidation(console, validation);
+            SettingsRenderer.RenderApplyImpact(console, settings, replaceAll);
+        }
         if (replaceAll && settings.Inventory is null)
         {
             throw new CliUsageException("settings apply --replace-all requires Inventory intent; Inventory=null applies configuration only and does not take over resources.");
@@ -195,9 +215,39 @@ internal sealed class LiveSettingsHandler(IAnsiConsole console, LiveSessionConte
         ResourceTakeoverPolicy takeoverPolicy = replaceAll
             ? ResourceTakeoverPolicy.ReplaceAll
             : ResourceTakeoverPolicy.PreserveForeign;
-        ReaderSettingsSnapshot deployed = await ManagedSettingsWorkflow.DeployAsync(reader, settings, cancellationToken, takeoverPolicy).ConfigureAwait(false);
-        SettingsRenderer.RenderSummary(console, "Applied settings", deployed.Settings, deployed.Resources.ManagedRoSpecState);
-        console.MarkupLine("[bold springgreen2]✔ Settings applied. Inventory remains Disabled until 'inventory start'.[/]");
+        ReaderSettingsSnapshot deployed;
+        try
+        {
+            deployed = await ManagedSettingsWorkflow.DeployAsync(reader, settings, cancellationToken, takeoverPolicy).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (json)
+        {
+            DeviceJson.Exception(console.Profile.Out.Writer, "settings apply", exception);
+            return;
+        }
+        if (settings.Inventory is not null)
+        {
+            session.InventoryDraft = null;
+            session.InventorySession = null;
+        }
+        if (json)
+        {
+            DeviceJson.Write(console.Profile.Out.Writer, "settings apply", DeviceCommandResult.Ok(new
+            {
+                applied = true,
+                inventoryIncluded = settings.Inventory is not null,
+                managedRoSpecState = deployed.Resources.ManagedRoSpecState?.ToString(),
+                takeoverPolicy = takeoverPolicy.ToString(),
+                diagnostics = validation.Diagnostics,
+            }));
+        }
+        else
+        {
+            SettingsRenderer.RenderSummary(console, "Applied settings", deployed.Settings, deployed.Resources.ManagedRoSpecState);
+            console.MarkupLine(settings.Inventory is null
+                ? "[green]Device configuration applied; inventory resources unchanged.[/]"
+                : "[green]Settings applied. Inventory remains Disabled until 'inventory start'.[/]");
+        }
     }
 
     private LlrpReader RequireReader()

@@ -60,162 +60,201 @@ public sealed class LiveCommand : AsyncCommand<LiveSettings>
 
     protected override async Task<int> ExecuteAsync(CommandContext context, LiveSettings settings, CancellationToken cancellationToken)
     {
-        RenderBanner();
-
-        if (!string.IsNullOrWhiteSpace(settings.Host))
+        try
         {
-            if (!CliConnectionOptions.TryCreate(
-                settings.Host,
-                settings.Port,
-                settings.LlrpVersion,
-                settings.Vendor,
-                out CliConnectionOptions options,
-                out string error))
+            RenderBanner();
+
+            if (!string.IsNullOrWhiteSpace(settings.Host))
             {
-                _console.MarkupLine($"[bold red]✖ Invalid connection option:[/] {Markup.Escape(error)}");
-            }
-            else
-            {
-                await ConnectToReaderAsync(options, cancellationToken);
-            }
-        }
-
-        using var editor = new TerminalLineEditor();
-
-        while (!cancellationToken.IsCancellationRequested)
-        {
-            bool isConnected = _session.Reader?.IsConnected == true;
-            string promptState = isConnected
-                ? $"[deepskyblue1 bold]📡 llrp[/] [springgreen2]({_session.Host}:{_session.Port})[/] [bold cyan]>[/]"
-                : "[deepskyblue1 bold]📡 llrp[/] [grey](disconnected)[/] [bold cyan]>[/]";
-
-            LineReadResult readResult = editor.ReadLine(
-                promptState,
-                (text, cursor) => CommandCatalog.Assist(text, cursor, isConnected));
-
-            if (readResult.Text is null)
-            {
-                break;
-            }
-
-            if (readResult.Cancelled || string.IsNullOrWhiteSpace(readResult.Text))
-            {
-                continue;
-            }
-
-            string line = readResult.Text.Trim();
-            string[] tokens = LiveCommandParser.Tokenize(line);
-            if (tokens.Length == 0)
-            {
-                continue;
-            }
-
-            CommandSpec? command = CommandCatalog.Find(tokens[0]);
-            if (command?.Route == LiveCommandRoute.Exit)
-            {
-                _console.MarkupLine("[grey]Exiting live mode... Bye![/]");
-                break;
-            }
-
-            try
-            {
-                if (command is null)
+                if (!CliConnectionOptions.TryCreate(
+                    settings.Host,
+                    settings.Port,
+                    settings.LlrpVersion,
+                    settings.Vendor,
+                    out CliConnectionOptions options,
+                    out string error))
                 {
-                    await HandleUnknownInputAsync(tokens, cancellationToken);
+                    _console.MarkupLine($"[bold red]✖ Invalid connection option:[/] {Markup.Escape(error)}");
                 }
                 else
                 {
-                    switch (command.Route)
+                    await ConnectToReaderAsync(options, cancellationToken);
+                }
+            }
+
+            using var editor = new TerminalLineEditor();
+
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                bool isConnected = _session.Reader?.IsConnected == true;
+                string promptState = isConnected
+                    ? $"[deepskyblue1 bold]📡 llrp[/] [springgreen2]({Markup.Escape(_session.Host ?? "")}:{_session.Port})[/] [bold cyan]>[/]"
+                    : "[deepskyblue1 bold]📡 llrp[/] [grey](disconnected)[/] [bold cyan]>[/]";
+
+                LineReadResult readResult = editor.ReadLine(
+                    promptState,
+                    (text, cursor) => CommandCatalog.Assist(text, cursor, isConnected));
+
+                if (readResult.Text is null)
+                {
+                    break;
+                }
+
+                if (readResult.Cancelled || string.IsNullOrWhiteSpace(readResult.Text))
+                {
+                    continue;
+                }
+
+                string line = readResult.Text.Trim();
+                try
+                {
+                    string[] tokens = LiveCommandParser.Tokenize(line);
+                    if (tokens.Length == 0)
                     {
-                        case LiveCommandRoute.Connect:
-                            await HandleConnectAsync(tokens, cancellationToken);
-                            break;
-                        case LiveCommandRoute.Disconnect:
-                            await _connectionHandler.DisconnectAsync(cancellationToken);
-                            break;
-                        case LiveCommandRoute.Status:
-                            await HandleStatusAsync(tokens, cancellationToken);
-                            break;
-                        case LiveCommandRoute.Capabilities:
-                            await HandleCapsAsync(tokens, cancellationToken);
-                            break;
-                        case LiveCommandRoute.Inventory:
-                            await _inventoryHandler.HandleAsync(tokens, cancellationToken);
-                            break;
-                        case LiveCommandRoute.Monitor:
-                            await _monitorHandler.HandleAsync(tokens, cancellationToken);
-                            break;
-                        case LiveCommandRoute.Frames:
-                            HandleFrames(tokens);
-                            break;
-                        case LiveCommandRoute.RoSpec:
-                            await HandleRospecAsync(tokens, cancellationToken);
-                            break;
-                        case LiveCommandRoute.AccessSpec:
-                            await HandleAccessSpecAsync(tokens, cancellationToken);
-                            break;
-                        case LiveCommandRoute.Settings:
-                            await _settingsHandler.HandleAsync(tokens, cancellationToken);
-                            break;
-                        case LiveCommandRoute.TagAccess:
-                            await _tagAccessHandler.HandleAsync(tokens, cancellationToken);
-                            break;
-                        case LiveCommandRoute.Raw:
-                            await HandleRawAsync(tokens, cancellationToken);
-                            break;
-                        case LiveCommandRoute.Synchronize:
-                            await HandleSynchronizeStateAsync(cancellationToken);
-                            break;
-                        case LiveCommandRoute.Inspect:
-                            LiveProtocolDiagnostics.Inspect(tokens, _console);
-                            break;
-                        case LiveCommandRoute.Decode:
-                            LiveProtocolDiagnostics.Decode(tokens, _console);
-                            break;
-                        case LiveCommandRoute.Validate:
-                            LiveProtocolDiagnostics.Validate(tokens, _console);
-                            break;
-                        case LiveCommandRoute.Encode:
-                            LiveProtocolDiagnostics.Encode(tokens, _console);
-                            break;
-                        case LiveCommandRoute.Clear:
-                            _console.Clear();
-                            RenderBanner();
-                            break;
-                        case LiveCommandRoute.Help:
-                            if (tokens.Length > 1)
-                            {
-                                RenderCommandHelp(tokens[1]);
-                            }
-                            else
-                            {
-                                RenderHelp();
-                            }
-                            break;
-                        default:
-                            throw new InvalidOperationException($"Unsupported live command route '{command.Route}'.");
+                        continue;
+                    }
+
+                    CommandSpec? command = CommandCatalog.Find(tokens[0]);
+                    if (command?.Route == LiveCommandRoute.Exit)
+                    {
+                        if (tokens.Length != 1) { throw new CliUsageException("Usage: exit"); }
+                        _console.MarkupLine("[grey]Exiting live mode... Bye![/]");
+                        break;
+                    }
+
+                    if (command?.RequiresConnection == true && !_session.IsConnected)
+                    {
+                        throw new CliUsageException("Not connected. Run 'connect <host>' first.");
+                    }
+                    if (command is null)
+                    {
+                        await HandleUnknownInputAsync(tokens, cancellationToken);
+                    }
+                    else
+                    {
+                        switch (command.Route)
+                        {
+                            case LiveCommandRoute.Connect:
+                                await HandleConnectAsync(tokens, cancellationToken);
+                                break;
+                            case LiveCommandRoute.Disconnect:
+                                if (tokens.Length != 1) { throw new CliUsageException("Usage: disconnect"); }
+                                await _connectionHandler.DisconnectAsync(cancellationToken);
+                                break;
+                            case LiveCommandRoute.Reconnect:
+                                if (tokens.Length != 1)
+                                {
+                                    throw new CliUsageException("Usage: reconnect");
+                                }
+                                if (await _connectionHandler.ReconnectAsync(cancellationToken))
+                                {
+                                    await HandleStatusAsync(["status"], cancellationToken);
+                                }
+                                break;
+                            case LiveCommandRoute.Status:
+                                await HandleStatusAsync(tokens, cancellationToken);
+                                break;
+                            case LiveCommandRoute.Capabilities:
+                                await HandleCapsAsync(tokens, cancellationToken);
+                                break;
+                            case LiveCommandRoute.Inventory:
+                                await _inventoryHandler.HandleAsync(tokens, cancellationToken);
+                                break;
+                            case LiveCommandRoute.Plan:
+                                await new LivePlanHandler(_console, _session).HandleAsync(tokens, cancellationToken);
+                                break;
+                            case LiveCommandRoute.Monitor:
+                                await _monitorHandler.HandleAsync(tokens, cancellationToken);
+                                break;
+                            case LiveCommandRoute.Frames:
+                                HandleFrames(tokens);
+                                break;
+                            case LiveCommandRoute.RoSpec:
+                                await new LiveExpertHandler(_console, _session).HandleAsync(tokens, cancellationToken);
+                                break;
+                            case LiveCommandRoute.AccessSpec:
+                                await new LiveExpertHandler(_console, _session).HandleAsync(tokens, cancellationToken);
+                                break;
+                            case LiveCommandRoute.Settings:
+                                await _settingsHandler.HandleAsync(tokens, cancellationToken);
+                                break;
+                            case LiveCommandRoute.Configuration:
+                                await new LiveConfigurationHandler(_console, _session).HandleAsync(tokens, cancellationToken);
+                                break;
+                            case LiveCommandRoute.Gpio:
+                                await new LiveGpioHandler(_console, _session).HandleAsync(tokens, cancellationToken);
+                                break;
+                            case LiveCommandRoute.TagAccess:
+                                await _tagAccessHandler.HandleAsync(tokens, cancellationToken);
+                                break;
+                            case LiveCommandRoute.Raw:
+                                await HandleRawAsync(tokens, cancellationToken);
+                                break;
+                            case LiveCommandRoute.Synchronize:
+                                if (tokens.Length != 1) { throw new CliUsageException("Usage: sync"); }
+                                await HandleObserveResourcesAsync(cancellationToken);
+                                break;
+                            case LiveCommandRoute.Inspect:
+                                LiveProtocolDiagnostics.Inspect(tokens, _console);
+                                break;
+                            case LiveCommandRoute.Decode:
+                                LiveProtocolDiagnostics.Decode(tokens, _console);
+                                break;
+                            case LiveCommandRoute.Validate:
+                                LiveProtocolDiagnostics.Validate(tokens, _console);
+                                break;
+                            case LiveCommandRoute.Encode:
+                                LiveProtocolDiagnostics.Encode(tokens, _console);
+                                break;
+                            case LiveCommandRoute.Clear:
+                                if (tokens.Length != 1) { throw new CliUsageException("Usage: clear"); }
+                                _console.Clear();
+                                RenderBanner();
+                                break;
+                            case LiveCommandRoute.Help:
+                                if (tokens.Length > 2) { throw new CliUsageException("Usage: help [command]"); }
+                                if (tokens.Length > 1)
+                                {
+                                    RenderCommandHelp(tokens[1]);
+                                }
+                                else
+                                {
+                                    RenderHelp();
+                                }
+                                break;
+                            default:
+                                throw new InvalidOperationException($"Unsupported live command route '{command.Route}'.");
+                        }
                     }
                 }
-            }
-            catch (LlrpResourceCapacityException exception)
-            {
-                _console.MarkupLine($"[bold red]Resource capacity failed:[/] {Markup.Escape(exception.Message)}");
-                if (exception.TakeoverPolicy == ResourceTakeoverPolicy.PreserveForeign)
+                catch (LlrpResourceConflictException exception)
                 {
-                    _console.MarkupLine("[yellow]Retry the managed command with --replace-all when replacing foreign resources is intended.[/]");
+                    _console.MarkupLine($"[bold red]Resource conflict ({exception.Reason}):[/] {Markup.Escape(exception.Message)}");
+                    _console.MarkupLine($"ROSpec IDs: {string.Join(',', exception.RoSpecIds)}; AccessSpec IDs: {string.Join(',', exception.AccessSpecIds)}");
+                    _console.MarkupLine("[yellow]Inspect actual resources with sync before resolving the conflict.[/]");
                 }
-            }
-            catch (Exception ex)
-            {
-                _console.MarkupLine($"[red]Error:[/] {Markup.Escape(ex.Message)}");
+                catch (LlrpResourceCapacityException exception)
+                {
+                    _console.MarkupLine($"[bold red]Resource capacity failed:[/] {Markup.Escape(exception.Message)}");
+                    if (exception.TakeoverPolicy == ResourceTakeoverPolicy.PreserveForeign)
+                    {
+                        _console.MarkupLine("[yellow]Retry the managed command with --replace-all when replacing foreign resources is intended.[/]");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _console.MarkupLine($"[red]Error:[/] {Markup.Escape(ex.Message)}");
+                }
+
+                _console.WriteLine();
             }
 
-            _console.WriteLine();
+            return 0;
         }
-
-        await _connectionHandler.DisposeAsync();
-
-        return 0;
+        finally
+        {
+            await _connectionHandler.DisposeAsync();
+        }
     }
 
     private async Task HandleUnknownInputAsync(string[] tokens, CancellationToken cancellationToken)
@@ -284,7 +323,7 @@ public sealed class LiveCommand : AsyncCommand<LiveSettings>
         table.AddColumn("[bold grey70]Property[/]");
         table.AddColumn("[bold grey70]Value[/]");
 
-        table.AddRow("Host", $"[cyan1]{_session.Host}:{_session.Port}[/]");
+        table.AddRow("Host", $"[cyan1]{Markup.Escape(_session.Host ?? "")}:{_session.Port}[/]");
         table.AddRow("Connection State", $"[springgreen2]{_session.Reader.ConnectionState}[/]");
         table.AddRow("Connection ID", $"[white]{_session.Reader.ConnectionId}[/]");
         table.AddRow("LLRP Version", $"[white]{_session.Reader.NegotiatedVersion}[/]");
@@ -498,6 +537,10 @@ public sealed class LiveCommand : AsyncCommand<LiveSettings>
 
         IReadOnlyList<CapturedFrame> frames = _session.FrameObserver.CapturedFrames;
         var recent = frames.TakeLast(count).ToList();
+        if (_session.FrameObserver.DroppedHistoryFrames > 0)
+        {
+            _console.MarkupLine($"[yellow]Earlier captured frames evicted: {_session.FrameObserver.DroppedHistoryFrames} (bounded history).[/]");
+        }
 
         var rule = new Rule($"[bold cyan1]Recent {recent.Count} LLRP Message Frames[/]");
         _console.Write(rule);
@@ -507,200 +550,6 @@ public sealed class LiveCommand : AsyncCommand<LiveSettings>
             FrameRenderer.RenderObservedFrame(frame, _console, includeHexDump: true);
             _console.WriteLine();
         }
-    }
-
-    private async Task HandleRospecAsync(string[] tokens, CancellationToken cancellationToken)
-    {
-        if (_session.Reader is null || !_session.Reader.IsConnected)
-        {
-            _console.MarkupLine("[yellow]Not connected. Run 'connect <host>' first.[/]");
-            return;
-        }
-
-        if (tokens.Length < 2)
-        {
-            _console.MarkupLine("[red]Usage:[/] rospec add [[--id n]] [[--antennas id,id|all]] [[--mode n]] [[--tari ns]] [[--session 0..3]] [[--population n]] | list|enable|disable|start|stop|delete [[id]]");
-            return;
-        }
-
-        string subAction = tokens[1].ToLowerInvariant();
-        uint rospecId = 1;
-        if (tokens.Length >= 3 && uint.TryParse(tokens[2], out uint parsedId))
-        {
-            rospecId = parsedId;
-        }
-
-        if (rospecId == LlrpReader.ManagedInventoryRoSpecId && subAction is "enable" or "disable" or "start" or "stop" or "delete")
-        {
-            _console.MarkupLine("[yellow]ROSpec 14150 is SDK-reserved; this expert write will invalidate managed ObservedState while retaining DesiredState.[/]");
-        }
-
-        switch (subAction)
-        {
-            case "add":
-                var existingRoSpecs = await _session.Reader.RoSpecs.GetAllAsync(cancellationToken);
-                ReaderResourceLimits? limits = _session.Reader.Capabilities?.ResourceLimits;
-                if (limits?.MaxNumROSpecs is uint maxRoSpecs && existingRoSpecs.Count >= maxRoSpecs)
-                {
-                    _console.MarkupLine($"[yellow]Cannot add ROSpec: current count {existingRoSpecs.Count} reached advertised limit {maxRoSpecs}. Use managed settings or explicit --replace-all when appropriate.[/]");
-                    return;
-                }
-
-                (uint defaultRoSpecId, InventorySettings defaultSettings) = ParseDefaultRoSpecSettings(tokens);
-                if (defaultRoSpecId == LlrpReader.ManagedInventoryRoSpecId)
-                {
-                    _console.MarkupLine("[yellow]ROSpec 14150 is the managed recognition ID; this expert add will invalidate managed ObservedState while retaining DesiredState.[/]");
-                }
-                _console.MarkupLine($"[grey]Creating disabled SDK-default ROSpec {defaultRoSpecId}...[/]");
-                await _session.Reader.RoSpecs.AddDefaultAsync(defaultRoSpecId, defaultSettings, cancellationToken);
-                _console.MarkupLine($"[bold springgreen2]✔ Default ROSpec {defaultRoSpecId} Created (Disabled).[/] [grey]AISpec: antennas={string.Join(',', defaultSettings.AntennaIds)}, mode/tari={defaultSettings.ModeIndex}/{defaultSettings.Tari}, session/population={defaultSettings.Session}/{defaultSettings.TagPopulationEstimate}.[/]");
-                break;
-            case "list":
-                _console.MarkupLine("[grey]Querying installed ROSpecs...[/]");
-                var rospecs = await _session.Reader.RoSpecs.GetAllAsync(cancellationToken);
-                _console.MarkupLine($"[green]Found {rospecs.Count} ROSpec(s).[/]");
-                break;
-            case "enable":
-                _console.MarkupLine($"[grey]Enabling ROSpec {rospecId}...[/]");
-                await _session.Reader.RoSpecs.EnableAsync(rospecId, cancellationToken);
-                _console.MarkupLine($"[bold springgreen2]✔ ROSpec {rospecId} Enabled![/]");
-                break;
-            case "disable":
-                _console.MarkupLine($"[grey]Disabling ROSpec {rospecId}...[/]");
-                await _session.Reader.RoSpecs.DisableAsync(rospecId, cancellationToken);
-                _console.MarkupLine($"[bold springgreen2]✔ ROSpec {rospecId} Disabled![/]");
-                break;
-            case "start":
-                _console.MarkupLine($"[grey]Starting ROSpec {rospecId}...[/]");
-                await _session.Reader.RoSpecs.StartAsync(rospecId, cancellationToken);
-                _console.MarkupLine($"[bold springgreen2]✔ ROSpec {rospecId} Started![/]");
-                break;
-            case "stop":
-                _console.MarkupLine($"[grey]Stopping ROSpec {rospecId}...[/]");
-                await _session.Reader.RoSpecs.StopAsync(rospecId, cancellationToken);
-                _console.MarkupLine($"[bold springgreen2]✔ ROSpec {rospecId} Stopped![/]");
-                break;
-            case "delete":
-                _console.MarkupLine($"[grey]Deleting ROSpec {rospecId}...[/]");
-                await _session.Reader.RoSpecs.DeleteAsync(rospecId, cancellationToken);
-                _console.MarkupLine($"[bold springgreen2]✔ ROSpec {rospecId} Deleted![/]");
-                break;
-            default:
-                _console.MarkupLine($"[red]Unknown rospec sub-command '{subAction}'.[/]");
-                return;
-        }
-
-        if (subAction is not "list" && _session.Reader.ObservedState == ReaderObservedState.Stale)
-        {
-            _console.MarkupLine("[yellow]ObservedState is stale; DesiredState was retained. Use 'sync' to inspect or managed settings/inventory APIs to take over again.[/]");
-        }
-
-    }
-
-    private static (uint RoSpecId, InventorySettings Settings) ParseDefaultRoSpecSettings(string[] tokens)
-    {
-        uint roSpecId = 1;
-        var settings = new InventorySettings();
-        for (int index = 2; index < tokens.Length; index += 2)
-        {
-            if (index + 1 >= tokens.Length)
-            {
-                throw new CliUsageException($"Missing value for option '{tokens[index]}'.");
-            }
-
-            string option = tokens[index].ToLowerInvariant();
-            string value = tokens[index + 1];
-            switch (option)
-            {
-                case "--id" when uint.TryParse(value, out uint id) && id != 0:
-                    roSpecId = id;
-                    break;
-                case "--antennas": settings = settings with { AntennaIds = ParseRoSpecAntennaIds(value) }; break;
-                case "--mode" when ushort.TryParse(value, out ushort mode): settings = settings with { ModeIndex = mode }; break;
-                case "--tari" when ushort.TryParse(value, out ushort tari): settings = settings with { Tari = tari }; break;
-                case "--session" when byte.TryParse(value, out byte session) && session <= 3: settings = settings with { Session = session }; break;
-                case "--population" when ushort.TryParse(value, out ushort population) && population != 0: settings = settings with { TagPopulationEstimate = population }; break;
-                default: throw new CliUsageException($"Invalid ROSpec add option '{tokens[index]}'.");
-            }
-        }
-
-        return (roSpecId, settings);
-    }
-
-    private static IReadOnlyList<ushort> ParseRoSpecAntennaIds(string value)
-    {
-        if (value.Equals("all", StringComparison.OrdinalIgnoreCase))
-        {
-            return [0];
-        }
-
-        string[] values = value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (values.Length == 0 || !values.All(static item => ushort.TryParse(item, out ushort antennaId) && antennaId != 0))
-        {
-            throw new CliUsageException("--antennas must be all or a comma-separated list of non-zero UInt16 antenna IDs.");
-        }
-
-        return values.Select(static item => ushort.Parse(item)).Distinct().ToArray();
-    }
-
-    private async Task HandleAccessSpecAsync(string[] tokens, CancellationToken cancellationToken)
-    {
-        if (_session.Reader is null || !_session.Reader.IsConnected)
-        {
-            _console.MarkupLine("[yellow]Not connected. Run 'connect <host>' first.[/]");
-            return;
-        }
-
-        if (tokens.Length < 2)
-        {
-            _console.MarkupLine("[red]Usage:[/] accessspec list|enable|disable|delete [[id]]");
-            return;
-        }
-
-        string subAction = tokens[1].ToLowerInvariant();
-        uint accessSpecId = 1;
-        if (tokens.Length >= 3 && uint.TryParse(tokens[2], out uint parsedId))
-        {
-            accessSpecId = parsedId;
-        }
-
-        if (accessSpecId == LlrpReader.ManagedInventoryAttachedDataAccessSpecId && subAction is "enable" or "disable" or "delete")
-        {
-            _console.MarkupLine("[yellow]AccessSpec 14151 is SDK-reserved for managed AttachedData; this expert write will invalidate managed ObservedState while retaining DesiredState.[/]");
-        }
-
-        switch (subAction)
-        {
-            case "list":
-                _console.MarkupLine("[grey]Querying installed AccessSpecs...[/]");
-                var accessSpecs = await _session.Reader.AccessSpecs.GetAllAsync(cancellationToken);
-                _console.MarkupLine($"[green]Found {accessSpecs.Count} AccessSpec(s).[/]");
-                break;
-            case "enable":
-                _console.MarkupLine($"[grey]Enabling AccessSpec {accessSpecId}...[/]");
-                await _session.Reader.AccessSpecs.EnableAsync(accessSpecId, cancellationToken);
-                _console.MarkupLine($"[bold springgreen2]✔ AccessSpec {accessSpecId} Enabled![/]");
-                break;
-            case "disable":
-                _console.MarkupLine($"[grey]Disabling AccessSpec {accessSpecId}...[/]");
-                await _session.Reader.AccessSpecs.DisableAsync(accessSpecId, cancellationToken);
-                _console.MarkupLine($"[bold springgreen2]✔ AccessSpec {accessSpecId} Disabled![/]");
-                break;
-            case "delete":
-                _console.MarkupLine($"[grey]Deleting AccessSpec {accessSpecId}...[/]");
-                await _session.Reader.AccessSpecs.DeleteAsync(accessSpecId, cancellationToken);
-                _console.MarkupLine($"[bold springgreen2]✔ AccessSpec {accessSpecId} Deleted![/]");
-                break;
-            default:
-                _console.MarkupLine("[red]Usage:[/] accessspec list|enable|disable|delete [[id]]");
-                return;
-        }
-
-        if (subAction is not "list" && _session.Reader.ObservedState == ReaderObservedState.Stale)
-        {
-            _console.MarkupLine("[yellow]ObservedState is stale; DesiredState was retained. Use 'sync' to inspect or managed settings/inventory APIs to take over again.[/]");
-        }
-
     }
 
     private async Task HandleRawAsync(string[] tokens, CancellationToken cancellationToken)
@@ -720,7 +569,7 @@ public sealed class LiveCommand : AsyncCommand<LiveSettings>
         string operation = tokens[1].ToLowerInvariant();
         byte[] requestFrame = Helpers.ParseHex(tokens[2]);
         LlrpMessageHeader requestHeader = Helpers.DecodeExactHeader(requestFrame);
-        bool confirmed = tokens.Skip(3).Any(static token => token.Equals("--yes", StringComparison.OrdinalIgnoreCase));
+        bool confirmed = tokens.Skip(3).Count(static token => token.Equals("--yes", StringComparison.OrdinalIgnoreCase)) == 1;
         if (!confirmed)
         {
             throw new CliUsageException(
@@ -767,7 +616,7 @@ public sealed class LiveCommand : AsyncCommand<LiveSettings>
         }
     }
 
-    private async Task HandleSynchronizeStateAsync(CancellationToken cancellationToken)
+    private async Task HandleObserveResourcesAsync(CancellationToken cancellationToken)
     {
         if (_session.Reader is null || !_session.Reader.IsConnected)
         {
@@ -775,9 +624,11 @@ public sealed class LiveCommand : AsyncCommand<LiveSettings>
             return;
         }
 
-        _console.MarkupLine("[grey]Synchronizing reader-managed ROSpec and AccessSpec state...[/]");
-        await _session.Reader.ObserveResourcesAsync(cancellationToken);
-        _console.MarkupLine("[bold springgreen2]✔ Device resource snapshot refreshed; DesiredState was preserved.[/]");
+        _console.MarkupLine("[grey]Observing device ROSpec and AccessSpec definitions...[/]");
+        var snapshot = await _session.Reader.ObserveResourcesAsync(cancellationToken);
+        LiveExpertHandler.RenderResources(_console, "ROSpec", snapshot.RoSpecs);
+        LiveExpertHandler.RenderResources(_console, "AccessSpec", snapshot.AccessSpecs);
+        _console.MarkupLine("[green]Device resource snapshot refreshed; DesiredState was preserved.[/]");
     }
 
     private static ushort? ParseRawResponseType(string[] options)
@@ -797,9 +648,9 @@ public sealed class LiveCommand : AsyncCommand<LiveSettings>
             }
 
             uint parsed = Helpers.ParseUInt32(options[++index], "--response-type");
-            if (parsed > ushort.MaxValue || responseType.HasValue)
+            if (parsed > 1023 || responseType.HasValue)
             {
-                throw new CliUsageException("--response-type must be specified once as a UInt16 value.");
+                throw new CliUsageException("--response-type must be specified once as a 10-bit LLRP message type (0..1023).");
             }
 
             responseType = (ushort)parsed;
@@ -822,7 +673,7 @@ public sealed class LiveCommand : AsyncCommand<LiveSettings>
 
     private void RenderBanner()
     {
-        UpdateWindowTitle(_session.Reader?.IsConnected == true ? $"{_session.Host}:{_session.Port}" : "offline");
+        UpdateWindowTitle(_session.Reader?.IsConnected == true ? $"{Markup.Escape(_session.Host ?? "")}:{_session.Port}" : "offline");
 
         _console.Write(
             new FigletText("LLRPCSharp")
@@ -838,20 +689,20 @@ public sealed class LiveCommand : AsyncCommand<LiveSettings>
             "[grey][cyan1]connect <host> [[port]][/] 连接读写器 (如 [cyan1]connect 192.0.2.10[/])[/]");
         grid.AddRow(
             "[bold deepskyblue1]⚙️ ROSpec 与配置[/]",
-            "[grey][cyan1]rospec list[/] / [cyan1]start[/] / [cyan1]stop[/] / [cyan1]caps[/] / [cyan1]status[/][/]");
+            "[grey][cyan1]configuration get|set|edit[/] / [cyan1]caps[/] / [cyan1]status[/][/]");
         grid.AddRow(
             "[bold yellow1]🏷️ 托管盘点流[/]",
-            "[grey]带 [cyan1]Inventory[/] 的 [cyan1]settings apply <file> --yes[/] 或 [cyan1]settings apply --defaults --yes[/] 部署意图；[cyan1]inventory start|stop[/] 控制托管盘点[/]");
+            "[grey][cyan1]inventory set[/] 修改草稿；[cyan1]inventory prepare[/] 部署；[cyan1]inventory start|stop[/] 控制盘点[/]");
         grid.AddRow(
             "[bold cyan1]📡 被动推流监听[/]",
-            "[grey][cyan1]monitor 10[/] 纯被动接收打印 10 秒 TCP 回调帧[/]");
+            "[grey][cyan1]monitor live 10[/] 显示标签；[cyan1]monitor frames 10[/] 查看协议帧；Ctrl+C 退出监控[/]");
         grid.AddRow(
             "[bold magenta1]🔍 协议诊断工具[/]",
             "[grey][cyan1]inspect <hex>[/] / [cyan1]decode <hex>[/] / [cyan1]frames[/] / [cyan1]help[/][/]");
 
         var panel = new Panel(grid)
         {
-            Header = new PanelHeader($"[bold white on deepskyblue1] 📡 LLRP C# SDK Terminal Studio [/] [grey70]v{GetAssemblyVersion()}[/]", Justify.Center),
+            Header = new PanelHeader($"[bold white on deepskyblue1] 📡 LLRP C# SDK Terminal Studio [/] [grey70]build {CliVersion.Display}[/]", Justify.Center),
             Border = BoxBorder.Rounded,
             BorderStyle = new Style(Color.DeepSkyBlue1),
             Padding = new Padding(1, 0, 1, 0)
@@ -859,12 +710,6 @@ public sealed class LiveCommand : AsyncCommand<LiveSettings>
 
         _console.Write(panel);
         _console.WriteLine();
-    }
-
-    private static string GetAssemblyVersion()
-    {
-        System.Reflection.AssemblyName assembly = typeof(LiveCommand).Assembly.GetName();
-        return assembly.Version?.ToString(3) ?? "0.0.0";
     }
 
     private void RenderHelp()

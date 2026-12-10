@@ -29,9 +29,15 @@ internal sealed record CliConnectionOptions(
             return false;
         }
 
+        if (port is < 1 or > 65535)
+        {
+            error = "Port must be between 1 and 65535.";
+            return false;
+        }
+
         if (!ProtocolVersionPolicyParser.TryParse(llrpVersion, out LlrpProtocolVersionPolicy policy))
         {
-            error = "LLRP version must be auto, 1.0.1, or 1.1.";
+            error = "LLRP version must be auto, 1.0.1, 1.1, or 2.0.";
             return false;
         }
 
