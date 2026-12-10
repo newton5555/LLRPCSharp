@@ -256,17 +256,17 @@ internal sealed partial class DemoForm : Form
             }
         });
         using var setup = Deadline();
-        await RequireEmptyAsync(current, setup.Token);
         (await current.ValidateInventoryAsync(settings, setup.Token)).ThrowIfInvalid();
         ClearTable();
         using var cancel = new CancellationTokenSource();
         scanCancellation = cancel;
         scanning = true; UpdateControls();
-        bool attempted = false;
+        bool started = false;
         try
         {
-            attempted = true;
-            activeSession = await current.StartInventoryAsync(settings, setup.Token);
+            // Dedicated test reader: replace stale resources through the public SDK.
+            activeSession = await current.StartInventoryAsync(settings, ResourceTakeoverPolicy.ReplaceAll, setup.Token);
+            started = true;
             var inventory = activeSession;
             elapsed.Restart();
             cancel.CancelAfter(TimeSpan.FromMilliseconds(milliseconds + 1000));
@@ -298,6 +298,16 @@ internal sealed partial class DemoForm : Form
                 catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
             });
         }
+        catch (LlrpResourceConflictException)
+        {
+            Log("SDK 检测到资源冲突，请检查设备资源。");
+            throw;
+        }
+        catch (LlrpResourceCapacityException)
+        {
+            Log("SDK 检测到资源容量不足，请检查设备能力。");
+            throw;
+        }
         finally
         {
             elapsed.Stop();
@@ -310,23 +320,25 @@ internal sealed partial class DemoForm : Form
             activeSession = null;
             try
             {
-                using var cleanup = Deadline();
-                if (current.IsConnected && current.AppliedInventory is not null)
+                if (!current.IsConnected || current.ResourceMode == ReaderResourceMode.StateUnknown)
                 {
-                    await current.ClearInventorySettingsAsync(cleanup.Token);
+                    throw new InvalidOperationException("连接或 SDK 资源归属未确认，请查询设备资源。");
                 }
 
-                if (attempted)
+                if (started)
                 {
-                    if (!current.IsConnected)
+                    using var cleanup = Deadline();
+                    // Clear only the deployment acknowledged by this SDK session.
+                    if (current.AppliedInventory is not { IsCallerAuthored: false })
                     {
-                        throw new InvalidOperationException("连接已失效，无法确认资源清理。");
+                        throw new InvalidOperationException("SDK 已失去本次盘点资源的归属确认。");
                     }
 
-                    await RequireEmptyAsync(current, cleanup.Token);
+                    await current.ClearInventorySettingsAsync(cleanup.Token);
+                    var remaining = await current.ObserveResourcesAsync(cleanup.Token);
+                    state.Text = $"盘点已结束；本次资源已清理（设备剩余 ROSpec {remaining.RoSpecs.Count} / AccessSpec {remaining.AccessSpecs.Count}）。";
+                    Log(state.Text);
                 }
-                state.Text = "盘点已结束；设备资源为空。";
-                Log(state.Text);
             }
             catch (Exception cleanupError)
             {
@@ -582,8 +594,14 @@ internal sealed partial class DemoForm : Form
             {
                 throw new InvalidOperationException($"No required reports: tags={tagCount}, TID={tidCount}, vendor={vendorCount}; logs={log.Text}");
             }
+            var after = await current.ObserveResourcesAsync();
+            if (after.RoSpecs.Count != 0 || after.AccessSpecs.Count != 0 || current.AppliedInventory is not null)
+            {
+                throw new InvalidOperationException("Dedicated-reader inventory cleanup did not leave empty resources.");
+            }
+
             await ObserveAsync();
-            var result = $"READ_ONLY_OK {endpoint}:{tcpPort}; tags={tagCount}; TID={tidCount}; vendor={vendorCount}; reports={delivered}; SDK dropped={sdkDropped}; empty resources confirmed";
+            var result = $"READ_ONLY_OK {endpoint}:{tcpPort}; tags={tagCount}; TID={tidCount}; vendor={vendorCount}; reports={delivered}; SDK dropped={sdkDropped}; remaining ROSpec={after.RoSpecs.Count}; AccessSpec={after.AccessSpecs.Count}";
             await DisconnectAsync();
             return result;
         }

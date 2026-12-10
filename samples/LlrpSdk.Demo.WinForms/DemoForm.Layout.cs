@@ -21,6 +21,7 @@ internal sealed partial class DemoForm : Form
     private readonly CheckBox serializedTid = new() { Text = "Impinj Serialized TID", AutoSize = true, Margin = new Padding(6, 7, 8, 4) };
     private readonly CheckBox highRssi = new() { Text = "Impinj 高精度 RSSI", AutoSize = true, Margin = new Padding(6, 7, 8, 4) };
     private readonly CheckBox overridePower = new() { Text = "覆盖本次盘点 RF", AutoSize = true, Margin = new Padding(6, 7, 8, 4) };
+    private readonly Label takeoverNotice = LabelOf("仅用于专用测试设备 · 开始盘点将替换全部 ROSpec / AccessSpec");
     private readonly NumericUpDown power = Number(0, 65535, 1);
     private readonly NumericUpDown hop = Number(0, 65535, 1);
     private readonly NumericUpDown channel = Number(0, 65535, 1);
@@ -86,11 +87,14 @@ internal sealed partial class DemoForm : Form
         var subtitle = Hint("SDK Demo  ·  V3 Preview");
         outer.Controls.Add(Flow(title, subtitle), 0, 0);
 
-        var connection = AutoStack(2);
+        var connection = AutoStack(3);
         connection.Controls.Add(Flow(LabelOf("Reader IP"), host, LabelOf("端口"), port, LabelOf("协议"), protocol, LabelOf("厂商"), vendor, connect, disconnect), 0, 0);
         identity.ForeColor = Muted;
         identity.Margin = new Padding(4, 3, 4, 6);
         connection.Controls.Add(Flow(identity), 0, 1);
+        takeoverNotice.ForeColor = Color.FromArgb(150, 90, 20);
+        takeoverNotice.Margin = new Padding(4, 0, 4, 2);
+        connection.Controls.Add(Flow(takeoverNotice), 0, 2);
         outer.Controls.Add(Section("设备连接", connection), 0, 1);
 
         tabs.TabPages.Add(InventoryTab());
@@ -140,7 +144,7 @@ internal sealed partial class DemoForm : Form
                 tabs.SelectedIndex = page;
                 PerformLayout();
                 tabs.SelectedTab!.PerformLayout();
-                foreach (Control control in new Control[] { host, port, protocol, vendor, connect, disconnect, identity, state }.Concat(required[page]))
+                foreach (Control control in new Control[] { host, port, protocol, vendor, connect, disconnect, identity, takeoverNotice, state }.Concat(required[page]))
                 {
                     if (!control.Visible || control.Width < 1 || control.Height < 1)
                     {
