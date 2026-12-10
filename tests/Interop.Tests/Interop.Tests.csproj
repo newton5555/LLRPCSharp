@@ -12,6 +12,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../samples/LlrpSdk.Demo/LlrpSdk.Demo.csproj" />
     <ProjectReference Include="..\..\src\LlrpDevice.Abstractions\LlrpDevice.Abstractions.csproj" />
     <ProjectReference Include="..\..\src\LlrpDevice.Server\LlrpDevice.Server.csproj" />
     <ProjectReference Include="..\..\src\LlrpDevice.Virtual\LlrpDevice.Virtual.csproj" />
