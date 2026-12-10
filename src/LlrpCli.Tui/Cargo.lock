@@ -412,6 +412,7 @@ dependencies = [
  "ratatui",
  "ratatui-core",
  "regex",
+ "serde",
  "serde_json",
  "textwrap",
  "tracing",

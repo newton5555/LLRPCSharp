@@ -16,6 +16,7 @@ xai-ratatui-textarea = { path = "vendor/xai-ratatui-textarea" }
 unicode-width = "=0.2.0"
 ratatui-core = "0.1"
 tui-scrollbar = "0.2"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 nucleo-matcher = { path = "vendor/nucleo-matcher" }

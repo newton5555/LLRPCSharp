@@ -3,7 +3,7 @@
 Status: framework checkpoint; experimental, not a replacement CLI contract.
 Branch feature/v3-tui. The original CLI and frozen SDK remain unchanged.
 The default Rust frontend uses the extracted Grok inline renderer, TextArea,
-ListPane and picker components; the C# child communicates over protocol-v1 NDJSON.
+ListPane and picker components; the C# child communicates over protocol-v2 NDJSON.
 Simulation and a limited SDK connection/inventory mode are implemented. The
 current SDK host is deliberately temporary and is not full CLI parity.
 Inventory is aggregated in the C# host before publication (200 ms snapshots).
@@ -169,3 +169,41 @@ commit on this feature branch.
 - Final checkpoint Windows ConPTY: all nine suites passed, plus a repeat of
   the palette suite (ten successful executions); exit code 0. Default debug
   EXE 7,716,352 bytes, 2026-12-10 09:46:14 local. No physical-reader acceptance.
+
+## Private Host protocol v2
+
+- HostProtocol centralizes request parsing, hello, result and protocol-error emission for both simulated and SDK sessions. The wire protocol is private to the TUI and not the existing one-shot CLI JSON contract. Both frontend and DLL must be rebuilt together; v1 is intentionally rejected.
+- Command requests are {id,command}; id must be positive and strictly increasing. Cancellation is {cancel:id} targeting an existing operation, without allocating a new ID. Commands are limited to 16384 UTF-16 units after trimming; control characters are rejected. Invalid or duplicate request IDs emit protocol_error, never a second correlated result. Host input still uses local Console.ReadLine; it is not an untrusted network transport.
+- Hello is {type:hello,protocol:2,simulated,commands,hints}. Rust rejects absent/duplicate/mismatched hello, waits at most 15 seconds, preserves draft before readiness, validates catalog and deserializes typed events. Individual Host-to-TUI NDJSON lines are capped at 1 MiB; malformed or unterminated events stop the frontend. Protocol errors are separate from ordinary report-stream errors.
+- Result is {type:result,id,code,text,data}, with code one of ok/cancelled/busy/invalid_command/failed; data is null or the typed status record {kind:status,simulated,connected,endpoint,inventory,frames}. Status display is derived from structured data, not parsed from text. Other commands retain human-readable text pending shared CLI business integration. Every sent request, including exit, must have exactly one matching result. SDK failure still clears pending queue; connection cancellation remains explicit and other operations retain safe completion policy.
+- Tests: C# build zero errors/warnings; Rust 291 unit tests passed; direct Test-InlineTuiProtocol.py passed simulation/SDK hello, status, duplicate/invalid IDs, bad command length/control, invalid command, busy, cancel, continued session and exit. All nine Windows ConPTY suites passed including virtual LLRP 1.0.1 connection/inventory, cancellation, output and UI interactions. EXE 8,047,616 bytes, 2026-12-10 10:19:10 remote local time. Two upstream Nucleo lifetime warnings remain. No physical device or cross-platform runtime acceptance; no commit or merge. The temporary SDK command implementation is not full CLI parity.
+
+## Windows x64 launcher and portable publish
+
+- New launcher module locates host/LlrpCli.Host.exe relative to the frontend
+  executable (not the current directory), with framework-dependent DLL
+  fallback. Default mode is SDK with no implicit connection; --sim explicitly
+  selects simulation. --host accepts an executable or DLL for development.
+  The original positional DLL argument remains compatible with the test harness.
+  --help and missing-Host diagnostics work outside an interactive terminal.
+- Windows apphost is spawned without a second console; stdout/stdin remain
+  private NDJSON pipes. A bounded 8 KiB stderr tail is drained and only displayed
+  after terminal restoration on failure. Closing stdin signals shutdown; allow
+  up to 30 seconds for normal host cleanup and terminate only on timeout.
+  A forced OS termination can still bypass SDK graceful resource cleanup.
+- Build with tools/Publish-InlineTui.ps1 (Windows x64, self-contained by default,
+  Release Rust and .NET, no trimming). -Offline uses the local package cache;
+  -RuntimeFrameworkVersion selects an explicit runtime patch. The script builds
+  into a unique staging directory, refuses an existing destination and copies
+  license/notice files. No system PATH, registry, service or SDK API changes.
+- Local package: artifacts/llrp-tui/win-x64-preview/llrp.exe, with host directory.
+  87,979,838 bytes total. For this local preview only, used cached .NET 10.0.12
+  runtime to publish offline; refresh to a current runtime patch before public
+  distribution. No signed installer or full cross-platform package yet.
+- Tests: Rust 293/293; optimized build and self-contained publish succeeded.
+  Test-InlineTuiPackagePty.py relocated the package to a path with spaces,
+  launched from unrelated cwd without dotnet on PATH and with invalid DOTNET_ROOT,
+  verified help/missing host, default SDK and --sim, exact child process path,
+  correlated exit and no surviving child on normal exit or simulated terminal
+  close. Physical reader cleanup on abrupt exit and human double-click visual
+  acceptance not tested. Existing v2 protocol remains unchanged.

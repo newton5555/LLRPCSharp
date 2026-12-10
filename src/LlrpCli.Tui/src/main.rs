@@ -1,8 +1,8 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     env,
-    io::{self, BufRead, BufReader, IsTerminal, Write},
-    process::{Child, Command, Stdio},
+    io::{self, BufReader, IsTerminal, Write},
+    process::{Child, Stdio},
     sync::mpsc,
     thread,
     time::{Duration, Instant},
@@ -23,6 +23,9 @@ use ratatui::{
 use serde_json::{json, Value};
 use xai_ratatui_textarea::{TextArea, TextAreaState};
 mod grok_ui;
+mod protocol;
+mod launcher;
+use protocol::{HostEvent,ResultCode};
 use grok_ui::{Theme, completion, prompt, history_panel, output_log::OutputLog, output_pane::{OutputPane,Route}, queue_pane::{CommandQueue,QueuePane,Route as QueueRoute}, shortcuts::{self,Global}, palette::{Palette,Outcome as PaletteOutcome}, modal::Modal, welcome, activity::{self,Activity}, composer::{Composer,Outcome}};
 #[cfg(feature = "grok-inline")]
 use xai_ratatui_inline::{emit_to_scrollback, with_synchronized_output, Terminal};
@@ -65,16 +68,29 @@ fn view_rows(height: u16, matches: usize, tags: usize) -> (u16, u16) {
 }
 
 struct ChildGuard(Child);
-impl Drop for ChildGuard {
-    fn drop(&mut self) {
-        let until = Instant::now() + Duration::from_millis(750);
-        while matches!(self.0.try_wait(), Ok(None)) && Instant::now() < until {
+impl ChildGuard {
+    fn finish(&mut self, timeout:Duration)->io::Result<()> {
+        // Closing stdin signals EOF, even on abnormal frontend exit.
+        drop(self.0.stdin.take());
+        let until=Instant::now()+timeout;
+        loop{
+            if let Some(status)=self.0.try_wait()?{
+                return if status.success(){Ok(())}else{Err(io::Error::other(format!("Host exited with {status}")))};
+            }
+            if Instant::now()>=until{
+                self.0.kill()?;
+                self.0.wait()?;
+                return Err(io::Error::other("Host did not exit gracefully; terminated"));
+            }
             thread::sleep(Duration::from_millis(25));
         }
-        if matches!(self.0.try_wait(), Ok(None)) {
-            let _ = self.0.kill();
+    }
+}
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        if matches!(self.0.try_wait(),Ok(None)){
+            let _=self.finish(Duration::from_secs(30));
         }
-        let _ = self.0.wait();
     }
 }
 struct RawGuard;
@@ -128,28 +144,46 @@ fn history(t: &mut Term, log: &mut OutputLog, theme:&Theme, text: &str, color: C
     Ok(())
 }
 fn main() -> Result<()> {
+    let Some(options)=launcher::parse(env::args_os().skip(1)).map_err(io::Error::other)? else {
+        println!("{}",launcher::USAGE);
+        return Ok(());
+    };
+    let sdk=options.sdk;
+    let host=launcher::resolve_host(&env::current_exe()?,options.host.as_deref())?;
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err("Interactive terminal required; existing CLI handles redirected output".into());
     }
-    let mut args = env::args().skip(1);
-    let dll = args.next().ok_or("Usage: llrp-tui <path-to-LlrpCli.Host.dll> [--sdk]")?;
-    let sdk = match args.next().as_deref() {
-        None => false,
-        Some("--sdk") => true,
-        _ => return Err("Only --sdk is supported".into()),
-    };
-    if args.next().is_some() { return Err("Unexpected argument".into()); }
-    let mut command = Command::new("dotnet");
-    command.arg(dll);
-    if sdk { command.arg("--sdk"); }
-    let mut child = ChildGuard(command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?);
+    let mut command=launcher::command(&host,sdk);
+    let mut child=ChildGuard(command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+        .spawn().map_err(|e|io::Error::other(format!("Could not start Host {}: {e}",host.display())))?);
+    // Drain diagnostics without allowing the child to write over the inline UI.
+    let stderr=child.0.stderr.take().ok_or("missing child stderr")?;
+    let diagnostics=std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+    let capture=diagnostics.clone();
+    thread::spawn(move||{
+        use std::io::Read;
+        let mut reader=BufReader::new(stderr);
+        let mut chunk=[0u8;1024];
+        while let Ok(n)=reader.read(&mut chunk){
+            if n==0{break;}
+            if let Ok(mut bytes)=capture.lock(){
+                bytes.extend_from_slice(&chunk[..n]);
+                let excess=bytes.len().saturating_sub(8192);
+                bytes.drain(..excess);
+            }
+        }
+    });
     let mut input = child.0.stdin.take().ok_or("missing child stdin")?;
     let output = child.0.stdout.take().ok_or("missing child stdout")?;
-    let (tx, rx) = mpsc::sync_channel::<Value>(256);
+    let (tx, rx) = mpsc::sync_channel::<io::Result<HostEvent>>(256);
     thread::spawn(move || {
-        for line in BufReader::new(output).lines().map_while(std::result::Result::ok) {
-            let value = serde_json::from_str(&line).unwrap_or_else(|_| json!({"type":"error","text":"Invalid host output"}));
-            if tx.send(value).is_err() { return; }
+        let mut reader=BufReader::new(output);
+        loop{
+            match protocol::read_event(&mut reader){
+                Ok(Some(event))=>if tx.send(Ok(event)).is_err(){return;},
+                Ok(None)=>return,
+                Err(e)=>{let _=tx.send(Err(e));return;}
+            }
         }
     });
     println!("LLRPCSharp V3 / INLINE LAB ({}) [{}]", if sdk {"SDK, connect explicitly"} else {"simulated, no device access"}, if cfg!(feature = "grok-inline") { "Grok inline" } else { "Ratatui inline" });
@@ -163,23 +197,32 @@ fn main() -> Result<()> {
     let mut terminal = Terminal::with_options(CrosstermBackend::new(io::stdout()), TerminalOptions { viewport: Viewport::Inline(initial_height) })?;
     let result = run(&mut terminal, &mut input, &rx, sdk);
     drop(input);
+    drop(rx);
     let _ = terminal.clear();
     let _ = terminal.show_cursor();
     drop(terminal);
     drop(raw);
+    let cleanup=child.finish(Duration::from_secs(30));
     println!("LLRP prototype exited.");
-    result
+    if result.is_err()||cleanup.is_err(){
+        if let Ok(bytes)=diagnostics.lock(){
+            if !bytes.is_empty(){eprintln!("Host diagnostic: {}",clean_history(&String::from_utf8_lossy(&bytes)));}
+        }
+    }
+    result?;
+    cleanup?;
+    Ok(())
 }
 fn send(input: &mut impl Write, message: Value) -> io::Result<()> {
     writeln!(input, "{message}")?;
     input.flush()
 }
 fn request(input: &mut impl Write, id: &mut u64, command: &str) -> io::Result<u64> {
-    *id += 1;
+    *id = id.checked_add(1).filter(|v|*v<=i64::MAX as u64).ok_or_else(||io::Error::other("Request ID exhausted"))?;
     send(input, json!({"id":*id,"command":command}))?;
     Ok(*id)
 }
-fn run(t: &mut Term, input: &mut impl Write, rx: &mpsc::Receiver<Value>, sdk: bool) -> Result<()> {
+fn run(t: &mut Term, input: &mut impl Write, rx: &mpsc::Receiver<io::Result<HostEvent>>, sdk: bool) -> Result<()> {
     let mut output_log=OutputLog::default();
     let mut modal=Modal::default();
     let mut last_output_area=Rect::default();
@@ -199,6 +242,8 @@ fn run(t: &mut Term, input: &mut impl Write, rx: &mpsc::Receiver<Value>, sdk: bo
     let mut request_id = 0u64;
     let mut running_monitor = false;
     let mut pending = BTreeSet::<u64>::new();
+    let mut ready=false;
+    let startup=Instant::now();
     let mut diagnostic = None;
     let mut activity:Option<Activity>=None;
     let mut queued=CommandQueue::default();
@@ -215,6 +260,7 @@ fn run(t: &mut Term, input: &mut impl Write, rx: &mpsc::Receiver<Value>, sdk: bo
     let mut last_history_area=Rect::default();
     let mut mouse_captured=false;
     loop {
+        if !ready && startup.elapsed()>Duration::from_secs(15){return Err("Host hello timed out".into());}
         if let Ok(next)=appearances.try_recv(){if appearance!=next{appearance=next;dirty=true;}}
         let displayed_kind=modal.palette().and_then(|p|p.selected_theme()).unwrap_or(themes.kind);
         let next_theme=themes.preview(displayed_kind,appearance);
@@ -233,70 +279,65 @@ fn run(t: &mut Term, input: &mut impl Write, rx: &mpsc::Receiver<Value>, sdk: bo
             return Err("C# host exit acknowledgement timed out".into());
         }
         for _ in 0..64 {
-            let v = match rx.try_recv() {
-                Ok(v) => v,
+            let event = match rx.try_recv() {
+                Ok(v) => v?,
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => return Err("C# host disconnected".into()),
             };
-            match v["type"].as_str() {
-                Some("hello") => {
-                    if v["protocol"].as_i64() != Some(1) || v["simulated"].as_bool() != Some(!sdk) { return Err("Unexpected host protocol".into()); }
-                    commands = v["commands"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
-                    if let Some(map) = v["hints"].as_object() {
-                        hints = map.iter().filter_map(|(k,v)| Some((k.clone(),v.as_str()?.to_owned()))).collect();
+            if !ready && !matches!(event,HostEvent::Hello{..}){return Err("Host event before hello".into());}
+            match event {
+                HostEvent::Hello{protocol,simulated,commands:catalog,hints:descriptions} => {
+                    if ready || protocol != protocol::VERSION || simulated != !sdk {return Err("Unexpected host protocol".into());}
+                    if catalog.len()>1024 || catalog.iter().any(|c|c.is_empty()||c.len()>1024||c.chars().any(char::is_control)){
+                        return Err("Invalid host command catalog".into());
                     }
+                    commands=catalog;hints=descriptions;ready=true;
                     stats=if sdk {"SDK inventory idle"} else {"SIM inventory idle"}.to_string();
                     if let Some(p)=modal.palette_mut(){p.sync_catalog(&commands,&hints);}
                 }
-                Some("inventory") => {
-                    stats = format!("{} | {} | tags {} | reads {} | {}/s", if sdk {"SDK"} else {"SIM"}, if v["running"] == true {"running"} else {"stopped"}, v["unique"], v["total"], v["rate"]);
-                    if v["untracked"].as_u64().unwrap_or(0)>0 || v["dropped"].as_u64().unwrap_or(0)>0 {
-                        stats.push_str(&format!(" | untracked {} / dropped {}", v["untracked"], v["dropped"]));
-                    }
-                    tags = tag_rows(&v["tags"]);
+                HostEvent::Inventory{running,total,unique,rate,tags:rows,untracked,dropped}=>{
+                    stats=format!("{} | {} | tags {unique} | reads {total} | {rate}/s",if sdk{"SDK"}else{"SIM"},if running{"running"}else{"stopped"});
+                    if untracked>0||dropped>0{stats.push_str(&format!(" | untracked {untracked} / dropped {dropped}"));}
+                    tags=tag_rows(&rows);
                 }
-                Some("connection") => { endpoint = if v["connected"] == true { v["endpoint"].as_str().unwrap_or("").to_string() } else { String::new() }; }
-                Some("monitor") => running_monitor = v["frames"] == true,
-                Some("started") => {
-                    if let Some(id)=v["id"].as_u64(){
-                        if sdk {
-                            if let Some(a)=activity.as_mut().filter(|a|a.id==id){
-                                a.cancellable=v["cancellable"]==true;
-                            }
-                        } else {
-                            diagnostic=Some(id);
-                            activity=Some(Activity::new(id,"diagnostic".into(),true));
-                            history(t, &mut output_log, &theme, v["text"].as_str().unwrap_or(""),Color::Cyan)?;
-                        }
+                HostEvent::Connection{connected,endpoint:address}=>{endpoint=if connected{clean_paste(&address)}else{String::new()};}
+                HostEvent::Monitor{frames}=>running_monitor=frames,
+                HostEvent::Started{id,text,cancellable}=>{
+                    if !pending.contains(&id){return Err("Unmatched host start".into());}
+                    if sdk{
+                        if let Some(a)=activity.as_mut().filter(|a|a.id==id){a.cancellable=cancellable;}
+                    }else{
+                        diagnostic=Some(id);
+                        activity=Some(Activity::new(id,"diagnostic".into(),cancellable));
+                        history(t,&mut output_log,&theme,&text,Color::Cyan)?;
                     }
                 }
-                Some("result") => {
-                    let id = v["id"].as_u64().unwrap_or(0);
-                    pending.remove(&id);
-                    if diagnostic == Some(id) { diagnostic = None; }
+                HostEvent::Result{id,code,text,data}=>{
+                    if !pending.remove(&id){return Err("Unmatched or duplicate host result".into());}
+                    if diagnostic==Some(id){diagnostic=None;}
                     if activity.as_ref().is_some_and(|a|a.id==id){activity=None;cancel_hint=None;}
-                    let color = if v["ok"] == false && v["cancelled"] != true { Color::Red } else { Color::Cyan };
-                    history(t, &mut output_log, &theme, v["text"].as_str().unwrap_or(""), color)?;
-                    if sdk && v["ok"]!=true && !queued.is_empty(){queued.clear();modal.close_queue();history(t, &mut output_log, &theme, "Queued commands discarded after unsuccessful operation.",Color::Cyan)?;}
-                    if exiting.is_some_and(|(expected,_)| expected == id) {
-                        if v["ok"]==true{return Ok(());}
+                    let ok=code==ResultCode::Ok;
+                    let color=if !ok&&code!=ResultCode::Cancelled{Color::Red}else{Color::Cyan};
+                    let message=if ok{data.map_or(text,|d|d.status_text())}else{text};
+                    history(t,&mut output_log,&theme,&message,color)?;
+                    if sdk&&!ok&&!queued.is_empty(){queued.clear();modal.close_queue();history(t,&mut output_log,&theme,"Queued commands discarded after unsuccessful operation.",Color::Cyan)?;}
+                    if exiting.is_some_and(|(expected,_)|expected==id){
+                        if ok{return Ok(());}
                         exiting=None;
                     }
                 }
-                Some("notice")=>{history(t, &mut output_log, &theme, v["text"].as_str().unwrap_or(""),Color::Cyan)?;}
-                Some("frame" | "error") => {
-                    history(t, &mut output_log, &theme, v["text"].as_str().unwrap_or(""), if v["type"] == "error" { Color::Red } else { Color::Cyan })?;
-                }
-                _ => {}
+                HostEvent::Notice{text}|HostEvent::Frame{text}=>{history(t,&mut output_log,&theme,&text,Color::Cyan)?;}
+                HostEvent::Error{text}=>{history(t,&mut output_log,&theme,&text,Color::Red)?;}
+                HostEvent::ProtocolError{text}=>{return Err(format!("Host protocol error: {}",clean_history(&text)).into());}
             }
             dirty = true;
         }
-        if sdk && activity.is_none() && exiting.is_none() && modal.queue().is_none_or(|p|!p.editing()){
+        if ready && sdk && activity.is_none() && exiting.is_none() && modal.queue().is_none_or(|p|!p.editing()){
             if let Some(text)=queued.pop_front(){
                 history(t, &mut output_log, &theme, &format!("{}{}",grok_ui::prompt_arrow(),text),Color::White)?;
                 let id=request(input,&mut request_id,&text)?;
                 if text.eq_ignore_ascii_case("exit"){exiting=Some((id,Instant::now()));queued.clear();}
-                else{pending.insert(id);}
+                pending.insert(id);
                 if let Some(p)=modal.queue_mut(){p.sync(&queued);}
                 activity=Some(Activity::new(id,text,false));
                 dirty=true;
@@ -555,6 +596,12 @@ fn run(t: &mut Term, input: &mut impl Write, rx: &mpsc::Receiver<Value>, sdk: bo
                 match composer.key(k,&commands,&hints,top){
                     Outcome::ToggleTags=>show_tags=!show_tags,
                     Outcome::Submit(text)=>{
+                        if !ready{composer.put(&text);dirty=true;continue;}
+                        if text.encode_utf16().count()>MAX_COMMAND_CHARS || text.chars().any(char::is_control){
+                            composer.put(&text);
+                            history(t,&mut output_log,&theme,"Command too long or contains control characters; draft retained.",Color::Red)?;
+                            dirty=true;continue;
+                        }
                         welcome_visible=false;
                         if text=="/theme" || text=="/t" || text.starts_with("/theme ") || text.starts_with("/t "){
                             let name=text.split_once(' ').map_or("",|(_,n)|n.trim());
@@ -577,7 +624,7 @@ fn run(t: &mut Term, input: &mut impl Write, rx: &mpsc::Receiver<Value>, sdk: bo
                         }
                         history(t, &mut output_log, &theme, &format!("{}{}",grok_ui::prompt_arrow(),text),Color::White)?;
                         let id=request(input,&mut request_id,&text)?;
-                        if text.eq_ignore_ascii_case("exit"){exiting=Some((id,Instant::now()));}else{pending.insert(id);}
+                        if text.eq_ignore_ascii_case("exit"){exiting=Some((id,Instant::now()));}pending.insert(id);
                         editor_state=TextAreaState::default();
                     },
                     Outcome::Cancel=>{
@@ -588,7 +635,7 @@ fn run(t: &mut Term, input: &mut impl Write, rx: &mpsc::Receiver<Value>, sdk: bo
                         else if running_monitor{let id=request(input,&mut request_id,"monitor none")?;pending.insert(id);}
                         else{history(t, &mut output_log, &theme, "No active diagnostic or frame monitor; use exit to close",Color::Cyan)?;}
                     },
-                    Outcome::Exit=>{if sdk{queued.clear();modal.close_queue();queued.push_back("exit".into());}else{let id=request(input,&mut request_id,"exit")?;exiting=Some((id,Instant::now()));}},
+                    Outcome::Exit=>{if !ready{return Ok(());}if sdk{queued.clear();modal.close_queue();queued.push_back("exit".into());}else{let id=request(input,&mut request_id,"exit")?;pending.insert(id);exiting=Some((id,Instant::now()));}},
                     Outcome::Changed|Outcome::Ignored=>{},
                 }
                 dirty=true;

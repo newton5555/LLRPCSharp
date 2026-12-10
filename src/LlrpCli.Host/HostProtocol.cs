@@ -1,0 +1,54 @@
+using System.Text.Json;
+
+namespace LlrpCli.Host;
+
+/// <summary>Private, versioned transport. Not the SDK or one-shot CLI JSON contract.</summary>
+internal sealed class HostProtocol
+{
+    public const int Version = 2;
+    public const int MaxCommandChars = 16384;
+    private long lastId;
+
+    internal sealed record Request(long Id, string? Command, bool IsCancel);
+    internal sealed record StatusData(string Kind, bool Simulated, bool Connected, string Endpoint,
+        string Inventory, bool Frames);
+
+    // IDs are positive and strictly increasing for command requests; cancellation
+    // references an existing ID and never allocates a new one.
+    public Request Parse(string line)
+    {
+        using var doc = JsonDocument.Parse(line);
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            throw new FormatException("Expected a request object.");
+        }
+        var fields = root.EnumerateObject().ToArray();
+        if (fields.Length == 1 && root.TryGetProperty("cancel", out var cancel) &&
+            cancel.TryGetInt64(out long target) && target > 0)
+        {
+            return new(target, null, true);
+        }
+        if (fields.Length != 2 || !root.TryGetProperty("id", out var idValue) ||
+            !idValue.TryGetInt64(out long id) || id <= lastId ||
+            !root.TryGetProperty("command", out var value) || value.ValueKind != JsonValueKind.String)
+        {
+            throw new FormatException("Invalid request or non-increasing request ID.");
+        }
+        string command = value.GetString()!.Trim();
+        if (command.Length == 0 || command.Length > MaxCommandChars || command.Any(char.IsControl))
+        {
+            throw new FormatException("Invalid command length or control character.");
+        }
+        lastId = id;
+        return new(id, command, false);
+    }
+
+    public static object Hello(bool simulated, IReadOnlyDictionary<string, string> hints) =>
+        new { type = "hello", protocol = Version, simulated, commands = hints.Keys, hints };
+
+    public static object Result(long id, string code, string text, StatusData? data = null) =>
+        new { type = "result", id, code, text, data };
+
+    public static object InvalidRequest() => new { type = "protocol_error", text = "Invalid host request" };
+}

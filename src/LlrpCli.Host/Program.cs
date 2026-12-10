@@ -13,6 +13,8 @@ if (args.Length != 0)
 }
 
 // Experimental transport only. No physical reader or SDK operations.
+var protocol = new HostProtocol();
+var jsonOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 var gate = new object();
 var state = new object();
 var running = false;
@@ -37,7 +39,7 @@ void Send(object message)
 {
     lock (gate)
     {
-        Console.WriteLine(JsonSerializer.Serialize(message));
+        Console.WriteLine(JsonSerializer.Serialize(message, jsonOptions));
         Console.Out.Flush();
     }
 }
@@ -56,7 +58,7 @@ void InventorySnapshot()
     Send(new { type = "inventory", running, total, unique, rate = running ? 360 : 0, tags });
 }
 using var shutdown = new CancellationTokenSource();
-Send(new { type = "hello", protocol = 1, simulated = true, commands = hints.Keys, hints });
+Send(HostProtocol.Hello(true, hints));
 var pump = Task.Run(async () =>
 {
     using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(200));
@@ -82,11 +84,11 @@ async Task DiagnoseAsync(long id, CancellationTokenSource cancellation)
     try
     {
         await Task.Delay(TimeSpan.FromSeconds(10), cancellation.Token);
-        Send(new { type = "result", id, ok = true, text = "SIM diagnostic completed" });
+        Send(HostProtocol.Result(id, "ok", "SIM diagnostic completed"));
     }
     catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
     {
-        Send(new { type = "result", id, ok = false, cancelled = true, text = "SIM diagnostic cancelled" });
+        Send(HostProtocol.Result(id, "cancelled", "SIM diagnostic cancelled"));
     }
     finally
     {
@@ -105,29 +107,31 @@ try
         long id = 0;
         try
         {
-            using var doc = JsonDocument.Parse(line);
-            var root = doc.RootElement;
-            if (root.TryGetProperty("cancel", out var cancel))
+            var request = protocol.Parse(line);
+            if (request.IsCancel)
             {
                 lock (state)
                 {
-                    if (diagnosticId == cancel.GetInt64())
+                    if (diagnosticId == request.Id)
                     {
                         diagnosticCancellation?.Cancel();
                     }
                 }
                 continue;
             }
-            id = root.GetProperty("id").GetInt64();
-            var command = root.GetProperty("command").GetString()?.Trim() ?? "";
+            id = request.Id;
+            var command = request.Command!;
             lock (state)
             {
                 string text;
-                var ok = true;
+                var code = "ok";
+                HostProtocol.StatusData? data = null;
                 switch (command)
                 {
                     case "help": text = string.Join("\n", hints.Select(pair => $"{pair.Key} - {pair.Value}")); break;
-                    case "status": text = $"SIMULATED host; inventory={running}; frames={frames}"; break;
+                    case "status":
+                        data = new("status", true, false, "", running ? "running" : "stopped", frames);
+                        text = $"SIMULATED host; inventory={running}; frames={frames}"; break;
                     case "inventory start": running = true; text = "SIM inventory started"; break;
                     case "inventory stop":
                         running = false;
@@ -142,24 +146,24 @@ try
                         if (diagnosticCancellation is not null)
                         {
                             text = "SIM diagnostic already running";
-                            ok = false;
+                            code = "busy";
                             break;
                         }
                         diagnosticId = id;
                         diagnosticCancellation = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token);
-                        Send(new { type = "started", id, text = "SIM diagnostic started" });
+                        Send(new { type = "started", id, text = "SIM diagnostic started", cancellable = true });
                         diagnosticTask = DiagnoseAsync(id, diagnosticCancellation);
                         continue;
                     case "exit": text = "SIM session closed"; break;
-                    default: text = "Unknown prototype command; use help"; ok = false; break;
+                    default: text = "Unknown prototype command; use help"; code = "invalid_command"; break;
                 }
-                Send(new { type = "result", id, ok, text });
+                Send(HostProtocol.Result(id, code, text, data));
             }
             if (command == "exit") { break; }
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
         {
-            Send(new { type = "result", id, ok = false, text = "Invalid request" });
+            Send(HostProtocol.InvalidRequest());
         }
     }
 }

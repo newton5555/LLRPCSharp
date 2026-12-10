@@ -24,3 +24,13 @@ Status: initial v3 design vocabulary, agreed direction; not an assertion that v3
 - **Inventory generation**: identity of a particular inventory lifetime, preventing stale sessions or report consumers from affecting successors.
 
 See [ADR 0009](docs/adr/0009-v3-reader-control-boundaries.md) and [v3 decision map](docs/agents/v3-decision-map.md).
+
+## Interactive CLI
+
+- **Interactive session**: one user's command-driven terminal interaction with at most one active Reader connection; distinct from the lifetime of that connection.
+- **One-shot command**: a non-interactive CLI invocation with an explicit operation and result for scripts and automation.
+
+- **Monitor view**: a presentation of live or captured reader observations; its visibility and keyboard focus do not confer resource lifecycle authority.
+- **Command draft**: an editable, unsubmitted command; distinct from a submitted operation and from an SDK inventory intent.
+- **Configuration draft**: locally edited configuration intent, distinct from observed device configuration and from a confirmed device write.
+- **Interactive entrypoint**: a command that opens an assisted user workflow rather than directly submitting a fully specified operation; both entrypoints and text commands use the same business operations.

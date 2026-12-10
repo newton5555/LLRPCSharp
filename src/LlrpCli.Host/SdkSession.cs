@@ -8,6 +8,8 @@ namespace LlrpCli.Host;
 internal sealed class SdkSession : IAsyncDisposable
 {
     private const int MaxDistinctTags = 10000;
+    private readonly HostProtocol protocol = new();
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     private readonly object outputGate = new();
     private readonly object tagsGate = new();
     private readonly Dictionary<string, Observation> tags = new(StringComparer.Ordinal);
@@ -40,7 +42,7 @@ internal sealed class SdkSession : IAsyncDisposable
     {
         lock (outputGate)
         {
-            Console.WriteLine(JsonSerializer.Serialize(value));
+            Console.WriteLine(JsonSerializer.Serialize(value, JsonOptions));
             Console.Out.Flush();
         }
     }
@@ -227,27 +229,32 @@ internal sealed class SdkSession : IAsyncDisposable
         }
     }
 
-    private sealed record OperationResult(long Id, bool Ok, string Text, bool Cancelled = false);
+    private sealed record OperationResult(long Id, string Code, string Text, HostProtocol.StatusData? Data = null);
 
     private async Task<OperationResult> RunOperationAsync(long id, string command, CancellationToken token)
     {
         try
         {
-            return new(id, true, await ExecuteAsync(command, token));
+            string text = await ExecuteAsync(command, token);
+            var data = command.Equals("status", StringComparison.OrdinalIgnoreCase)
+                ? new HostProtocol.StatusData("status", false, reader?.IsConnected == true,
+                    endpoint, reader?.OperationState.ToString() ?? "Idle", false)
+                : null;
+            return new(id, "ok", text, data);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            return new(id, false, "SDK operation cancelled or timed out", true);
+            return new(id, "cancelled", "SDK operation cancelled or timed out");
         }
         catch (Exception ex)
         {
-            return new(id, false, ex.Message);
+            return new(id, ex is ArgumentException ? "invalid_command" : "failed", ex.Message);
         }
     }
 
     public async Task RunAsync()
     {
-        Send(new { type = "hello", protocol = 1, simulated = false, commands = Hints.Keys, hints = Hints });
+        Send(HostProtocol.Hello(false, Hints));
         var pump = PumpAsync();
         Task<OperationResult>? activeTask = null;
         CancellationTokenSource? activeCancellation = null;
@@ -268,8 +275,8 @@ internal sealed class SdkSession : IAsyncDisposable
                         activeTask = null;
                         activeCancellation?.Dispose();
                         activeCancellation = null;
-                        Send(new { type = "result", id = result.Id, ok = result.Ok, text = result.Text, cancelled = result.Cancelled });
-                        if (exiting && result.Ok)
+                        Send(HostProtocol.Result(result.Id, result.Code, result.Text, result.Data));
+                        if (exiting && result.Code == "ok")
                         {
                             break;
                         }
@@ -286,11 +293,10 @@ internal sealed class SdkSession : IAsyncDisposable
                 long id = 0;
                 try
                 {
-                    using var doc = JsonDocument.Parse(line);
-                    var root = doc.RootElement;
-                    if (root.TryGetProperty("cancel", out var cancel))
+                    var request = protocol.Parse(line);
+                    if (request.IsCancel)
                     {
-                        if (activeTask is not null && cancel.GetInt64() == activeId)
+                        if (activeTask is not null && request.Id == activeId)
                         {
                             if (cancellable)
                             {
@@ -303,11 +309,11 @@ internal sealed class SdkSession : IAsyncDisposable
                         }
                         continue;
                     }
-                    id = root.GetProperty("id").GetInt64();
-                    var command = root.GetProperty("command").GetString()?.Trim() ?? "";
+                    id = request.Id;
+                    var command = request.Command!;
                     if (activeTask is not null)
                     {
-                        Send(new { type = "result", id, ok = false, text = "SDK operation in progress; wait for its result." });
+                        Send(HostProtocol.Result(id, "busy", "SDK operation in progress; wait for its result."));
                         continue;
                     }
                     activeCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -321,7 +327,14 @@ internal sealed class SdkSession : IAsyncDisposable
                 }
                 catch (Exception ex)
                 {
-                    Send(new { type = "result", id, ok = false, text = ex.Message });
+                    if (id > 0)
+                    {
+                        Send(HostProtocol.Result(id, "failed", ex.Message));
+                    }
+                    else
+                    {
+                        Send(HostProtocol.InvalidRequest());
+                    }
                 }
             }
         }
