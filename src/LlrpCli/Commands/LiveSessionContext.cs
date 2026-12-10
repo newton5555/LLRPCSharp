@@ -17,7 +17,8 @@ internal sealed class LiveSessionContext
     internal const int MaxDeferredFrames = 256;
     public long DeferredFramesDropped { get; private set; }
 
-    public LlrpReader? Reader { get; set; }
+    public ReaderConnectionSession Connection { get; private init; } = new();
+    public LlrpReader? Reader { get => Connection.Reader; init => Connection = new(value); }
 
     public DelegateFrameObserver? FrameObserver { get; set; }
 
@@ -28,9 +29,9 @@ internal sealed class LiveSessionContext
     public InventorySettings? InventoryDraft { get; set; }
 
 
-    public string? Host { get; set; }
+    public string? Host => Reader?.Options.Host;
 
-    public int Port { get; set; } = 5084;
+    public int Port => Reader?.Options.Port ?? 5084;
 
     /// <summary>Serializes terminal frame rendering outside Spectre's Live display.</summary>
     public object FrameRenderLock { get; } = new();

@@ -15,7 +15,8 @@ internal sealed class SdkSession : IAsyncDisposable
     private readonly object tagsGate = new();
     private readonly Dictionary<string, Observation> tags = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource shutdown = new();
-    private LlrpReader? reader;
+    private readonly ReaderConnectionSession connection = new();
+    private LlrpReader? reader => connection.Reader;
     private InventorySession? inventory;
     private CancellationTokenSource? reportCancellation;
     private Task? reportTask;
@@ -23,7 +24,7 @@ internal sealed class SdkSession : IAsyncDisposable
     private long untracked;
     private long lastTotal;
     private long lastTick = Stopwatch.GetTimestamp();
-    private string endpoint = "";
+    private string endpoint => reader is { } current ? $"{current.Options.Host}:{current.Options.Port}" : "";
     private bool running;
 
     private sealed record Observation(ushort? Antenna, long Reads, sbyte? Rssi);
@@ -33,6 +34,7 @@ internal sealed class SdkSession : IAsyncDisposable
         ["help"] = "List supported SDK commands",
         ["connect"] = "connect <host> [port] [--llrp VERSION] [--vendor MODE]; open an LLRP session",
         ["disconnect"] = "Stop owned inventory and disconnect",
+        ["reconnect"] = "Open a fresh connection using the last options; never resume inventory",
         ["status"] = "Show reader and inventory state",
         ["inventory start"] = "Start SDK inventory using standard settings; preserve foreign resources",
         ["inventory stop"] = "Stop owned inventory",
@@ -121,6 +123,11 @@ internal sealed class SdkSession : IAsyncDisposable
         }
         // Stop only the SDK-managed session we own. Never use ReplaceAll or raw delete-all.
         await session.StopAsync(token);
+        await ReleaseReportsAsync();
+    }
+
+    private async Task ReleaseReportsAsync()
+    {
         if (reportCancellation is not null)
         {
             await reportCancellation.CancelAsync();
@@ -143,12 +150,59 @@ internal sealed class SdkSession : IAsyncDisposable
         {
             return;
         }
-        await StopAsync(token);
-        await reader.DisconnectAsync(token);
-        await reader.DisposeAsync();
-        reader = null;
-        endpoint = "";
-        Send(new { type = "connection", connected = false, endpoint });
+        try
+        {
+            await connection.CloseAsync(async (current, cancellationToken) =>
+            {
+                if (current.IsConnected)
+                {
+                    await StopAsync(cancellationToken);
+                }
+                else if (inventory is not null)
+                {
+                    throw new InvalidOperationException("Reader offline; remote inventory stop cannot be confirmed. Inspect resources after reconnecting.");
+                }
+            }, token);
+        }
+        finally
+        {
+            if (inventory is not null || reportTask is not null)
+            {
+                await ReleaseReportsAsync();
+            }
+            lock (tagsGate)
+            {
+                tags.Clear();
+                total = 0;
+                untracked = 0;
+                lastTotal = 0;
+                lastTick = Stopwatch.GetTimestamp();
+                Snapshot();
+            }
+            Send(new { type = "connection", connected = false, endpoint });
+        }
+    }
+
+    private async Task<string> ConnectAsync(CliConnectionOptions options, bool reconnect, CancellationToken token)
+    {
+        if (!reconnect && connection.MatchesConnected(options))
+        {
+            return $"SDK connected: {endpoint}; already connected";
+        }
+        if (reader is not null)
+        {
+            // Until confirmation cards are wired, require an explicit stop/disconnect
+            // for any replacement that could interrupt inventory.
+            if (inventory is not null || reader.OperationState != ReaderOperationState.Idle)
+            {
+                throw new InvalidOperationException("Connection replacement requires stopping or explicitly releasing the current inventory first.");
+            }
+            await DisconnectAsync(token);
+        }
+
+        await connection.OpenAsync(options, token, builder => builder.WithRequestTimeout(TimeSpan.FromSeconds(5)));
+        Send(new { type = "connection", connected = true, endpoint });
+        return $"SDK connected: {endpoint}; LLRP {reader!.NegotiatedVersion}";
     }
 
     private async Task<string> ExecuteAsync(string command, CancellationToken token)
@@ -156,26 +210,7 @@ internal sealed class SdkSession : IAsyncDisposable
         var words = LiveCommandParser.Tokenize(command);
         if (words.Length > 0 && words[0].Equals("connect", StringComparison.OrdinalIgnoreCase))
         {
-            if (reader is not null)
-            {
-                throw new InvalidOperationException("Disconnect the current reader first.");
-            }
-            var options = LiveCommandParser.ParseConnect(words);
-            var candidate = options.CreateReaderBuilder()
-                .WithConnectTimeout(TimeSpan.FromSeconds(5)).WithRequestTimeout(TimeSpan.FromSeconds(5)).Build();
-            try
-            {
-                await candidate.ConnectAsync(token);
-                reader = candidate;
-                endpoint = $"{options.Host}:{options.Port}";
-                Send(new { type = "connection", connected = true, endpoint });
-                return $"SDK connected: {endpoint}; LLRP {reader.NegotiatedVersion}";
-            }
-            catch
-            {
-                await candidate.DisposeAsync();
-                throw;
-            }
+            return await ConnectAsync(LiveCommandParser.ParseConnect(words), false, token);
         }
         switch (command.ToLowerInvariant())
         {
@@ -183,6 +218,8 @@ internal sealed class SdkSession : IAsyncDisposable
                 return string.Join("\n", Hints.Select(pair => $"{pair.Key} - {pair.Value}"));
             case "status":
                 return reader is null ? "SDK disconnected" : $"SDK connected={reader.IsConnected}; endpoint={endpoint}; inventory={reader.OperationState}";
+            case "reconnect":
+                return await ConnectAsync(connection.LastOptions ?? throw new InvalidOperationException("No previous reader. Run connect first."), true, token);
             case "disconnect":
                 await DisconnectAsync(token);
                 return "SDK disconnected";
@@ -320,7 +357,7 @@ internal sealed class SdkSession : IAsyncDisposable
                     }
                     activeCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(15));
                     activeId = id;
-                    cancellable = command.StartsWith("connect ", StringComparison.OrdinalIgnoreCase);
+                    cancellable = command.StartsWith("connect ", StringComparison.OrdinalIgnoreCase) || command.Equals("reconnect", StringComparison.OrdinalIgnoreCase);
                     exiting = command.Equals("exit", StringComparison.OrdinalIgnoreCase);
                     var operationToken = activeCancellation.Token;
                     var operationId = id;
@@ -366,10 +403,6 @@ internal sealed class SdkSession : IAsyncDisposable
         }
         finally
         {
-            if (reader is not null)
-            {
-                await reader.DisposeAsync();
-            }
             if (reportTask is not null)
             {
                 await reportTask;

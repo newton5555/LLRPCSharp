@@ -94,3 +94,17 @@ The current supported host connection syntax is the legacy connect host [port]
 switch confirmation and ownership-safe shared Reader lifecycle are next-slice
 work. Do not claim Q17 is implemented by sharing a parser. The current host
 inventory, queue and interaction architecture are still prototype behavior.
+
+### Phase-one slice 2: shared reader lifecycle
+
+ReaderConnectionSession in LlrpCli.Core owns the current reader and connection
+options. Both legacy LiveConnectionHandler and SDK Host use the shared open and
+close paths; presentation, frame observers and inventory cleanup remain host
+responsibilities. The caller serializes operations. Failed opens dispose the
+candidate; close releases the local reader even if remote cleanup cannot be
+confirmed. Host reconnect creates a fresh connection without restarting inventory.
+Repeated identical connect is a no-op; idle policy/endpoint replacement is allowed.
+Active inventory blocks replacement until explicitly stopped or disconnected.
+The legacy interactive CLI retains its existing command behavior. Host disconnect
+clears report tasks and telemetry. Q17 confirmation UI and Q26 queued-generation
+invalidation are not yet implemented.

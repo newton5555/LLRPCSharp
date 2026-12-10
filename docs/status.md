@@ -1,5 +1,11 @@
 # 当前状态
 
+## V3 TUI formal development: shared reader lifecycle (2026-12-10)
+
+On feature/v3-tui after e7d4f5b, extracted ReaderConnectionSession into LlrpCli.Core and wired both C# interactive hosts. The SDK Host supports same-options connect no-op, idle replacement and fresh reconnect, refuses active-inventory replacement, and releases local state on disconnect even if remote cleanup fails. Legacy CLI behavior and one-shot arguments/JSON remain unchanged. SDK untouched.
+
+Red/green: expanded loopback connection suite initially failed repeated connect, then passed for LLRP 1.0.1/1.1/2.0, covering connection identity, fresh reconnect, active inventory refusal, stop then policy replacement and offline reconnect. Host build zero warnings/errors, CLI 146/146, direct NDJSON simulation/SDK and existing Rust debug binary SDK inventory/cancellation ConPTY suites passed. Distinct physical endpoint replacement, Host fault injection, confirmation cards, queue generation invalidation, independent review, full solution and new Rust/package builds remain unverified.
+
 ## V3 TUI formal development: phase-one connection and status slice (2026-12-10)
 
 On feature/v3-tui at 33f8aa7 (local next/v3 a76393a merged), recorded accepted ADR 0010 Q16–Q27 and domain-level capability matrix in docs/architecture/cli-command-system.md. Added nonpackable LlrpCli.Core, sharing the existing connection tokenizer/parser, version/vendor policy and reader builder between CLI and Host; Spectre rendering stays in the CLI. ReaderStatusSnapshot now supplies legacy one-shot status JSON, Live Shell status and an additive private NDJSON v2 reader snapshot. No new SDK public API. The Host still uses its prototype lifecycle and the Rust renderer still consumes its old summary fields; Q17 switch/reconnect, canonical command registry, Q26 failure-pause and complete business parity remain open.

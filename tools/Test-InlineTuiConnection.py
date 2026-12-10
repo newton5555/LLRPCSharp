@@ -61,10 +61,28 @@ def exercise(version):
         assert reader["host"] == "127.0.0.1" and reader["port"] == port
         assert reader["activeExtensions"] == []
         assert reader["connectionId"]
-        command(4, "disconnect", "ok")
-        status = command(5, "status", "ok")["data"]
+        connect = f"connect 127.0.0.1 {port} --llrp {version} --vendor none"
+        first_id = reader["connectionId"]
+        command(4, connect, "ok")
+        assert command(5, "status", "ok")["data"]["reader"]["connectionId"] == first_id
+        command(6, "reconnect", "ok")
+        fresh = command(7, "status", "ok")["data"]["reader"]
+        assert fresh["connectionId"] != first_id and fresh["operationState"] == "Idle"
+        command(8, "inventory start", "ok")
+        command(9, "reconnect", "failed")
+        command(10, connect.replace("--vendor none", "--vendor auto"), "failed")
+        active = command(11, "status", "ok")["data"]["reader"]
+        assert active["connectionId"] == fresh["connectionId"] and active["operationState"] == "Inventorying"
+        command(12, "inventory stop", "ok")
+        command(13, connect.replace("--vendor none", "--vendor auto"), "ok")
+        switched = command(14, "status", "ok")["data"]["reader"]
+        assert switched["connectionId"] != fresh["connectionId"] and switched["operationState"] == "Idle"
+        command(15, "disconnect", "ok")
+        status = command(16, "status", "ok")["data"]
         assert not status["connected"] and status["reader"] is None
-        command(6, "exit", "ok")
+        command(17, "reconnect", "ok")
+        assert command(18, "status", "ok")["data"]["reader"]["operationState"] == "Idle"
+        command(19, "exit", "ok")
         p.stdin.close()
         assert p.wait(timeout=20) == 0
         print(f"PASS: {version} connection options, status and disconnect", flush=True)

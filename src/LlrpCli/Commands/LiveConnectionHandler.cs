@@ -16,11 +16,10 @@ internal sealed class LiveConnectionHandler(
     LiveSessionContext session,
     LiveInventoryHandler inventory)
 {
-    private CliConnectionOptions? lastOptions;
 
     public Task<bool> ReconnectAsync(CancellationToken cancellationToken)
     {
-        if (lastOptions is null)
+        if (session.Connection.LastOptions is not { } lastOptions)
         {
             throw new CliUsageException("No previous reader. Run 'connect <host>' first.");
         }
@@ -34,7 +33,6 @@ internal sealed class LiveConnectionHandler(
         {
             await ReleaseReaderAsync(cancellationToken);
         }
-        lastOptions = options;
         session.CompiledPlan = null;
         session.InventoryDraft = null;
 
@@ -75,31 +73,27 @@ internal sealed class LiveConnectionHandler(
         });
 
         console.MarkupLine($"[grey]Connecting to LLRP Reader at[/] [cyan1]{Markup.Escape(options.Host)}:{options.Port}[/]...");
-        var builder = options.CreateReaderBuilder()
-            .WithConnectTimeout(TimeSpan.FromSeconds(5))
-            .WithFrameObserver(session.FrameObserver);
         options.RenderVendorMode(console);
-
-        LlrpReader reader = builder.Build();
-        reader.ConnectionChanged += (sender, e) =>
-        {
-            if (e.PreviousState == ReaderConnectionState.Ready &&
-                e.CurrentState is ReaderConnectionState.Faulted or ReaderConnectionState.Disconnected)
-            {
-                UpdateWindowTitle("offline");
-                if (session.ActiveMonitorMode is null)
-                {
-                    console.MarkupLine($"\n[bold red]✖ Reader disconnected ({Markup.Escape(options.Host)}:{options.Port}):[/] {Markup.Escape(e.Error?.Message ?? "Connection dropped")}");
-                }
-            }
-        };
 
         try
         {
-            await reader.ConnectAsync(cancellationToken);
-            session.Reader = reader;
-            session.Host = options.Host;
-            session.Port = options.Port;
+            await session.Connection.OpenAsync(options, cancellationToken,
+                builder => builder.WithFrameObserver(session.FrameObserver!),
+                candidate =>
+                {
+                    candidate.ConnectionChanged += (sender, e) =>
+                    {
+                        if (e.PreviousState == ReaderConnectionState.Ready &&
+                            e.CurrentState is ReaderConnectionState.Faulted or ReaderConnectionState.Disconnected)
+                        {
+                            UpdateWindowTitle("offline");
+                            if (session.ActiveMonitorMode is null)
+                            {
+                                console.MarkupLine($"\n[bold red]✖ Reader disconnected ({Markup.Escape(options.Host)}:{options.Port}):[/] {Markup.Escape(e.Error?.Message ?? "Connection dropped")}");
+                            }
+                        }
+                    };
+                });
             UpdateWindowTitle($"{options.Host}:{options.Port}");
 
             console.MarkupLine("[bold springgreen2]✔ Connected successfully![/]");
@@ -107,8 +101,6 @@ internal sealed class LiveConnectionHandler(
         }
         catch (Exception exception)
         {
-            await reader.DisposeAsync();
-            session.Reader = null;
             session.FrameObserver = null;
             UpdateWindowTitle("offline");
             console.MarkupLine($"[bold red]✖ Connection failed:[/] {Markup.Escape(exception.Message)}");
@@ -132,33 +124,28 @@ internal sealed class LiveConnectionHandler(
 
     private async Task ReleaseReaderAsync(CancellationToken cancellationToken)
     {
-        var reader = session.Reader;
-        if (reader is null) { return; }
+        if (session.Reader is null) { return; }
         try
         {
-            if (reader.IsConnected)
+            await session.Connection.CloseAsync(async (reader, token) =>
             {
-                await inventory.StopAsync(cancellationToken);
-                await reader.DisconnectAsync(cancellationToken);
-            }
-            else if (session.InventorySession is not null)
-            {
-                console.MarkupLine("[yellow]Reader offline; remote inventory stop cannot be confirmed. Inspect resources after reconnecting.[/]");
-            }
+                if (reader.IsConnected)
+                {
+                    await inventory.StopAsync(token);
+                }
+                else if (session.InventorySession is not null)
+                {
+                    console.MarkupLine("[yellow]Reader offline; remote inventory stop cannot be confirmed. Inspect resources after reconnecting.[/]");
+                }
+            }, cancellationToken);
         }
         finally
         {
-            try { await reader.DisposeAsync(); }
-            finally
-            {
-                session.Reader = null;
-                session.FrameObserver = null;
-                session.CompiledPlan = null;
-                session.InventoryDraft = null;
-                session.InventorySession = null;
-                session.Host = null;
-                UpdateWindowTitle("offline");
-            }
+            session.FrameObserver = null;
+            session.CompiledPlan = null;
+            session.InventoryDraft = null;
+            session.InventorySession = null;
+            UpdateWindowTitle("offline");
         }
     }
 
