@@ -43,6 +43,7 @@ fn command_label(command:&str)->String{
         "caps"|"reader caps"=>"Reader capabilities".into(),
         "status"|"reader status"=>"Reader status".into(),
         "/commands"=>"Commands".into(),
+        "/dashboard"=>"Dashboard".into(),
         "/keys"=>"Keyboard shortcuts".into(),
         "/history"=>"Command history".into(),
         "/find"=>"Search output".into(),

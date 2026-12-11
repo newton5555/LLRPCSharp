@@ -313,21 +313,20 @@ impl ReaderConsole {
             &&self.activity.is_none()&&self.confirmation_card.is_none()
             &&!self.running_monitor&&self.exiting.is_none()
             &&!self.modal.active()&&!self.composer.history.is_active()
-            &&self.telemetry_status.is_some()
     }
-    fn open_monitor(&mut self,t:&mut Term)->Result<()>{
+    fn open_monitor(&mut self,t:&mut Term,tags_first:bool)->Result<()>{
         if !self.can_enter_monitor(){
-            self.fullscreen_notice=Some("Monitor unavailable; need telemetry, idle command and supported terminal");
+            self.fullscreen_notice=Some("Dashboard unavailable during active command, review or unsupported terminal");
             self.dirty=true;return Ok(());
         }
         let size=t.size()?;
-        if size.width<24||size.height<8{
-            self.fullscreen_notice=Some("Resize terminal for RFID Monitor");
+        if size.width<24||size.height<12{
+            self.fullscreen_notice=Some("Resize terminal for Dashboard");
             self.dirty=true;return Ok(());
         }
         if self.session_fullscreen {
             self.owned_screen=true;
-            self.live_monitor=Some(LiveMonitor::default());
+            self.live_monitor=Some(LiveMonitor::new_dashboard(tags_first));
             self.fullscreen_notice=None;
             self.hit=FrameHitAreas::default();self.dirty=true;
             return Ok(());
@@ -338,7 +337,7 @@ impl ReaderConsole {
             self.fullscreen_notice=Some("Fullscreen unavailable; continuing inline");
             t.autoresize()?;t.clear()?;
         }else{
-            self.live_monitor=Some(LiveMonitor::default());
+            self.live_monitor=Some(LiveMonitor::new_dashboard(tags_first));
             self.fullscreen_notice=None;
         }
         self.hit=FrameHitAreas::default();self.dirty=true;
@@ -396,7 +395,11 @@ impl ReaderConsole {
         buf.set_style(area,self.theme.primary().bg(self.theme.bg_base));
         if let Some(monitor)=self.live_monitor.as_mut(){
             let area=grok_ui::console_layout::content_area(area);
-            monitor.draw(buf,area,&self.theme,self.sdk,&self.endpoint,self.telemetry_status,&self.tags,&self.rate_trend,self.caps.ascii);
+            monitor.draw_dashboard(buf,area,&self.theme,grok_ui::telemetry::DashboardContext{
+                sdk:self.sdk,ready:self.ready,endpoint:&self.endpoint,status:self.telemetry_status,
+                inventory_running:self.inventory_running,pending:self.pending.len(),frames:self.running_monitor,
+                diagnostic:self.diagnostic.is_some(),tags:&self.tags,trend:&self.rate_trend,ascii:self.caps.ascii,
+            });
             self.hit.output=area;
             return None;
         }
@@ -511,14 +514,14 @@ impl ReaderConsole {
         if owner==KeyOwner::BlockViewer&&self.can_enter_fullscreen()&&self.fullscreen_notice.is_none(){footer=format!("F3 fullscreen | {footer}");}
         if matches!(owner,KeyOwner::Prompt|KeyOwner::Completion){
             if let Some(notice)=self.fullscreen_notice{footer=notice.into();}
-            else if self.can_enter_monitor(){footer=format!("F5 monitor | {footer}");}
+            else if self.can_enter_monitor(){footer=format!("F2 dashboard | {footer}");}
         }
         // The normal idle dock has a small set of discoverable entry points.
         // Active/confirmation/dirty context notices retain their full text.
         if owner==KeyOwner::Prompt&&self.activity.is_none()&&self.cancel_hint.is_none()
             && !self.draft_context_changed&&!plan.show_confirmation&&self.fullscreen_notice.is_none(){
             footer=if self.composer.editor.text().is_empty(){"Ctrl+P commands | F1 shortcuts | Tab scrollback".into()}else{"Enter submit | Tab complete | F1 shortcuts".into()};
-            if self.can_enter_monitor(){footer=format!("F5 monitor | {footer}");}
+            if self.can_enter_monitor(){footer=format!("F2 dashboard | {footer}");}
         }
         // The modal owns its own shortcut line. Do not repeat it beneath
         // the composer, except for the hidden-modal resize notice.
@@ -662,7 +665,7 @@ impl ReaderConsole {
         if owner==KeyOwner::BlockViewer&&self.can_enter_fullscreen()&&self.fullscreen_notice.is_none(){footer=format!("F3 fullscreen | {footer}");}
         if matches!(owner,KeyOwner::Prompt|KeyOwner::Completion){
             if let Some(notice)=self.fullscreen_notice{footer=notice.into();}
-            else if self.can_enter_monitor(){footer=format!("F5 monitor | {footer}");}
+            else if self.can_enter_monitor(){footer=format!("F2 dashboard | {footer}");}
         }
         Paragraph::new(grok_ui::truncate_str(&footer,regions.footer.width as usize)).style(self.theme.muted()).render(regions.footer,buf);
         cursor
@@ -913,10 +916,10 @@ impl ReaderConsole {
             self.dirty=true;return Ok(false);
         }
         if self.viewing()&&self.live_monitor.is_some(){
-            let usable=self.hit.output.width>=24&&self.hit.output.height>=8;
+            let usable=self.hit.output.width>=24&&self.hit.output.height>=12;
             let action=match ev{
-                Event::Key(k)=>self.live_monitor.as_mut().unwrap().key(k,&self.tags,usable),
-                Event::Paste(text)=>{self.live_monitor.as_mut().unwrap().paste(&text,usable);MonitorAction::Stay},
+                Event::Key(k)=>self.live_monitor.as_mut().unwrap().dashboard_key(k,&self.tags,usable),
+                Event::Paste(text)=>{self.live_monitor.as_mut().unwrap().dashboard_paste(&text,usable);MonitorAction::Stay},
                 _=>MonitorAction::Stay,
             };
             match action{
@@ -974,7 +977,10 @@ impl ReaderConsole {
         }
         if matches!(owner,KeyOwner::Prompt|KeyOwner::Completion)
             &&matches!(&ev,Event::Key(k) if grok_ui::action_registry::REGISTRY.lookup(k,grok_ui::action_registry::When::PromptFocused)==Some(grok_ui::action_registry::ActionId::LiveMonitor)){
-            self.open_monitor(t)?;
+            let tags_first=matches!(&ev,Event::Key(k) if k.code==crossterm::event::KeyCode::F(5));
+            if !self.caps.alternate&&!tags_first{
+                self.show_tags=!self.show_tags;self.dirty=true;
+            }else{self.open_monitor(t,tags_first)?;}
             return Ok(false);
         }
         if self.session_fullscreen{
@@ -1218,6 +1224,7 @@ impl ReaderConsole {
                             self.dirty=true;return Ok(false);
                         }
                         if text=="/commands"{self.modal.open(Modal::Palette(Palette::new(&self.commands,&self.hints)),&mut self.composer);self.dirty=true;return Ok(false);}
+                        if text=="/dashboard"{self.open_monitor(t,false)?;return Ok(false);}
                         if text=="/confirm"{
                             if let Some((draft,cursor))=self.confirmation_card.as_ref().and_then(|card|card.prepare()){
                                 self.composer.put(&draft);self.composer.editor.set_cursor(cursor);
@@ -1322,7 +1329,7 @@ mod tests {
     fn live_monitor_entry_respects_review_and_command_state(){
         let mut c=ReaderConsole::new(false);
         c.caps.alternate=true;c.ready=true;
-        assert!(!c.can_enter_monitor());
+        assert!(c.can_enter_monitor()); // Overview is available before the first inventory sample.
         c.telemetry_status=Some(TelemetryStatus{running:true,unique:0,reads:0,rate:0,sample:0,untracked:0,dropped:0});
         c.composer.put("status");
         assert!(c.can_enter_monitor());

@@ -75,8 +75,20 @@ impl Sort{
 }
 #[derive(Debug,PartialEq,Eq)]
 pub(crate) enum MonitorAction{Stay,Close,Copy(String),Draft(String)}
+#[derive(Clone,Copy,Default,Debug,PartialEq,Eq)]
+enum DashboardTab{#[default] Overview,Tags,Diagnostics}
+impl DashboardTab{
+    fn next(self,back:bool)->Self{
+        match (self,back){
+            (Self::Overview,false)|(Self::Diagnostics,true)=>Self::Tags,
+            (Self::Tags,false)|(Self::Overview,true)=>Self::Diagnostics,
+            _=>Self::Overview,
+        }
+    }
+}
 #[derive(Default)]
 pub(crate) struct LiveMonitor{
+    tab:DashboardTab,
     offset:usize,
     visible:usize,
     selected:Option<String>,
@@ -87,7 +99,82 @@ pub(crate) struct LiveMonitor{
     sort:Sort,
     notice:Option<&'static str>,
 }
+/// Read-only session state supplied by ReaderConsole, not device queries.
+pub(crate) struct DashboardContext<'a>{
+    pub sdk:bool,pub ready:bool,pub endpoint:&'a str,pub status:Option<TelemetryStatus>,
+    pub inventory_running:bool,pub pending:usize,pub frames:bool,pub diagnostic:bool,
+    pub tags:&'a [TagRow],pub trend:&'a RateTrend,pub ascii:bool,
+}
 impl LiveMonitor{
+    pub fn new_dashboard(tags_first:bool)->Self{
+        Self{tab:if tags_first{DashboardTab::Tags}else{DashboardTab::Overview},..Self::default()}
+    }
+    pub fn dashboard_key(&mut self,key:crossterm::event::KeyEvent,tags:&[TagRow],usable:bool)->MonitorAction{
+        use crossterm::event::{KeyCode,KeyModifiers,KeyEventKind};
+        if key.kind==KeyEventKind::Release{return MonitorAction::Stay;}
+        if key.modifiers.is_empty()&&matches!(key.code,KeyCode::F(2)|KeyCode::F(5)){return MonitorAction::Close;}
+        if self.tab==DashboardTab::Tags&&self.editing.is_some(){return self.key(key,tags,usable);}
+        if usable&&matches!(key.code,KeyCode::Tab|KeyCode::BackTab)
+            && (key.modifiers.is_empty()||key.modifiers==KeyModifiers::SHIFT){
+            self.tab=self.tab.next(key.code==KeyCode::BackTab||key.modifiers==KeyModifiers::SHIFT);
+            self.invalidate();return MonitorAction::Stay;
+        }
+        if self.tab==DashboardTab::Tags{return self.key(key,tags,usable);}
+        if key.code==KeyCode::Esc&&key.modifiers.is_empty(){MonitorAction::Close}else{MonitorAction::Stay}
+    }
+    pub fn dashboard_paste(&mut self,text:&str,usable:bool){
+        if self.tab==DashboardTab::Tags{self.paste(text,usable);}
+    }
+    pub fn draw_dashboard(&mut self,buf:&mut Buffer,area:Rect,theme:&Theme,ctx:DashboardContext<'_>){
+        self.invalidate();
+        if area.width<24||area.height<12{
+            Paragraph::new("Resize terminal | F2/Esc close").style(theme.muted()).render(area,buf);return;
+        }
+        let put=|buf:&mut Buffer,y:u16,s:&str,style:Style|{
+            if y<area.bottom(){buf.set_stringn(area.x,y,s,area.width as usize,style);}
+        };
+        put(buf,area.y,"Dashboard",theme.primary().add_modifier(Modifier::BOLD));
+        let mut x=area.x;
+        for (tab,label) in [(DashboardTab::Overview," Overview "),(DashboardTab::Tags," Tags "),(DashboardTab::Diagnostics," Diagnostics ")]{
+            let style=if self.tab==tab{theme.primary().patch(theme.selection_overlay()).add_modifier(Modifier::BOLD)}else{theme.muted()};
+            buf.set_stringn(x,area.y+1,label,area.right().saturating_sub(x) as usize,style);
+            x=x.saturating_add(label.len() as u16).min(area.right());
+            if x>=area.right(){break;}
+        }
+        let sep=if ctx.ascii{"-"}else{"\u{2500}"};
+        put(buf,area.y+2,&sep.repeat(area.width as usize),theme.muted());
+        let body=Rect::new(area.x,area.y+3,area.width,area.height-4);
+        if self.tab==DashboardTab::Tags{
+            self.draw(buf,body,theme,ctx.sdk,ctx.endpoint,ctx.status,ctx.tags,ctx.trend,ctx.ascii);
+        }else{
+            let no_data="Not reported".to_owned();
+            let mut fields:Vec<(&str,String)>=vec![];
+            if self.tab==DashboardTab::Overview{
+                fields.push(("Mode",if ctx.sdk{"SDK"}else{"Simulation"}.into()));
+                fields.push(("Reader",if ctx.sdk&&ctx.endpoint.is_empty(){"Disconnected".into()}else if ctx.sdk{ctx.endpoint.into()}else{"Simulation (no device access)".into()}));
+                fields.push(("Inventory",if ctx.inventory_running{"Running"}else{"Idle"}.into()));
+                fields.push(("Tracked EPCs",ctx.status.map_or_else(||no_data.clone(),|t|t.unique.to_string())));
+                fields.push(("Total reads",ctx.status.map_or_else(||no_data.clone(),|t|t.reads.to_string())));
+                fields.push(("Reads/s",ctx.status.map_or_else(||no_data.clone(),|t|t.rate.to_string())));
+                fields.push(("Retained sample",ctx.status.map_or_else(||no_data.clone(),|t|t.sample.to_string())));
+            }else{
+                fields.push(("Host",if ctx.ready{"Ready"}else{"Starting"}.into()));
+                fields.push(("Pending commands",ctx.pending.to_string()));
+                fields.push(("Frame observation",if ctx.frames{"On"}else{"Off"}.into()));
+                fields.push(("Diagnostic active",if ctx.diagnostic{"Yes"}else{"No"}.into()));
+                fields.push(("Untracked EPCs",ctx.status.map_or_else(||no_data.clone(),|t|t.untracked.to_string())));
+                fields.push(("Dropped reports",ctx.status.map_or_else(||no_data.clone(),|t|t.dropped.to_string())));
+            }
+            let label_width=body.width.saturating_sub(8).min(22);
+            for (i,(label,value)) in fields.iter().take(body.height as usize).enumerate(){
+                let y=body.y+i as u16;
+                buf.set_stringn(body.x,y,*label,label_width as usize,theme.muted());
+                let style=if matches!(*label,"Untracked EPCs"|"Dropped reports")&&value!="0"&&value!="Not reported"{theme.primary().fg(theme.warning)}else{theme.primary()};
+                buf.set_stringn(body.x+label_width,y,value,body.width.saturating_sub(label_width) as usize,style);
+            }
+        }
+        put(buf,area.bottom()-1,"Tab / Shift+Tab switch | F2 / Esc close",theme.muted());
+    }
     fn rows<'a>(&self,tags:&'a [TagRow])->Vec<&'a TagRow>{
         let query=self.filter.to_ascii_uppercase();
         let mut rows=tags.iter().filter(|t|t.epc.to_ascii_uppercase().contains(&query)).collect::<Vec<_>>();
@@ -115,7 +202,7 @@ impl LiveMonitor{
         use super::action_registry::{REGISTRY,ActionId as A,When};
         let action=REGISTRY.lookup(&key,When::Monitor);
         if key.kind==KeyEventKind::Release{return MonitorAction::Stay;}
-        if action==Some(A::MonitorClose)&&key.code==F(5){return MonitorAction::Close;}
+        if action==Some(A::MonitorClose)&&matches!(key.code,F(2)|F(5)){return MonitorAction::Close;}
         if action==Some(A::MonitorClose)&&key.code==Esc{
             if let Some(old)=self.editing.take(){self.filter=old;self.reset_selection();return MonitorAction::Stay;}
             return MonitorAction::Close;
@@ -240,6 +327,19 @@ impl LiveMonitor{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn dashboard_tabs_isolate_tag_actions(){
+        use crossterm::event::{KeyCode,KeyEvent,KeyModifiers};
+        let key=|code|KeyEvent::new(code,KeyModifiers::NONE);
+        let mut d=LiveMonitor::new_dashboard(false);
+        assert_eq!(d.tab,DashboardTab::Overview);
+        assert_eq!(d.dashboard_key(key(KeyCode::Char('w')),&[],true),MonitorAction::Stay);
+        d.dashboard_key(key(KeyCode::Tab),&[],true);
+        assert_eq!(d.tab,DashboardTab::Tags);
+        d.dashboard_key(key(KeyCode::Tab),&[],true);
+        assert_eq!(d.tab,DashboardTab::Diagnostics);
+        assert_eq!(d.dashboard_key(key(KeyCode::Char('r')),&[],true),MonitorAction::Stay);
+        assert_eq!(d.dashboard_key(key(KeyCode::F(2)),&[],true),MonitorAction::Close);
+    }
     #[test]fn rate_trend_is_bounded_and_resets_between_runs(){
         use std::time::{Instant,Duration};
         let mut trend=RateTrend::default();
