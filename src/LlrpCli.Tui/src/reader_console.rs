@@ -808,7 +808,7 @@ impl ReaderConsole {
                             if let Some(a)=self.activity.as_mut().filter(|a|a.id==id){a.host_started(cancellable);}
                         }else{
                             self.diagnostic=Some(id);
-                            self.diagnostic_log.push(&clean_history(&text));
+                            self.diagnostic_log.push_event("Host",&clean_history(&text));
                             let mut a=Activity::new(id,"diagnostic".into(),false);a.host_started(cancellable);self.activity=Some(a);
                             self.record(t,&text,Color::Cyan)?;
                         }
@@ -816,7 +816,7 @@ impl ReaderConsole {
                     HostEvent::Result{id,code,text,data}=>{
                         if !self.pending.remove(&id){return Err("Unmatched or duplicate host result".into());}
                         if self.diagnostic==Some(id){
-                            self.diagnostic_log.push(&clean_history(&text));self.diagnostic=None;
+                            self.diagnostic_log.push_event("Host",&clean_history(&text));self.diagnostic=None;
                         }
                         let finished=if self.activity.as_ref().is_some_and(|a|a.id==id){self.cancel_hint=None;self.activity.take()}else{None};
                         let ok=code==ResultCode::Ok;
@@ -859,7 +859,7 @@ impl ReaderConsole {
                             let role=match outcome{
                                 activity::Outcome::Failed|activity::Outcome::Rejected=>result_layout::Role::Error,
                                 activity::Outcome::ReviewRequired|activity::Outcome::CancelledOrTimedOut=>result_layout::Role::Warning,
-                                _=>result_layout::Role::Heading,
+                                _=>result_layout::Role::Metadata,
                             };
                             b.styled(role,a.summary(outcome));
                             b.sanitize(hidden_token.as_deref());
@@ -896,7 +896,7 @@ impl ReaderConsole {
                     }
                     HostEvent::Frame{text}=>{
                         let clean=clean_history(&text);
-                        self.diagnostic_log.push(&format!("[Frame] {clean}"));
+                        self.diagnostic_log.push_event("Frame",&clean);
                         // Native fallback cannot open a fullscreen view.
                         if !self.session_fullscreen{self.record(t,&clean,Color::Cyan)?;}
                     }

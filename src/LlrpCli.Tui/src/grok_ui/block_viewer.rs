@@ -212,6 +212,7 @@ impl BlockViewer{
         for row in &mut self.rows{
             let style=match row.role{
                 Role::Plain=>Style::default(),
+                Role::Metadata=>theme.muted(),
                 Role::Heading=>theme.primary().add_modifier(Modifier::BOLD),
                 Role::Warning=>theme.primary().fg(theme.warning),
                 Role::Error|Role::Before=>theme.primary().fg(theme.accent_error),

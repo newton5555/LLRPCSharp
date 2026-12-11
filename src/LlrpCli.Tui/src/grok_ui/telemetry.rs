@@ -7,7 +7,7 @@ pub(crate) fn draw_telemetry(buf:&mut Buffer,status_area:Rect,tags_area:Rect,the
     let mut status=status_text(stats,sdk,telemetry_status,endpoint,running_monitor,diagnostic,status_area.width as usize);
     use unicode_width::UnicodeWidthStr;
     if telemetry_status.is_some()&&expanded{
-        let hint=if expanded{"F2 compact"}else{"F2 Dashboard"};
+        let hint="F2 compact";
         if status.width()+3+hint.width()<=status_area.width as usize{status.push_str(" | ");status.push_str(hint);}
     }
     let status_style=if telemetry_status.is_some_and(TelemetryStatus::warning){Style::default().fg(theme.warning)}else if inventory_running{Style::default().fg(theme.accent_success)}else{theme.muted()};
@@ -249,7 +249,7 @@ impl LiveMonitor{
         let events=if self.event_filter.is_empty(){ctx.diagnostic_log}else{
             filtered=ctx.diagnostic_log.matching(&self.event_filter);&filtered
         };
-        let heading=format!("Event stream (bounded retained history) | {} lines | filter: {}",events.len(),self.event_filter);
+        let heading=format!("Event stream (bounded retained history) | {} lines | received UTC | filter: {}",events.len(),self.event_filter);
         put(buf,area.y+8,&heading,theme.primary().add_modifier(Modifier::BOLD));
         let log=Rect::new(area.x,area.y+9,area.width,area.height-10);
         self.visible_event=None;
@@ -411,7 +411,7 @@ impl LiveMonitor{
         if rows.is_empty(){put(buf,area.y+5,if tags.is_empty(){"No sampled EPCs"}else{"No matching EPCs"},theme.muted());}
         let hint=if self.editing.is_some(){"Hex filter | Ctrl+U clear | Enter apply | Esc restore | F2 close"}
             else if sdk{"Up/Down select | / filter | s sort | y copy | r read | t TID | w write"}
-            else{"F2/Esc close | Up/Down select | / filter | s sort | y copy"};
+            else{"Up/Down select | / filter | s sort | y copy"};
         let hint=if self.painted.is_some()&&!self.full_epc_visible&&self.editing.is_none(){"EPC clipped; widen for draft | y full copy | F2/Esc close"}else{hint};
         put(buf,area.bottom()-1,self.notice.unwrap_or(hint),theme.muted());
     }

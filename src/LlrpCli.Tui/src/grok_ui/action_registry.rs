@@ -79,7 +79,7 @@ pub static REGISTRY:LazyLock<ActionRegistry>=LazyLock::new(||ActionRegistry::new
  a(AcceptGhost,PromptFocused,&[k(Right)],"accept","Accept ghost text",Some(1),None),
  a(AcceptWord,PromptFocused,&[c(Right)],"word","Accept one word of ghost text",None,None),
  a(Question,PromptFocused,&[k(F(4))],"parameter","Fill one recognized parameter (draft only)",None,None),
- a(LiveMonitor,PromptFocused,&[k(F(2)),k(F(5))],"dashboard","Open reader Dashboard (Overview, Tags, Diagnostics)",None,Some("/dashboard")),
+ a(LiveMonitor,PromptFocused,&[k(F(2)),k(F(5))],"dashboard","Open reader Dashboard (Overview, Tags)",None,Some("/dashboard")),
  a(MonitorClose,Monitor,&[k(F(2)),k(F(5)),k(Esc)],"inline","Dashboard: return to prompt (Esc first cancels filter)",None,None),
  a(MonitorFilter,Monitor,&[k(Char('/')),KeyShortcut::new(Char('/'),KeyModifiers::SHIFT)],"filter","Monitor: filter sampled EPCs; Ctrl+U clears",None,None),
  a(MonitorSort,Monitor,&[k(Char('s'))],"sort","Monitor: cycle Reads, RSSI, EPC",None,None),

@@ -3,7 +3,7 @@ use unicode_width::UnicodeWidthStr;
 
 
 #[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
-pub enum Role{#[default] Plain,Heading,Warning,Error,Before,After,Payload}
+pub enum Role{#[default] Plain,Heading,Metadata,Warning,Error,Before,After,Payload}
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub struct DetailRow{pub text:String,pub role:Role}
 #[derive(Clone,Debug,PartialEq,Eq)]

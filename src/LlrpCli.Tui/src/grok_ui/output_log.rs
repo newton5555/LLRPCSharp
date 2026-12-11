@@ -20,6 +20,12 @@ pub struct OutputLog {
     semantic_bytes:usize,
 }
 impl OutputLog {
+    /// Receipt time on this machine, independent of any reader clock.
+    pub fn push_event(&mut self,source:&str,text:&str){
+        let received=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()
+            .map(|d|d.as_secs()).map(|t|format!("{:02}:{:02}:{:02} UTC ",t/3600%24,t/60%60,t%60)).unwrap_or_default();
+        self.push(&format!("{received}[{source}] {text}"));
+    }
     pub fn push(&mut self,text:&str){self.push_block(text,None);}
     pub fn push_block(&mut self,text:&str,semantic:Option<OutputBlock>){
         self.push_presented(text,semantic,None,Color::Reset,false);

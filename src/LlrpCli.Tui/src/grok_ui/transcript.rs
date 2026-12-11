@@ -43,6 +43,7 @@ impl Transcript{
             if let Some(snapshot)=semantic.filter(|s|!s.sections.is_empty()){
                 let begin=self.rows.len();
                 let mut ordinal=0usize;
+                let mut metadata=None;
                 for section in &snapshot.sections{
                     if let crate::result_layout::Section::Table{headers,rows}=section{
                         let preview=rows.len().min(12);
@@ -61,6 +62,7 @@ impl Transcript{
                         }
                     }else{
                         for row in crate::result_layout::OutputBlock::prose(section){
+                            if row.role==Role::Metadata{metadata=Some(row.text);continue;}
                             self.append_row(id,ordinal<<20,&row.text,row.role,color,false,width);
                             ordinal+=1;
                         }
@@ -70,6 +72,9 @@ impl Transcript{
                 if self.rows.len()-begin>18 && snapshot.sections.iter().any(|s|matches!(s,crate::result_layout::Section::Table{..})){
                     self.rows.truncate(begin+17);
                     self.append_row(id,ordinal<<20,"More rows | Tab then Enter for full block",Role::Warning,color,false,width);
+                }
+                if let Some(text)=metadata{
+                    self.append_row(id,(ordinal+1)<<20,&text,Role::Metadata,color,false,width);
                 }
                 semantic_block=Some(block);
                 continue;
@@ -151,6 +156,7 @@ impl Transcript{
 fn row_style(theme:&Theme,role:Role,color:Color,command:bool)->Style{
     let base=theme.primary().bg(if command{theme.bg_light}else{theme.bg_base});
     let style=match role{
+        Role::Metadata=>theme.muted().bg(theme.bg_base),
         Role::Heading=>base.add_modifier(Modifier::BOLD),
         Role::Error|Role::Before=>base.fg(theme.accent_error),
         Role::Warning=>base.fg(theme.warning),
