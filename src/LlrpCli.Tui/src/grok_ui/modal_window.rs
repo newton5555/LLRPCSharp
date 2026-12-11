@@ -5,7 +5,6 @@ use ratatui::{
     buffer::Buffer,
     layout::Rect,
     style::{Modifier, Style},
-    text::{Line, Span},
     widgets::{Block, Borders, Clear, Widget},
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
@@ -60,7 +59,8 @@ pub fn modal_rect(area: Rect, sizing: &ModalSizing) -> Option<Rect> {
     if area.width < 20 || area.height < 6 { return None; }
     let max_width = area.width.saturating_sub(4).min(sizing.max_width);
     let preferred = (area.width as f32 * sizing.width_pct) as u16;
-    let width = preferred.min(max_width).max(sizing.min_width).min(area.width);
+    if max_width < sizing.min_width { return None; }
+    let width = preferred.max(sizing.min_width).min(max_width);
     let height = area.height.saturating_sub(sizing.v_margin.saturating_mul(2));
     if width < 20 || height < 6 { return None; }
     let x = area.x + (area.width - width) / 2;
@@ -80,23 +80,29 @@ pub fn render(
 ) -> Option<ModalFrame> {
     let outer = modal_rect(area, &sizing)?;
     let content = content_rect(area, &sizing)?;
-    let border_style = Style::default().fg(theme.gray_dim).bg(theme.bg_base);
+    let border_style = Style::default().fg(theme.prompt_border_active).bg(theme.bg_base);
     let base = Style::default().fg(theme.text_primary).bg(theme.bg_base);
-    let mut block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(border_style)
-        .style(base);
-    if !title.is_empty() {
-        let title_style = base.add_modifier(Modifier::BOLD);
-        block = block.title(Line::from(vec![
-            Span::styled("\u{2500} ", border_style),
-            Span::styled(title, title_style),
-            Span::styled(" \u{2500}", border_style),
-        ]));
-    }
+    let ascii=super::terminal_caps::TerminalCaps::detect().ascii;
     Clear.render(outer, buf);
     buf.set_style(outer, base);
-    block.render(outer, buf);
+    if ascii{
+        for x in outer.x..outer.right(){
+            let ch=if x==outer.x||x==outer.right()-1{"+"}else{"-"};
+            buf.set_string(x,outer.y,ch,border_style);
+            buf.set_string(x,outer.bottom()-1,ch,border_style);
+        }
+        for y in outer.y+1..outer.bottom()-1{
+            buf.set_string(outer.x,y,"|",border_style);
+            buf.set_string(outer.right()-1,y,"|",border_style);
+        }
+    }else{
+        Block::default().borders(Borders::ALL).border_style(border_style).style(base).render(outer,buf);
+    }
+    if !title.is_empty(){
+        let title=super::truncate_str(title,outer.width.saturating_sub(12) as usize);
+        let label=format!(" {title} ");
+        buf.set_string(outer.x+2,outer.y,label,base.add_modifier(Modifier::BOLD));
+    }
     let close = paint_close(buf, outer, border_style, base, close_hovered);
     if sizing.footer_lines > 0 && !footer.is_empty() {
         let y = content.bottom();
@@ -111,15 +117,18 @@ fn paint_footer(buf: &mut Buffer, area: Rect, footer: &str, theme: &Theme) {
     if area.width == 0 || area.height == 0 || footer.is_empty() {
         return;
     }
-    let parts: Vec<&str> = footer.split(" | ").filter(|part| !part.is_empty()).collect();
+    let mut parts: Vec<&str> = footer.split(" | ").filter(|part| !part.is_empty()).collect();
     if parts.is_empty() {
         return;
     }
     let separator = "  |  ";
-    let total = parts.iter().map(|part| UnicodeWidthStr::width(*part)).sum::<usize>()
-        + UnicodeWidthStr::width(separator) * parts.len().saturating_sub(1);
-    let y = area.bottom().saturating_sub(1);
     let avail = area.width as usize;
+    let measure=|p:&[&str]|p.iter().map(|part|UnicodeWidthStr::width(*part)).sum::<usize>()
+        + UnicodeWidthStr::width(separator)*p.len().saturating_sub(1);
+    // Keep the closing affordance (last hint) intact on narrow frames.
+    while parts.len()>1&&measure(&parts)>avail{parts.remove(parts.len()-2);}
+    let total=measure(&parts);
+    let y = area.bottom().saturating_sub(1);
     let mut x = if total >= avail { area.x } else { area.x + ((avail - total) / 2) as u16 };
     let end = area.right();
     let key_style = Style::default().fg(theme.text_secondary).bg(theme.bg_base).add_modifier(Modifier::BOLD);
@@ -199,6 +208,10 @@ mod tests {
         assert_eq!(popup.x, 30);
         assert_eq!(popup.y, 4);
         assert!(modal_rect(Rect::new(0, 0, 20, 8), &ModalSizing::commands()).is_none());
+        assert!(modal_rect(Rect::new(0, 0, 47, 32), &ModalSizing::commands()).is_none());
+        let narrow=modal_rect(Rect::new(0,0,48,32),&ModalSizing::commands()).unwrap();
+        assert_eq!(narrow.width,44);
+        assert_eq!(narrow.x,2);
     }
 
     #[test]
@@ -211,7 +224,8 @@ mod tests {
         let frame = render(&mut buf, area, &theme, "Command palette", "Esc close", ModalSizing::commands(), false).unwrap();
         assert_eq!(buf.cell((0, 0)).unwrap().symbol(), "h");
         assert_eq!(buf.cell((0, 0)).unwrap().fg, history);
-        assert_eq!(buf.cell((frame.outer.x, frame.outer.y)).unwrap().symbol(), "\u{250c}");
+        assert_eq!(buf.cell((frame.outer.x, frame.outer.y)).unwrap().symbol(),
+            if super::super::terminal_caps::TerminalCaps::detect().ascii{"+"}else{"\u{250c}"});
         let mut top = String::new();
         for x in frame.outer.x..frame.outer.right() {
             top.push_str(buf.cell((x, frame.outer.y)).unwrap().symbol());

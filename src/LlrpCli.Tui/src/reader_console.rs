@@ -16,6 +16,7 @@ struct FrameHitAreas {
     stop: Option<Rect>,
     welcome: Vec<Rect>,
     dialog_close: Option<Rect>,
+    dialog_outer: Option<Rect>,
 }
 
 /// Like Grok's KeyOwner, this is a ranking derived from current state,
@@ -120,6 +121,7 @@ struct ReaderConsole {
     output_log: OutputLog,
     last_tree: Option<protocol::TreeSnapshot>,
     modal: Modal,
+    dialog_close_hovered: bool,
     hit: FrameHitAreas,
     commands: Vec<String>,
     hints: BTreeMap<String,String>,
@@ -170,6 +172,7 @@ impl ReaderConsole {
             output_log: OutputLog::default(),
             last_tree: None,
             modal: Modal::default(),
+            dialog_close_hovered: false,
             hit: FrameHitAreas::default(),
             commands: Vec::new(),
             hints: BTreeMap::new(),
@@ -235,16 +238,17 @@ impl ReaderConsole {
     }
     fn dialog_spec(&self)->(&'static str,String,grok_ui::modal_window::ModalSizing,bool){
         let nav=if self.caps.ascii{"Up/Down nav"}else{"\u{2191}/\u{2193} nav"};
-        if let Some(p)=self.modal.palette(){
-            (p.modal_title(),p.modal_footer().to_owned(),grok_ui::modal_window::ModalSizing::commands(),p.state.close_hovered)
+        let hovered=self.dialog_close_hovered;
+        if self.confirmation_card.as_ref().is_some_and(|c|c.ordinary()){
+            ("Review required","F2 details | PgDn review | Esc cancel".to_owned(),grok_ui::modal_window::ModalSizing::wide(),hovered)
+        }else if let Some(p)=self.modal.palette(){
+            (p.modal_title(),p.modal_footer().to_owned(),grok_ui::modal_window::ModalSizing::commands(),hovered)
         }else if self.modal.question().is_some(){
-            ("Parameter",format!("{nav} | Enter insert | Esc cancel"),grok_ui::modal_window::ModalSizing::shortcuts(),false)
+            ("Parameter",format!("{nav} | Enter insert | Esc cancel"),grok_ui::modal_window::ModalSizing::shortcuts(),hovered)
         }else if self.modal.help().is_some(){
-            ("Keyboard shortcuts",format!("{nav} | Esc close"),grok_ui::modal_window::ModalSizing::shortcuts(),false)
-        }else if self.modal.output().is_some(){
-            ("scrollback (snapshot)","Esc close".to_owned(),grok_ui::modal_window::ModalSizing::wide(),false)
+            ("Keyboard shortcuts","Up/Down scroll | Esc close".into(),grok_ui::modal_window::ModalSizing::shortcuts(),hovered)
         }else{
-            ("Review required","Left/Right | Enter | Esc cancel".to_owned(),grok_ui::modal_window::ModalSizing::wide(),false)
+            ("scrollback (snapshot)","Esc close".to_owned(),grok_ui::modal_window::ModalSizing::wide(),hovered)
         }
     }
     fn esc_step(&self,owner:KeyOwner)->EscStep {
@@ -503,12 +507,19 @@ impl ReaderConsole {
             if let Some(notice)=self.fullscreen_notice{footer=notice.into();}
             else if self.can_enter_monitor(){footer=format!("F5 monitor | {footer}");}
         }
-        Paragraph::new(grok_ui::truncate_str(&footer,frame.shortcuts.width as usize)).style(theme.muted()).render(frame.shortcuts,buf);
+        // The modal owns its own shortcut line. Do not repeat it beneath
+        // the composer, except for the hidden-modal resize notice.
+        let visible_dialog=self.hit.aux.width>0&&self.hit.aux.height>0;
+        if !dialog||!visible_dialog||owner==KeyOwner::HiddenModal
+            || (ordinary&&self.confirmation_card.as_ref().is_some_and(|c|!c.usable(self.hit.aux))){
+            Paragraph::new(grok_ui::truncate_str(&footer,frame.shortcuts.width as usize)).style(theme.muted()).render(frame.shortcuts,buf);
+        }
         let mut output_cursor=None;
         if let Some((title,hint,sizing,close_hovered))=dialog_spec{
             if let Some(frame)=grok_ui::modal_window::render(buf,screen,&theme,title,&hint,sizing,close_hovered){
                 self.hit.aux=frame.content;
                 self.hit.dialog_close=Some(frame.close);
+                self.hit.dialog_outer=Some(frame.outer);
                 if ordinary{if let Some(card)=&mut self.confirmation_card{card.draw(buf,frame.content,&theme);}}
                 if self.modal.usable(frame.content){
                     output_cursor=if let Some(p)=self.modal.palette_mut(){p.draw_in_modal(buf,frame.content,frame.close,&theme)}
@@ -872,6 +883,7 @@ impl ReaderConsole {
     fn handle_input(&mut self,ev:Event,t:&mut Term,input:&mut impl Write)->Result<bool> {
         if matches!(ev,Event::Resize(..)){
             self.hit=FrameHitAreas::default();
+            self.dialog_close_hovered=false;
             if let Some(card)=self.confirmation_card.as_mut(){card.invalidate_review();}
             if let Some(m)=self.live_monitor.as_mut(){m.invalidate();}
             self.dirty=true;return Ok(false);
@@ -952,6 +964,12 @@ impl ReaderConsole {
             self.open_monitor(t)?;
             return Ok(false);
         }
+        if self.session_fullscreen{
+            if let Event::Mouse(m)=&ev{
+                let hovered=self.hit.dialog_close.is_some_and(|r|r.contains((m.column,m.row).into()));
+                if hovered!=self.dialog_close_hovered{self.dialog_close_hovered=hovered;self.dirty=true;}
+            }
+        }
         if let Some(cancelled_review)=self.close_dialog_click(&ev){
             if cancelled_review{self.record(t,"Confirmation cancelled; no request sent.",Color::Cyan)?;}
             self.dirty=true;return Ok(false);
@@ -985,7 +1003,8 @@ impl ReaderConsole {
         }
         // The explicit stop control must work even while a picker owns input.
         if matches!(&ev,Event::Mouse(m) if m.kind==MouseEventKind::Down(MouseButton::Left) && self.hit.stop.is_some_and(|a|a.contains((m.column,m.row).into())) && !self.hit.aux.contains((m.column,m.row).into())){
-            if self.activity.as_ref().is_some_and(|a|a.can_cancel()){
+            if !self.hit.dialog_outer.is_some_and(|r|matches!(&ev,Event::Mouse(m) if r.contains((m.column,m.row).into())))
+                && self.activity.as_ref().is_some_and(|a|a.can_cancel()){
                 self.cancel_active(input)?;self.modal.close();self.dirty=true;return Ok(false);
             }
         }
@@ -995,6 +1014,15 @@ impl ReaderConsole {
                 self.modal.close();self.dirty=true;
             }
             return Ok(false);
+        }
+        // Fullscreen modal chrome consumes the background: a click or
+        // wheel outside the box never reaches the composer or transcript.
+        if self.session_fullscreen&&self.modal.active(){
+            if let Event::Mouse(m)=&ev{
+                if !self.hit.dialog_outer.is_some_and(|r|r.contains((m.column,m.row).into())){
+                    return Ok(false);
+                }
+            }
         }
         if let Some(q)=self.modal.question_mut(){
             use grok_ui::question::Answer;
@@ -1006,7 +1034,7 @@ impl ReaderConsole {
             self.dirty=true;
             return Ok(false);
         }
-        if owner==KeyOwner::Picker && matches!(&ev,Event::Mouse(m) if m.kind==MouseEventKind::Down(MouseButton::Left) && self.hit.editor.contains((m.column,m.row).into()) && !self.hit.aux.contains((m.column,m.row).into())){
+        if !self.session_fullscreen && owner==KeyOwner::Picker && matches!(&ev,Event::Mouse(m) if m.kind==MouseEventKind::Down(MouseButton::Left) && self.hit.editor.contains((m.column,m.row).into()) && !self.hit.aux.contains((m.column,m.row).into())){
             self.modal.close();self.dirty=true;return Ok(false);
         }
         if let Some(p)=self.modal.palette_mut(){
@@ -1034,7 +1062,7 @@ impl ReaderConsole {
             Event::Resize(..) => { self.dirty = true; }
             Event::Paste(s) => {
                 if self.modal.help().is_some(){return Ok(false);}
-                if let Some(p)=self.modal.output_mut(){if p.paste(&s)||p.viewing_block(){self.dirty=true;return Ok(false);}self.modal.close();}
+                if let Some(p)=self.modal.output_mut(){if p.paste(&s)||p.viewing_block()||self.session_fullscreen{self.dirty=true;return Ok(false);}self.modal.close();}
                 let room=MAX_COMMAND_CHARS.saturating_sub(self.composer.editor.text().chars().count());
                 self.composer.paste(&clean_paste(&s).chars().take(room).collect::<String>(),&self.commands,&self.hints);
                 self.dirty=true;
@@ -1049,7 +1077,8 @@ impl ReaderConsole {
                     }
                     self.dirty=true;return Ok(false);
                 }else{self.welcome_hovered=None;}
-                if self.session_fullscreen && !self.modal.active() && self.confirmation_card.is_none() && inside(self.hit.output){
+                if self.session_fullscreen && !self.modal.active() && self.confirmation_card.is_none()
+                    && inside(self.hit.output) && !inside(self.hit.history) && !inside(self.hit.menu){
                     match m.kind{
                         MouseEventKind::ScrollUp=>{self.transcript.scroll(-3);self.dirty=true;return Ok(false);},
                         MouseEventKind::ScrollDown=>{self.transcript.scroll(3);self.dirty=true;return Ok(false);},
@@ -1057,8 +1086,10 @@ impl ReaderConsole {
                     }
                 }
                 let on_prompt=inside(self.hit.editor)&&!inside(self.hit.aux);
-                if self.modal.help().is_some() && on_prompt && m.kind==MouseEventKind::Down(MouseButton::Left){self.modal.close();}
-                if self.modal.output().is_some() && on_prompt && m.kind==MouseEventKind::Down(MouseButton::Left){self.modal.close();}
+                if !self.session_fullscreen&&on_prompt&&m.kind==MouseEventKind::Down(MouseButton::Left)
+                    && (self.modal.help().is_some()||self.modal.output().is_some()){
+                    self.modal.close();self.dirty=true;return Ok(false);
+                }
                 if inside(self.hit.output) && self.modal.output().is_some(){
                     if let Some(p)=self.modal.output_mut(){p.mouse(m,self.hit.output);}
                 } else if self.composer.history.is_active() && inside(self.hit.history){
@@ -1528,7 +1559,8 @@ mod tests {
         for y in area.y..area.bottom(){for x in area.x..area.right(){text.push_str(buf.cell((x,y)).unwrap().symbol());}}
         assert!(text.contains("Keyboard shortcuts"));
         assert_eq!(c.key_owner(),KeyOwner::Help);
-        assert!(text.contains("Up/Down scroll"));
+        assert!(text.contains("Up/Down"));
+        assert!(text.contains("Esc close"));
         assert!(!text.contains("Resize terminal or press Esc"));
         let tiny=Rect::new(0,0,20,8);
         let mut buf=ratatui::buffer::Buffer::empty(tiny);
