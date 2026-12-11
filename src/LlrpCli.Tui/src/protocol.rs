@@ -348,6 +348,20 @@ impl TreeSnapshot{
             .saturating_add(self.fields.iter().map(|(p,l)|p.capacity().saturating_add(l.capacity())).sum::<usize>())
     }
 }
+/// Structured JSON leaves retain paths, explicit nulls, and empty objects
+/// and arrays. Do not parse previously formatted console text.
+fn json_properties(value:&serde_json::Value)->Vec<Vec<String>>{
+    fn visit(v:&serde_json::Value,path:String,out:&mut Vec<Vec<String>>){
+        match v{
+            serde_json::Value::Object(m) if !m.is_empty()=>for (k,v) in m{
+                visit(v,if path.is_empty(){k.clone()}else{format!("{path}.{k}")},out);
+            },
+            serde_json::Value::Array(a) if !a.is_empty()=>for (i,v) in a.iter().enumerate(){visit(v,format!("{path}[{i}]"),out);},
+            _=>out.push(vec![if path.is_empty(){"Value".into()}else{path},v.to_string()]),
+        }
+    }
+    let mut rows=vec![];visit(value,String::new(),&mut rows);rows
+}
 fn tree_lines(fields:&[PlanTreeField])->Vec<String>{
     fields.iter().map(|field|{
         let mut line=format!("{} [{} / {}]",field.path,field.field_type,field.kind);
@@ -413,6 +427,81 @@ impl ResultData{
                 if r.managed_or_reserved{"yes"}else{"no"}.into()]).collect());
         };
         match self{
+            Self::Status{simulated,connected,endpoint,inventory,frames}=>{
+                b.styled(Role::Heading,"Reader status");
+                b.properties(vec![
+                    vec!["Mode".into(),if *simulated{"Simulation"}else{"SDK"}.into()],
+                    vec!["Connection".into(),if *simulated{"No device access"}else if *connected{"Connected"}else{"Disconnected"}.into()],
+                    vec!["Reader".into(),if endpoint.is_empty(){"-".into()}else{endpoint.clone()}],
+                    vec!["Inventory".into(),inventory.clone()],
+                    vec!["Frame observation".into(),if *frames{"On"}else{"Off"}.into()],
+                ]);
+                b.preserve_original(self.status_text());
+            },
+            Self::Capabilities{capabilities:c}=>{
+                b.styled(Role::Heading,"Reader capabilities");
+                let yn=|v:bool|if v{"Yes".to_owned()}else{"No".to_owned()};
+                b.properties(vec![
+                    vec!["Max antennas".into(),c.max_number_of_antennas.to_string()],
+                    vec!["Set antenna properties".into(),yn(c.can_set_antenna_properties)],
+                    vec!["UTC clock".into(),yn(c.has_utc_clock_capability)],
+                    vec!["Max Rx sensitivity".into(),value(c.maximum_receive_sensitivity_dbm.map(|v|format!("{v} dBm")))],
+                    vec!["Max ROSpecs".into(),value(c.resource_limits.max_ro_specs.map(|v|v.to_string()))],
+                    vec!["Max AccessSpecs".into(),value(c.resource_limits.max_access_specs.map(|v|v.to_string()))],
+                    vec!["Max OpSpecs/AccessSpec".into(),value(c.resource_limits.max_op_specs.map(|v|v.to_string()))],
+                    vec!["Max select filters".into(),value(c.resource_limits.max_select_filters.map(|v|v.to_string()))],
+                    vec!["Additional parameters".into(),c.additional_parameter_count.to_string()],
+                ]);
+                for (title,headers,rows) in [
+                    ("Transmit power",vec!["Index","Power (dBm)"],c.tx_powers.iter().map(|v|vec![v.index.to_string(),format!("{:.2}",v.transmit_power_dbm)]).collect::<Vec<_>>()),
+                    ("Receive sensitivity",vec!["Index","Offset (dB)"],c.rx_sensitivities.iter().map(|v|vec![v.index.to_string(),v.receive_sensitivity_db.to_string()]).collect()),
+                    ("Frequencies",vec!["Frequency (MHz)"],c.tx_frequencies.iter().map(|v|vec![format!("{:.3}",*v as f64/1000.0)]).collect()),
+                    ("RF modes",vec!["Mode ID"],c.rf_modes.iter().map(|v|vec![v.mode_identifier.to_string()]).collect()),
+                ]{
+                    b.styled(Role::Heading,title);
+                    if rows.is_empty(){b.text("Not reported");}else{b.table(&headers,rows);}
+                }
+                for hop in &c.hop_tables{
+                    b.styled(Role::Heading,format!("Hop table {}",hop.hop_table_id));
+                    b.table(&["Frequency (MHz)"],hop.frequencies.iter().map(|v|vec![format!("{:.3}",*v as f64/1000.0)]).collect());
+                }
+                b.preserve_original(self.status_text());
+            },
+            Self::GpioPorts{direction,captured_at_utc,ports}=>{
+                b.styled(Role::Heading,format!("GPIO {direction} ports"));
+                b.text(format!("Captured: {captured_at_utc}"));
+                if ports.is_empty(){b.text("No ports reported; hardware availability unknown.");}
+                b.table(&["Port","State","Configured"],ports.iter().map(|p|{
+                    let state=p.state.as_bool().map_or_else(||p.state.as_str().unwrap_or("Unknown"),|v|if v{"On"}else{"Off"});
+                    vec![p.port.to_string(),state.into(),p.configured.map_or("-",|v|if v{"Yes"}else{"No"}).into()]
+                }).collect());
+                b.preserve_original(self.status_text());
+            },
+            Self::ConfigurationRead{settings,captured_at_utc,antennas,gpis,vendor_status_keys,vendor_parameters}=>{
+                b.styled(Role::Heading,"Reader configuration");
+                b.text(format!("Captured: {captured_at_utc}"));
+                b.properties(json_properties(settings));
+                for (title,items) in [("Observed antennas",antennas),("GPI status",gpis)]{
+                    b.styled(Role::Heading,title);
+                    if items.is_empty(){b.text("Not reported");}
+                    else{b.table(&["Index","Property","Value"],items.iter().enumerate().flat_map(|(i,v)|json_properties(v).into_iter().map(move |r|vec![i.to_string(),r[0].clone(),r[1].clone()])).collect());}
+                }
+                b.styled(Role::Heading,"Vendor status keys");
+                b.text(if vendor_status_keys.is_empty(){"Not reported".into()}else{vendor_status_keys.join(", ")});
+                if !vendor_parameters.is_empty(){
+                    b.styled(Role::Heading,"Vendor parameters");
+                    b.table(&["Vendor","Field","Value","Reported","Access","Syntax"],vendor_parameters.iter().map(|v|vec![
+                        v.vendor.clone(),v.field.clone(),v.value.to_string(),if v.reported{"Yes"}else{"No"}.into(),
+                        if v.writable{"Editable via SDK"}else{"Read-only"}.into(),v.syntax.clone()
+                    ]).collect());
+                }
+                b.preserve_original(self.status_text());
+            },
+            Self::ConfigurationField{field,value}=>{
+                b.styled(Role::Heading,format!("Configuration: {field}"));
+                b.properties(json_properties(value));
+                b.preserve_original(self.status_text());
+            },
             Self::ExpertResources{resource,total,items,observed_state}=>{
                 b.styled(Role::Heading,format!("{resource}: {total} item(s) | Observation: {observed_state}"));
                 resource_table(&mut b,items);

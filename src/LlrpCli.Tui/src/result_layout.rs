@@ -13,20 +13,31 @@ pub enum Section{
     Table{headers:Vec<String>,rows:Vec<Vec<String>>},
 }
 #[derive(Clone,Debug,Default,PartialEq,Eq)]
-pub struct OutputBlock{sections:Vec<Section>,tree:Option<crate::protocol::TreeSnapshot>}
+pub struct OutputBlock{sections:Vec<Section>,tree:Option<crate::protocol::TreeSnapshot>,original:Option<String>}
 impl OutputBlock{
     pub fn attach_tree(&mut self,mut tree:crate::protocol::TreeSnapshot){
         tree.sanitize();
         self.tree=Some(tree);
     }
     pub fn tree(&self)->Option<&crate::protocol::TreeSnapshot>{self.tree.as_ref()}
+    /// Preserve the original native/search transcript for families that
+    /// previously emitted only text. UI rendering uses typed sections.
+    pub fn preserve_original(&mut self,text:String){self.original=Some(text);}
+    pub fn properties(&mut self,rows:Vec<Vec<String>>){self.table(&["Property","Value"],rows);}
     pub fn text(&mut self,text:impl Into<String>){self.sections.push(Section::Text(text.into()));}
-    pub fn styled(&mut self,role:Role,text:impl Into<String>){self.sections.push(Section::Styled{role,text:text.into()});}
+    pub fn styled(&mut self,role:Role,text:impl Into<String>){
+        let text=text.into();
+        if let Some(original)=self.original.as_mut(){original.push('\n');original.push_str(&text);}
+        self.sections.push(Section::Styled{role,text});
+    }
     pub fn diff(&mut self,rows:Vec<Vec<String>>){if !rows.is_empty(){self.sections.push(Section::Diff{rows});}}
     pub fn table(&mut self,headers:&[&str],rows:Vec<Vec<String>>){
         if !rows.is_empty(){self.sections.push(Section::Table{headers:headers.iter().map(|s|s.to_string()).collect(),rows});}
     }
-    pub fn prepend_text(&mut self,text:String){self.sections.insert(0,Section::Styled{role:Role::Error,text});}
+    pub fn prepend_text(&mut self,text:String){
+        if let Some(original)=self.original.as_mut(){*original=format!("{text}\n{original}");}
+        self.sections.insert(0,Section::Styled{role:Role::Error,text});
+    }
     /// Sanitize before retaining, not only when painting.
     pub fn sanitize(&mut self,token:Option<&str>){
         // An authorization preview must never leave a second tree copy.
@@ -35,6 +46,7 @@ impl OutputBlock{
             if let Some(t)=token.filter(|t|!t.is_empty()){*s=s.replace(t,"[handled by console]");}
             *s=crate::clean_history(s);
         };
+        if let Some(original)=self.original.as_mut(){clean(original);}
         for section in &mut self.sections{
             match section{
                 Section::Text(s)|Section::Styled{text:s,..}=>clean(s),
@@ -61,13 +73,16 @@ impl OutputBlock{
                 }
             });
         }
-        bytes.saturating_add(self.tree.as_ref().map_or(0,|t|t.retained_bytes()))
+        bytes.saturating_add(self.tree.as_ref().map_or(0,|t|t.retained_bytes())).saturating_add(self.original.as_ref().map_or(0,String::capacity))
     }
     pub fn render(&self,width:usize)->String{
         self.inline_rows(width).iter().map(|r|r.text.as_str()).collect::<Vec<_>>().join("\n")
     }
     /// Exactly the original transcript, with roles carried beside the text.
     pub fn inline_rows(&self,width:usize)->Vec<DetailRow>{
+        if let Some(original)=&self.original{
+            return original.split('\n').enumerate().map(|(i,s)|DetailRow{text:s.into(),role:if i==0{Role::Heading}else{Role::Plain}}).collect();
+        }
         let mut out=Vec::new();
         for section in &self.sections{
             let (lines,role,tabular)=match section{
