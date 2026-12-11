@@ -89,7 +89,7 @@ def run(exe,cwd,sim,abrupt=False):
             p.write("status\r")
             expect("SIMULATED host; inventory=False; frames=False" if sim else "SDK disconnected")
             p.write("exit\r")
-            expect("LLRP prototype exited.")
+            expect("LLRP console exited.")
             assert K.WaitForSingleObject(h,10000)==0,"Host survived normal frontend exit"
             assert "\x1b[?1049h" not in transcript()
             print("PASS: status, exit acknowledgement, exact Host process exited",flush=True)

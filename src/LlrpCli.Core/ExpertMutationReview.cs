@@ -21,6 +21,7 @@ internal sealed class ExpertMutationReview
         }
     }
 
+    public void RequireReview(string resource, uint id, string action) => pending = new(resource, id, action);
     public void Reset() => pending = null;
 
     public async Task<T> ExecuteAsync<T>(string resource, uint id, string action, Func<Task<T>> operation)

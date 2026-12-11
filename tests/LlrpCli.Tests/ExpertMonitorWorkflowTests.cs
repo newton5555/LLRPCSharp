@@ -388,6 +388,103 @@ public sealed class ExpertMonitorWorkflowTests
         Assert.Contains("reader disconnected", output.ToString());
     }
 
+    [Theory]
+    [InlineData(LlrpProtocolVersion.Version101, LlrpProtocolVersionPolicy.Force101)]
+    [InlineData(LlrpProtocolVersion.Version11, LlrpProtocolVersionPolicy.Force11)]
+    [InlineData(LlrpProtocolVersion.Version20, LlrpProtocolVersionPolicy.Force20)]
+    public async Task InteractiveDeletionBindsTargetAndRelatedResourcesAndCannotReplay(LlrpProtocolVersion version, LlrpProtocolVersionPolicy policy)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var host = Host(version);
+        var received = new ConcurrentQueue<ushort>();
+        host.MessageObserved += (_, e) => { if (e.Incoming) { received.Enqueue(e.MessageType); } };
+        await host.StartAsync(token);
+        await using var reader = LlrpReader.CreateBuilder("127.0.0.1").WithPort(host.BoundPort).WithProtocolVersionPolicy(policy).Build();
+        await reader.ConnectAsync(token);
+        var ledger = new OperationConfirmation();
+        var review = new ExpertMutationReview();
+        await reader.RoSpecs.AddDefaultAsync(700, new InventorySettings(), token);
+        await reader.RoSpecs.AddDefaultAsync(800, new InventorySettings(), token);
+        await ExpertResourceWorkflow.AddAccessAsync(reader, 701, 700, new AttachedDataOptions
+        {
+            Enabled = true, MemoryBank = 2, WordCount = 3,
+        }, token);
+        received.Clear();
+        await Assert.ThrowsAsync<CliUsageException>(() => ExpertResourceDeletion.RunAsync(reader, true, ["700", "--yes"], ledger, review, token));
+        await Assert.ThrowsAsync<CliUsageException>(() => ExpertResourceDeletion.RunAsync(reader, true, ["0"], ledger, review, token));
+        Assert.Empty(received);
+        var preview = await ExpertResourceDeletion.RunAsync(reader, true, ["700"], ledger, review, token);
+        Assert.Equal("preview", preview.Outcome);
+        Assert.Equal(700u, preview.Target.Id);
+        Assert.Equal(701u, Assert.Single(preview.Related).Id);
+        Assert.DoesNotContain(V101.DELETE_ROSPEC.MessageType, received);
+        await reader.AccessSpecs.DeleteAsync(701, token);
+        received.Clear();
+        await Assert.ThrowsAsync<CliUsageException>(() => ExpertResourceDeletion.RunAsync(reader, true,
+            ["700", "--confirm", preview.Confirmation!], ledger, review, token));
+        Assert.DoesNotContain(V101.DELETE_ROSPEC.MessageType, received);
+        preview = await ExpertResourceDeletion.RunAsync(reader, true, ["700"], ledger, review, token);
+        await reader.RoSpecs.EnableAsync(700, token);
+        received.Clear();
+        await Assert.ThrowsAsync<CliUsageException>(() => ExpertResourceDeletion.RunAsync(reader, true,
+            ["700", "--confirm", preview.Confirmation!], ledger, review, token));
+        Assert.DoesNotContain(V101.DELETE_ROSPEC.MessageType, received);
+        await reader.RoSpecs.DisableAsync(700, token);
+        preview = await ExpertResourceDeletion.RunAsync(reader, true, ["700"], ledger, review, token);
+        received.Clear();
+        var done = await ExpertResourceDeletion.RunAsync(reader, true, ["700", "--confirm", preview.Confirmation!], ledger, review, token);
+        Assert.Equal("acknowledged", done.Outcome);
+        Assert.Single(received, m => m == V101.DELETE_ROSPEC.MessageType);
+        Assert.False(review.NeedsReview);
+        received.Clear();
+        await Assert.ThrowsAsync<CliUsageException>(() => ExpertResourceDeletion.RunAsync(reader, true,
+            ["800", "--confirm", preview.Confirmation!], ledger, review, token));
+        Assert.DoesNotContain(V101.DELETE_ROSPEC.MessageType, received);
+        var remaining = await reader.ObserveResourcesAsync(token);
+        Assert.Equal(800u, ExpertResourceDefinition.Identity(version, true, Assert.Single(remaining.RoSpecs)).Id);
+        await reader.RoSpecs.DeleteAsync(800, token);
+    }
+
+    [Fact]
+    public async Task EmbeddedAccessReviewBindsExactGraphAndRequiresStrongPhrase()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var host = Host();
+        var received = new ConcurrentQueue<ushort>();
+        host.MessageObserved += (_, e) => { if (e.Incoming) { received.Enqueue(e.MessageType); } };
+        await host.StartAsync(token);
+        await using var reader = LlrpReader.CreateBuilder("127.0.0.1").WithPort(host.BoundPort).WithProtocolVersionPolicy(LlrpProtocolVersionPolicy.Force101).Build();
+        await reader.ConnectAsync(token);
+        var root = Assert.IsType<P101.AccessSpec>(await ExpertResourceDefinition.CompileAsync(reader, false,
+            ["--id", "701", "--rospec", "700", "--count", "3"], token));
+        Assert.Equal("Direct", EmbeddedAccessConfirmation.Describe(root).Risk);
+        var modified = root with { AccessCommand = root.AccessCommand with
+            { AccessCommandOpSpecItems = [new P101.C1G2Write(1, 0, 3, 0, [123])] } };
+        Assert.Equal("Review", EmbeddedAccessConfirmation.Describe(modified).Risk);
+        var opaque = root with { AccessCommand = root.AccessCommand with
+            { AccessCommandOpSpecItems = [new P101.C1G2Kill(1, 0)] } };
+        Assert.Equal("Strong", EmbeddedAccessConfirmation.Describe(opaque).Risk);
+        var ledger = new OperationConfirmation();
+        string[] args = ["700"];
+        var input = new ConfirmationArguments(args, null, null);
+        received.Clear();
+        Assert.Null(EmbeddedAccessConfirmation.Confirm(reader, "rospec.start", input, [root], null, ledger, token));
+        var preview = Assert.IsType<EmbeddedAccessPreview>(EmbeddedAccessConfirmation.Confirm(reader, "rospec.start", input, [modified], null, ledger, token));
+        Assert.Equal("Review", preview.Risk);
+        Assert.Throws<CliUsageException>(() => EmbeddedAccessConfirmation.Confirm(reader, "rospec.start",
+            input with { Token = preview.Confirmation }, [modified with { ROSpecID = 0 }], null, ledger, token));
+        preview = Assert.IsType<EmbeddedAccessPreview>(EmbeddedAccessConfirmation.Confirm(reader, "rospec.start", input, [opaque], null, ledger, token));
+        Assert.NotNull(preview.Authorization);
+        Assert.Throws<CliUsageException>(() => EmbeddedAccessConfirmation.Confirm(reader, "rospec.start",
+            input with { Token = preview.Confirmation }, [opaque], null, ledger, token));
+        preview = Assert.IsType<EmbeddedAccessPreview>(EmbeddedAccessConfirmation.Confirm(reader, "rospec.start", input, [opaque], null, ledger, token));
+        Assert.Null(EmbeddedAccessConfirmation.Confirm(reader, "rospec.start",
+            input with { Token = preview.Confirmation, Authorization = preview.Authorization }, [opaque], null, ledger, token));
+        Assert.Empty(received);
+    }
+
     private static VirtualLlrpDeviceHost Host(LlrpProtocolVersion version = LlrpProtocolVersion.Version101) => new(new VirtualLlrpDeviceHostOptions
     {
         Server = new LlrpDeviceServerOptions { Port = 0, ProtocolVersion = version },

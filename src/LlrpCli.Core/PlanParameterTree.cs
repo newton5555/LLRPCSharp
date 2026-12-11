@@ -4,6 +4,8 @@ using System.Reflection;
 using LlrpCli.Commands;
 using LlrpNet.Core.Protocol;
 using LlrpNet.Protocol.Parameters;
+using LlrpNet.Protocol.Messages;
+using LlrpNet.Protocol.Registry;
 using LlrpSdk;
 
 namespace LlrpCli;
@@ -32,23 +34,29 @@ internal static class PlanParameterTree
     private static InventoryPlan ToPlan(TreeDocument document) => new(document.ProtocolVersion,
         (ILlrpParameter)document.Roots["rospec"].Value,
         (IReadOnlyList<ILlrpParameter>)document.Roots["accessspecs"].Value);
-    private static TreeDocument FromResource(LlrpProtocolVersion version, string root, ILlrpParameter parameter) =>
+    private static TreeDocument FromResource(LlrpProtocolVersion version, string root, object parameter) =>
         new(version, new Dictionary<string, (object, Type)> { [root] = (parameter, parameter.GetType()) });
 
     public static PlanTreeView ProjectResource(LlrpProtocolVersion version, string root, ILlrpParameter parameter, string? path) =>
         Project(FromResource(version, root, parameter), path);
 
     public static ILlrpParameter EditResource(LlrpReader reader, string root, ILlrpParameter parameter, string[] args) =>
-        (ILlrpParameter)Edit(reader, FromResource(reader.NegotiatedVersion, root, parameter), args).Roots[root].Value;
+        (ILlrpParameter)Edit(reader.Registry, FromResource(reader.NegotiatedVersion, root, parameter), args).Roots[root].Value;
 
     public static void EnsureResourceComplexity(LlrpProtocolVersion version, string root, ILlrpParameter parameter) =>
         EnsureComplexity(FromResource(version, root, parameter));
+
+    public static PlanTreeView ProjectMessage(LlrpProtocolVersion version, ILlrpMessage message, string? path) =>
+        Project(FromResource(version, "message", message), path);
+
+    public static ILlrpMessage EditMessage(ILlrpCodecRegistryReader registry, LlrpProtocolVersion version, ILlrpMessage message, string[] args) =>
+        (ILlrpMessage)Edit(registry, FromResource(version, "message", message), args).Roots["message"].Value;
 
     private sealed record RecordShape(ConstructorInfo Constructor, PropertyInfo[] Fields);
     private static RecordShape? Shape(object value)
     {
         var type = value.GetType();
-        if (value is not ILlrpParameter || type.Namespace?.StartsWith("LlrpNet.Protocol.", StringComparison.Ordinal) != true)
+        if (value is not (ILlrpParameter or ILlrpMessage) || type.Namespace?.StartsWith("LlrpNet.Protocol.", StringComparison.Ordinal) != true)
         {
             return null;
         }
@@ -175,7 +183,7 @@ internal static class PlanParameterTree
             }
             if (Shape(value) is RecordShape shape)
             {
-                fields.Add(new(current, actual.Name, "parameter", null, false, [], shape.Fields.Length));
+                fields.Add(new(current, actual.Name, value is ILlrpMessage ? "message" : "parameter", null, false, [], shape.Fields.Length));
                 foreach (var field in shape.Fields)
                 {
                     Walk(field.GetValue(value), field.PropertyType, current + "." + field.Name, depth + 1);
@@ -201,9 +209,9 @@ internal static class PlanParameterTree
 
     /// <summary>Apply one bounded ordered transaction to a local candidate. The caller validates once at the end.</summary>
     public static InventoryPlan Edit(LlrpReader reader, InventoryPlan plan, string[] args) =>
-        ToPlan(Edit(reader, FromPlan(plan), args));
+        ToPlan(Edit(reader.Registry, FromPlan(plan), args));
 
-    private static TreeDocument Edit(LlrpReader reader, TreeDocument document, string[] args)
+    private static TreeDocument Edit(ILlrpCodecRegistryReader registry, TreeDocument document, string[] args)
     {
         if (args.Length == 0 || args.Length > 160)
         {
@@ -236,7 +244,7 @@ internal static class PlanParameterTree
             candidate = (group[0], group.Length) switch
             {
                 ("set", 3) => SetScalar(source, path, group[2]),
-                ("replace", 3) => Rewrite(source, path, (_, declared, _) => ParseItem(reader, source, declared, group[2])),
+                ("replace", 3) => Rewrite(source, path, (_, declared, _) => ParseItem(registry, source, declared, group[2])),
                 ("unset", 2) => Rewrite(source, path, (_, _, nullable) => nullable ? null :
                     throw new CliUsageException("Only an optional reference field can be unset.")),
                 ("insert", 4) => ChangeCollection(source, path, (items, element) =>
@@ -245,7 +253,7 @@ internal static class PlanParameterTree
                     {
                         throw new CliUsageException("Interactive collection limit reached.");
                     }
-                    items.Insert(Index(group[2], items.Count + 1), ParseItem(reader, source, element, group[3]));
+                    items.Insert(Index(group[2], items.Count + 1), ParseItem(registry, source, element, group[3]));
                 }),
                 ("remove", 3) => ChangeCollection(source, path, (items, _) => items.RemoveAt(Index(group[2], items.Count))),
                 ("move", 4) => ChangeCollection(source, path, (items, _) =>
@@ -302,7 +310,7 @@ internal static class PlanParameterTree
         }
     }
 
-    private static object ParseItem(LlrpReader reader, TreeDocument source, Type declared, string text)
+    private static object ParseItem(ILlrpCodecRegistryReader registry, TreeDocument source, Type declared, string text)
     {
         if (Scalar(declared))
         {
@@ -330,9 +338,9 @@ internal static class PlanParameterTree
             try
             {
                 var bytes = Convert.FromHexString(hex);
-                var decoded = reader.Registry.DecodeParameter(source.ProtocolVersion, bytes);
+                var decoded = registry.DecodeParameter(source.ProtocolVersion, bytes);
                 if (decoded.BytesConsumed != bytes.Length ||
-                    !bytes.AsSpan().SequenceEqual(reader.Registry.EncodeParameter(source.ProtocolVersion, decoded.Parameter)))
+                    !bytes.AsSpan().SequenceEqual(registry.EncodeParameter(source.ProtocolVersion, decoded.Parameter)))
                 {
                     throw new CliUsageException("Parameter must round-trip exactly with no trailing bytes.");
                 }

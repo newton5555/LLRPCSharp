@@ -65,7 +65,7 @@ internal sealed class HostProtocol
             operations = operations?.Select(spec => new
             {
                 spec.Id, spec.Path, spec.Aliases, spec.Usage, spec.Description,
-                spec.RequiresConnection, spec.Cancellable, spec.AcceptsArguments,
+                spec.RequiresConnection, spec.Cancellable, spec.AcceptsArguments, spec.RiskPolicy, spec.Parameters,
             }),
         };
 

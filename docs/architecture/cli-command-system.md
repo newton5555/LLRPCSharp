@@ -195,3 +195,53 @@ Q22 tag reads share the existing CLI request/options and SDK read workflow. Expl
 
 
 Q22 mutations use explicit selectors, typed request previews, random one-use connection/args/state-bound confirmation, two-minute expiry, no automatic retry, and a local review gate after incomplete or uncertain results. Read-only sequence requires no confirmation. Acknowledgment describes SDK operation results, not independent tag readback or unique tag proof. Review only acknowledges inspection; SDK resource observation must synchronize before acknowledgment. Legacy CLI grammar remains separate. Q24 general confirmation, final UI and history/queue contracts remain pending.
+
+
+### Q23 offline protocol frame tools
+
+ProtocolCodecTools is shared by legacy Helpers and the interactive OfflineProtocolWorkflow. Offline inspect/decode/validate/encode/tree/edit do not require a reader. The shared message/parameter tree engine accepts an explicit codec registry. Exact frame hex is preserved, opaque unknown/custom frames are read-only, and explicit typed edits produce a new encoded frame only for known exact-roundtrip inputs. Offline structural validation is not device acceptance. PCAP and online transaction paths remain pending.
+
+
+Q23 scope: offline hex strings only; PCAPNG remains in legacy CLI at user request. Online typed queries use the negotiated version and SDK message ID allocator; response hex is re-encoded. Exact raw transact/send preserve bytes and require negotiated version, nonzero message ID and (for transact) explicit response type. Non-read-only effects require one-use confirmation and subsequent explicit resource review even on successful transmission. No automatic replay or inferred resource authority. Broader typed operation support, stricter read-only classification, response status and strong destructive confirmation remain to review.
+
+
+Q23 online query coverage includes GET_ROSPECS, GET_ACCESSSPECS, GET_READER_CAPABILITIES and GET_READER_CONFIG. Raw direct read-only admission requires an exact known standard request/response pair with no custom query parameters. Standard direct LLRPStatus is projected explicitly; a nonzero code is a failed response, opaque status remains unverified. Raw connection lifecycle and known bulk destructive operations are not admitted through the provisional confirmation path. Q24 must address general risk classification and strong confirmation, including destructive nested raw effects. Offline hex strings only; PCAPNG deferred.
+
+
+Q24 first slice: OperationConfirmation is a Host-scoped shared one-pending-challenge ledger. Random tokens expire after two minutes, bind exact connection/action/arguments/risk/state and are consumed once even on mismatch. Configuration/GPO bind fresh before/candidate. Strong tag operations (Kill/permanent lock including sequences) additionally require the exact target-specific authorization phrase. Other dispatched commands invalidate the challenge. Routine resource commands/deletion/Plan clear policy, raw nested destructive effects and general catalog metadata remain pending.
+
+
+Q24 expert routine control uses explicit nonzero ID directly (legacy --yes compatibility for routine controls only); targeted deletion requires shared confirmation, binds fresh exact target and related AccessSpec definitions plus authority context, and calls only the selected SDK resource deletion. No bulk delete, no --yes bypass, and no atomic compare-and-set claim. SDK ownership and mutation review remain authoritative.
+
+
+Q24 scoped clear distinguishes local-only clearing/release from device deletion. Deployed clear binds a fresh observed exact managed graph, linked resources and deployment context to one-use confirmation; SDK still verifies authority before deletion. Inventory retains local intent; Plan clear discards definition; release only relinquishes authority. No --yes authorization for deployed clear.
+
+
+Q24 embedded AccessSpec risk checks at draft deployment and graph activation classify known reads, reversible mutations, irreversible and opaque operations; confirmation binds exact definitions and observed context. Raw opaque effects require strong authorization, and raw resource activation paths with embedded risks must use dedicated resource workflows. resources delete-all is the explicit strongly confirmed SDK ReplaceAll deletion path; no implicit destructive takeover, no --yes bypass, no automatic restart. Graph observation is not an atomic device lock. The Host catalog advertises riskPolicy; full dynamic metadata and terminal presentation remain Q25-Q27.
+
+
+Q25 first slice: Host hello provides advisory typed parameter metadata and completion source identifiers. Rust derives bounded candidates from typed results and static choices, scoped to current connection and local freshness, never triggers per-keystroke device I/O. Existing Grok suggestion controller remains responsible for presentation and acceptance. Complex parameter coverage, availability and full cursor/quoted-input behavior remain pending.
+
+
+Q25 generic hints annotate connection requirements and existing riskPolicy; vendor-specific completion postponed by user. Q26 first slice retains and pauses waiting commands on failure, review/preview, cancel or connection change; queued rows carry local context generation. Explicit review/resume rebinds current context, old confirmation commands must be edited or removed. Cancel is not inventory stop. Host-authoritative generation/recovery admission remains to implement.
+
+
+Q26 revised by user: previous queue-first implementation is superseded. One explicit SDK request at a time; editable unsent draft only, no auto-dispatch or task queue. Busy Enter retains input, completion/cancellation requires fresh manual Enter. Connection-event draft review and existing Host/SDK authority guards remain. Ctrl+C cancels only safe active operation and preserves draft; queue management UI and commands removed.
+
+
+Q27 first slice: typed confirmation fields drive the inline review helper; /confirm only constructs a draft, strong authorization remains manual, and no request is sent until explicit Enter. Helper invalidates on device dispatch/context change/expiry; Host retains authoritative validation. Structured error results retain typed partial outcomes alongside failure code/text. Native scrollback is preserved.
+
+
+Q27 reusable result layout: typed result sections render aligned plain-text tables at adequate widths and key/value records when narrow, preserving identifiers and values. Configuration differences retain full state and diagnostics. Plan/expert/protocol field rendering shares canonical paths and field metadata. Native scrollback and existing block viewer remain; interactive tree browsing is a later slice.
+
+
+Q27 typed tree browser: /tree opens latest successful nonempty typed tree snapshot using the existing block viewer. Stable path identity supports folding loaded descendants and explicit full-path copy; search and native scrollback remain. No automatic I/O or mutation, no standalone editor. Refresh by explicitly running a tree command.
+
+
+Q27 tag monitoring uses a bounded 32-EPC telemetry sample (5 inline rows), explicit tracked/sample labels and fixed snapshot selection through the existing palette. /tags and /tags write prepare explicit read/write drafts without dispatch. EPC match is not proof of physical uniqueness; Host validation and confirmation remain authoritative. Clear samples and picker on connection change.
+
+
+Q27 responsive console layout shares one height budget between viewport and renderer. Prioritize editor and operation status, reserve optional telemetry only when interaction overlays do not compete. Width-aware status preserves data-loss warnings, narrow tag table drops optional columns, and confirmation uses theme warning color.
+
+
+Q27 acceptance polish blocks Enter/Tab acceptance when history or completion selection is not visible. Tag-picker labels may abbreviate the display but retain the complete selected EPC. Confirmation length validation includes authorization text and follows the Host UTF-16 length boundary.

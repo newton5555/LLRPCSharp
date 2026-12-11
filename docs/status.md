@@ -1,5 +1,73 @@
 # 当前状态
 
+## V3 TUI formal development: Q27 final automated acceptance (2026-12-11)
+
+Production console wording, invisible selection protection, long EPC display and confirmation-length boundary; visible picker text snapshot. CLI 201/201, Rust 324/324 both, nine protocol-version loopbacks, IPC and all eight SDK/SIM/focus/cancel/palette/search/block/theme PTY suites passed. Physical reader, visual screenshot and package acceptance pending. SDK frozen; no commit/release.
+
+## V3 TUI formal development: Q27 responsive console polish (2026-12-11)
+
+Shared viewport/row budget, optional telemetry, compact status with loss priority, theme warning confirmation. Rust 323/323 both, SIM/SDK/modal/cancellation ConPTY passed. Visual/physical acceptance and final regression/package pending. SDK unchanged; no commit/release.
+
+## V3 TUI formal development: Q27 live tag sample picker (2026-12-11)
+
+Bounded 32 EPC telemetry sample, 5-row inline display, /tags read and /tags write snapshot picker prepares draft only. Explicit sample/last sample status and connection reset. Host build clean, Rust 321/321 both, SDK ConPTY and nine loopbacks passed. Visual polish/final verification next. SDK unchanged; no commit/release.
+
+## V3 TUI formal development: Q27 parameter tree browser (2026-12-11)
+
+Typed /tree snapshot, existing block viewer folding/navigation/search/path copy. Rust 320/320 both, SDK ConPTY tree opening and return to command input passed. Loaded nodes only, explicit fresh tree query; live tag monitoring and visual polish next. SDK unchanged; no commit/release.
+
+## V3 TUI formal development: Q27 reusable result layout (2026-12-11)
+
+Typed resource/tag/report tables and configuration differences; width-aware key/value fallback; common field tree renderer. Rust 319/319 both, SDK ConPTY including actual tag table header, diff and scope checks passed. Interactive tree browsing and live monitor improvements remain. SDK unchanged; no commit/release.
+
+## V3 TUI formal development: Q27 inline confirmation first slice (2026-12-11)
+
+Typed inline confirmation helper, /confirm prepares draft only, manual strong phrase, failed typed result detail retained. Rust 317/317 both, SDK ConPTY virtual GPO confirmation/readback passed. Tables, trees, diffs and realtime UI remain. SDK unchanged; no commit/release.
+
+## V3 TUI formal development: Q26 simplified execution (2026-12-10)
+
+User approved superseding queue design with one explicit in-flight command and editable unsent draft. Removed queue panel/commands and auto-dispatch; busy Enter retains draft, cancel preserves it, connection change requests review. Rust 314/314 both, SDK and cancellation ConPTY passed. Modal test adjusted for help focus; final IPC/modal check pending. SDK unchanged; no commit/release.
+
+## V3 TUI formal development: Q26 queue first slice (2026-12-10)
+
+User deferred vendor-specific completion. Queue pause/retain/review/resume and local connection generation; cancel retains waiting commands; command connection/risk hints added. Rust 320 both and ConPTY/Cancel passed first slice, hint regression pending checkpoint. Host-authoritative generation and recovery flows remain. SDK unchanged; no commit/release.
+
+## V3 TUI formal development: Q25 conditional metadata and cursor-aware completion (2026-12-10)
+
+Expanded tag/configuration/draft/Plan/protocol metadata and dynamic RF/vendor/tree candidates; conditional field choices and token-local cursor completion; CLI 201, Rust 318 both, nine loopbacks and actual SDK ConPTY parameter selection passed. Active vendor inventory, availability and remaining completion polish pending. SDK unchanged, no commit/release.
+
+## V3 TUI formal development: Q25 first metadata/completion slice (2026-12-10)
+
+Host structured parameter metadata and Rust metadata-driven static/cached value completion, 81 commands. Nine loopbacks, Rust 317/317 both, existing ConPTY passed; C# baseline 201 from Q24. Further parameter coverage, availability, freshness interaction and terminal-specific completion tests remain. SDK unchanged; no commit/release.
+
+## V3 TUI formal development: Q24 risk policy closure (2026-12-10)
+
+Embedded access and raw risk gates, shared confirmation metadata and dedicated strongly confirmed bulk delete; 81 operations. CLI 201/201, Rust 315/315 both, nine three-version loopbacks including bulk and embedded previews, ConPTY/IPC/cancel passed. Q25 metadata/completion next. Physical acceptance and final cards pending. SDK unchanged; no commit or release.
+
+## V3 TUI formal development: Q24 scoped clearing (2026-12-10)
+
+Plan/inventory clear preview/confirmation for deployed graphs; direct local-only clearing and authority release. 200 CLI, 315 Rust per configuration, nine loopbacks and SDK ConPTY passed. Remaining Q24 embedded access/raw risk and policy metadata. SDK unchanged; no commit or release.
+
+## V3 TUI formal development: Q24 expert deletion and routine control (2026-12-10)
+
+Routine explicit-ID controls direct, individual deletion via shared confirmation bound to fresh observed target/linked resources. CLI 200/200, nine loopbacks passed; Rust/ConPTY regression checkpoint pending. Plan/inventory clear and embedded access/raw risk review remain. SDK unchanged; no commit or release.
+
+## V3 TUI formal development: Q24 confirmation service first slice (2026-12-10)
+
+Shared one-use time-limited confirmation ledger for configuration/GPIO/tag/protocol; strong target-specific authorization for Kill/permanent lock including sequences. CLI 197/197, Rust 314/314 both configurations, nine loopbacks and SDK ConPTY passed. Resource and Plan confirmation migration/raw risk refinement still pending. SDK unchanged; no commit or release.
+
+## V3 TUI formal development: Q23 protocol command-layer closure (2026-12-10)
+
+Four typed standard query shortcuts; strict raw query classification, explicit LLRPStatus, lifecycle/bulk destructive raw restrictions and active inventory preservation. 80 commands, CLI 194/194, nine loopbacks passed; final terminal regression pending checkpoint. PCAPNG deferred by user. Q24 confirmation next; final UI and physical acceptance remain. SDK unchanged, no commit or release.
+
+## V3 TUI formal development: Q23 online protocol first slice (2026-12-10)
+
+User deferred PCAPNG migration; original CLI unchanged, offline hex string tools only. Added typed request and exact raw transact/send, confirmation and resource review. 80 operations, CLI 189/189 and nine loopback suites passed; terminal regression pending checkpoint. Further online risk and response coverage remain. No SDK change, commit, push or package refresh.
+
+## V3 TUI formal development: Q23 offline protocol (2026-12-10)
+
+Q18-Q22 committed cb44c3d locally. Q23 six offline command paths, shared codec and message tree, exact original bytes, explicit typed edit. 77 operations. CLI 189, Rust 312 per configuration, nine loopbacks and SDK ConPTY passed. PCAP and online protocol operations remain. No SDK change, push or package refresh.
+
 ## V3 TUI formal development: Q22 Tag Access command-layer closure (2026-12-10)
 
 All planned Tag Access command paths, explicit target, typed preview/result, one-use confirmation, partial/uncertain mutation review, 71 operations. Final regression 185 CLI, 311 Rust per configuration, nine loopback suites, ConPTY, IPC/cancel passed. Q22 shared command layer complete; final UI, general confirmation/queue/history handling and hardware acceptance remain. Q23 next. SDK unchanged; no commit or release.

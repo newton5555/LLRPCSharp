@@ -33,51 +33,20 @@ def expect(needle,after=0,timeout=8):
     raise AssertionError("Missing "+repr(needle)+" tail="+ascii(transcript()[-2400:]))
 try:
     expect_ready(transcript,"SIM inventory idle")
-    pty.write("/theme\r")
-    expect("Theme picker")
-    pty.write("\x1b[B")
-    time.sleep(.2)
-    pty.write("\x1b")
-    time.sleep(.2)
-    assert not preference.exists(),"Preview persisted before confirmation"
-    checkpoint=len(transcript())
-    pty.write("/t\r")
-    expect("Theme picker",after=checkpoint)
-    pty.write("grokday")
-    time.sleep(.2)
-    pty.write("\r")
-    expect("Theme: grokday")
-    assert preference.read_text().strip()=="grokday"
-    print("PASS: preview cancelled without save; picker selection persisted",flush=True)
-    for name in ["grokday","tokyonight","rosepine-moon","oscura-midnight","terminal","auto","groknight"]:
+    preference.write_text("grokday\n")
+    for command in ["/theme","/t","/theme terminal"]:
         checkpoint=len(transcript())
-        pty.write("/theme "+name+"\r")
-        expect("Theme: "+name,after=checkpoint)
-    assert preference.read_text().strip()=="groknight"
-    pty.write("/theme not-a-theme\r")
-    expect("Unknown theme: not-a-theme")
+        pty.write(command+"\r")
+        expect("Interactive theme switching removed",after=checkpoint)
+        assert preference.read_text().strip()=="grokday"
+    assert "Theme picker" not in transcript()
     pty.write("status\r")
     expect("SIMULATED host; inventory=False; frames=False")
     pty.write("exit\r")
-    expect("LLRP prototype exited.")
+    expect("LLRP console exited.")
     assert "\x1b[3J" not in transcript() and "\x1b[?1049h" not in transcript()
-    print("PASS: themes stay local; terminal history retained",flush=True)
-    # Start a fresh process without an explicit theme override and verify active picker row.
-    pty.close(force=True)
-    os.environ.pop("LLRP_TUI_THEME",None)
-    preference.write_text("grokday\n")
-    chunks.clear()
-    pty=PtyProcess.spawn([str(ROOT/"src/LlrpCli.Tui/target/debug/llrp-tui.exe"),str(ROOT/"src/LlrpCli.Host/bin/Debug/net10.0/LlrpCli.Host.dll")],cwd=str(ROOT),dimensions=(32,120))
-    threading.Thread(target=drain,daemon=True).start()
-    expect_ready(transcript,"SIM inventory idle")
-    pty.write("/theme\r")
-    expect("Theme picker")
-    pty.write("\r")
-    expect("Theme: grokday")
-    assert preference.read_text().strip()=="grokday"
-    pty.write("exit\r")
-    expect("LLRP prototype exited.")
-    print("PASS: committed preference restored in fresh process",flush=True)
+    print("PASS: retired theme commands local, old preference untouched",flush=True)
+
 finally:
     try:pty.close(force=True)
     except PermissionError:

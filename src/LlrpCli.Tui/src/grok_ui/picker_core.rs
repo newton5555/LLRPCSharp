@@ -980,6 +980,17 @@ pub fn render_bordered_frame(
         return None;
     }
 
+    if super::terminal_caps::TerminalCaps::detect().ascii{
+        for y in area.y..area.bottom(){for x in area.x..area.right(){
+            if let Some(c)=buf.cell_mut((x,y)){
+                let replacement=match c.symbol(){
+                    "\u{2500}"=>Some('-'),"\u{2502}"=>Some('|'),
+                    "\u{250c}"|"\u{2510}"|"\u{2514}"|"\u{2518}"|"\u{251c}"|"\u{2524}"=>Some('+'),_=>None
+                };
+                if let Some(ch)=replacement{c.set_char(ch);}
+            }
+        }}
+    }
     Some(BorderedFrame { title_row, content })
 }
 

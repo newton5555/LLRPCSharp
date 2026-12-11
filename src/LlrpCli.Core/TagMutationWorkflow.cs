@@ -1,5 +1,4 @@
-using System.Security.Cryptography;
-using System.Text.Json;
+using LlrpCli;
 using LlrpSdk;
 
 namespace LlrpCli.Commands;
@@ -10,7 +9,7 @@ internal sealed record TagMutationInput(string Action, TagSelection Selection, u
 internal sealed record TagOperationView(ushort OpSpecId, bool Success, string ReadDataHex, int TotalWords, bool Truncated, ushort? WordsWritten, string? Error);
 internal sealed record TagMutationView(string Action, string Selector, ushort RequestedAntenna, string Outcome, string? Confirmation,
     TagOperationPreview[] Requested, string? Epc, string? Tid, ushort? Antenna, int ExpectedCount, TagOperationView[] Results,
-    bool ReviewRequired, string Message)
+    bool ReviewRequired, string Message, string? Authorization = null, string? Risk = null)
 {
     public bool Success => Outcome is "preview" or "dry_run" or "acknowledged" or "read_complete" or "reviewed" or "review_required";
 }
@@ -138,14 +137,13 @@ internal static class TagMutationWorkflow
 
 /// <summary>One-use explicit confirmation bound to connection, action, and exact arguments.
 /// A failed mutation requires deliberate inspection before another mutation; never retries.</summary>
-internal sealed class TagMutationSession
+internal sealed class TagMutationSession(OperationConfirmation? ledger = null)
 {
-    private sealed record Pending(string Token, byte[] Digest, DateTimeOffset Expires);
-    private Pending? confirmation;
+    private readonly OperationConfirmation confirmations = ledger ?? new();
     private TagMutationView? uncertain;
     public bool NeedsReview => uncertain is not null;
-    public void InvalidatePreview() => confirmation = null;
-    public void Reset() { confirmation = null; uncertain = null; }
+    public void InvalidatePreview() => confirmations.Invalidate();
+    public void Reset() { InvalidatePreview(); uncertain = null; }
 
     public TagMutationView Review(bool acknowledge)
     {
@@ -163,9 +161,19 @@ internal sealed class TagMutationSession
                     : "Inspect the actual tag and reader resources before acknowledging. Previous outcome is not verified." };
     }
 
+    internal static OperationRisk RiskOf(IEnumerable<TagAccessRequest> operations)
+    {
+        static bool Permanent(TagLockMode mode) => mode is TagLockMode.AlwaysAccessible or TagLockMode.AlwaysNotWritable;
+        return operations.Any(op => op is KillTagRequest || op is LockTagRequest l &&
+            (Permanent(l.UserMemoryLockMode) || Permanent(l.EpcMemoryLockMode) || Permanent(l.TidMemoryLockMode) ||
+             Permanent(l.AccessPasswordLockMode) || Permanent(l.KillPasswordLockMode))) ? OperationRisk.Strong : OperationRisk.Review;
+    }
+
     public async Task<TagMutationView> RunAsync(LlrpReader reader, string action, string[] args, CancellationToken token)
     {
-        var (values, supplied) = ReaderConfigurationWorkflow.ParseConfirmation(args);
+        var parsed = OperationConfirmation.Parse(args);
+        var values = parsed.Values;
+        var supplied = parsed.Token;
         var input = TagMutationWorkflow.Parse(action, values);
         string selector = TagMutationWorkflow.Selector(input.Selection);
         TagMutationView View(string outcome, string? challenge, string message, TagAccessSequenceResult? result = null) =>
@@ -185,25 +193,22 @@ internal sealed class TagMutationSession
             InvalidatePreview();
             return View("dry_run", null, "Dry run; no tag operation performed.");
         }
-        byte[] digest = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
-        {
-            reader.ConnectionId, action, values, reader.OperationState, Applied = reader.AppliedInventory?.RoSpecId,
-        }));
+        OperationRisk risk = input.Modifies ? RiskOf(input.Operations) : OperationRisk.Direct;
+        string? authorization = risk == OperationRisk.Strong ? "IRREVERSIBLE " + selector : null;
+        var binding = new { reader.OperationState, Applied = reader.AppliedInventory?.RoSpecId };
         if (input.Modifies && supplied is null)
         {
-            string challenge = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-            confirmation = new(challenge, digest, DateTimeOffset.UtcNow.AddMinutes(2));
-            return View("preview", challenge, "Review target and payload. Selection matches bits, not guaranteed unique. Confirm only with an isolated intended tag; no automatic retry.");
+            var challenge = confirmations.Issue(reader.ConnectionId, "tag." + action, values, risk, binding, authorization);
+            return View("preview", challenge.Token, "Review target and payload. Selection matches bits, not guaranteed unique. Confirm only with an isolated intended tag; no automatic retry.") with
+            {
+                Authorization = challenge.Authorization, Risk = risk.ToString(),
+            };
         }
         if (input.Modifies)
         {
-            var expected = confirmation;
-            InvalidatePreview();
-            if (expected is null || expected.Expires < DateTimeOffset.UtcNow ||
-                !string.Equals(expected.Token, supplied, StringComparison.Ordinal) ||
-                !CryptographicOperations.FixedTimeEquals(expected.Digest, digest))
+            if (!confirmations.Consume(reader.ConnectionId, "tag." + action, values, risk, binding, supplied, parsed.Authorization))
             {
-                throw new CliUsageException("Confirmation is missing, stale, used or mismatched. Request a new preview.");
+                throw new CliUsageException("Confirmation is missing, stale, used or mismatched. Request a new preview; strong operations require the exact authorization phrase.");
             }
         }
         else

@@ -246,6 +246,14 @@ public sealed class FinalCliWorkflowTests
         {
             var proposed = await mutation.RunAsync(reader, action, args, token);
             Assert.Equal("preview", proposed.Outcome);
+            if (proposed.Authorization is { } phrase)
+            {
+                received.Clear();
+                await Assert.ThrowsAsync<CliUsageException>(() => mutation.RunAsync(reader, action, [.. args, "--confirm", proposed.Confirmation!], token));
+                Assert.Empty(received);
+                proposed = await mutation.RunAsync(reader, action, args, token);
+                return await mutation.RunAsync(reader, action, [.. args, "--authorize", phrase, "--confirm", proposed.Confirmation!], token);
+            }
             return await mutation.RunAsync(reader, action, [.. args, "--confirm", proposed.Confirmation!], token);
         }
     }

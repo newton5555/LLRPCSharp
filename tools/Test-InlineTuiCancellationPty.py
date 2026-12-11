@@ -72,24 +72,26 @@ with socket.socket() as listener:
         pty.write(f"connect 127.0.0.1 {port}\r")
         assert accepted.wait(3), "Loopback socket was not connected"
         expect("[stop]")
+        expect_visible("Run")
         pty.write("status\r")
-        expect("1 queued")
+        expect("Current operation still running; draft retained.")
         pty.write("\x1b")
         expect_visible("Press Ctrl+C to cancel", timeout=2)
         assert "SDK operation cancelled" not in transcript(), "Esc cancelled the operation"
         pty.write("\x10")
         expect("Command palette")
         pty.write("\x03")
-        expect("Queued commands cleared.",timeout=4)
         expect("SDK operation cancelled or timed out",timeout=4)
-        assert "SDK disconnected" not in transcript(), "Queued status executed unexpectedly"
+        expect("Cancelled or timed out |",timeout=4)
+        time.sleep(.3)
+        assert "SDK disconnected" not in transcript(), "Draft ran without explicit Enter"
         checkpoint = len(transcript())
-        pty.write("status\r")
+        pty.write("\r")
         expect("SDK disconnected", after=checkpoint)
         pty.write("exit\r")
         expect("SDK session closed")
-        expect("LLRP prototype exited.")
-        print("PASS: cancelled connection leaves host usable; no queued command was executed", flush=True)
+        expect("LLRP console exited.")
+        print("PASS: cancelled connection preserves draft; explicit Enter executes it", flush=True)
     finally:
         closed.set()
         pty.close(force=True)

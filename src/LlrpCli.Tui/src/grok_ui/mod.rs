@@ -1,7 +1,10 @@
 // Copyright 2023-2026 xAI; Apache-2.0. Extracted presentation primitives.
 // Local adapters contain no AI-agent dependencies.
 pub mod completion;
+pub mod telemetry;
 pub mod prompt;
+pub mod question;
+pub mod terminal_caps;
 #[allow(dead_code)] // Retain the original theme API for subsequent UI migrations.
 mod tokyonight;
 mod groknight;
@@ -22,8 +25,7 @@ pub fn blend_color(base: Color, original: Color, opacity:f32)->Option<Color>{
     }
 }
 pub fn prompt_arrow()->&'static str {
-    // Windows Terminal supports U+276F; legacy Windows console uses ASCII.
-    if cfg!(windows) && std::env::var_os("WT_SESSION").is_none() && std::env::var_os("TERM_PROGRAM").is_none() && std::env::var_os("TERM").is_none() { "> " } else {"\u{276f} "}
+    if terminal_caps::TerminalCaps::detect().ascii { "> " } else {"\u{276f} "}
 }
 // From upstream util::byte_offset_at_width and truncate_to_width.
 fn byte_offset_at_width(s:&str,max_width:usize)->usize {
@@ -130,6 +132,8 @@ pub mod history_panel;
 pub mod composer;
 
 pub mod activity;
+pub mod confirmation;
+pub mod console_layout;
 
 #[allow(dead_code,unused_imports)]
 mod search;
@@ -140,7 +144,6 @@ pub mod scrollback_search;
 pub mod output_log;
 pub mod output_pane;
 
-pub mod queue_pane;
 pub mod shortcuts;
 
 #[allow(dead_code)]

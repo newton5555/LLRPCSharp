@@ -1,9 +1,12 @@
 //! Bounded plain-text corpus and block adapter for Grok scrollback search.
 //! Each history emission is one block; line IDs remain stable for regex search.
-use std::collections::VecDeque;
+use std::{collections::{VecDeque,BTreeMap},sync::Arc};
+use crate::result_layout::OutputBlock;
 pub type EntryId=u64;
 const MAX_LINES:usize=2000;
 const MAX_BYTES:usize=1024*1024;
+const MAX_SEMANTIC_BYTES:usize=512*1024;
+const MAX_SEMANTIC_BLOCKS:usize=128;
 #[derive(Clone,Debug)]
 struct Entry { id:EntryId, block:EntryId, text:String, clipped:bool }
 #[derive(Clone,Debug,Default)]
@@ -12,9 +15,12 @@ pub struct OutputLog {
     next:EntryId,
     bytes:usize,
     generation:u64,
+    semantic:BTreeMap<EntryId,Arc<OutputBlock>>,
+    semantic_bytes:usize,
 }
 impl OutputLog {
-    pub fn push(&mut self,text:&str){
+    pub fn push(&mut self,text:&str){self.push_block(text,None);}
+    pub fn push_block(&mut self,text:&str,semantic:Option<OutputBlock>){
         let block=self.next+1;
         for line in text.lines(){
             let mut end=line.len().min(16384);
@@ -26,7 +32,25 @@ impl OutputLog {
                 if let Some(e)=self.rows.pop_front(){self.bytes-=e.text.len();}
             }
         }
+        // Never keep a semantic sidecar for an evicted or partial text block.
+        let first=self.rows.front().map_or(self.next+1,|r|r.id);
+        while self.semantic.first_key_value().is_some_and(|(&id,_)|id<first){self.evict_semantic();}
+        if let Some(snapshot)=semantic{
+            let cost=snapshot.retained_bytes();
+            let complete=self.rows.back().is_some_and(|r|r.block==block)&&first<=block
+                &&!self.rows.iter().rev().take_while(|r|r.block==block).any(|r|r.clipped);
+            if complete&&cost<=MAX_SEMANTIC_BYTES{
+                while self.semantic.len()>=MAX_SEMANTIC_BLOCKS||self.semantic_bytes.saturating_add(cost)>MAX_SEMANTIC_BYTES{self.evict_semantic();}
+                self.semantic.insert(block,Arc::new(snapshot));self.semantic_bytes+=cost;
+            }
+        }
         self.generation+=1;
+    }
+    fn evict_semantic(&mut self){
+        if let Some((_,b))=self.semantic.pop_first(){self.semantic_bytes=self.semantic_bytes.saturating_sub(b.retained_bytes());}
+    }
+    pub fn semantic_at(&self,index:usize)->Option<Arc<OutputBlock>>{
+        self.semantic.get(&self.rows.get(index)?.block).cloned()
     }
     pub fn content_generation(&self)->u64{self.generation}
     pub fn iter_entries(&self)->impl Iterator<Item=(EntryId,&str)> {
@@ -42,12 +66,52 @@ impl OutputLog {
         let clipped=first.id!=block || rows.iter().any(|e|e.clipped);
         let selected=self.rows[index].id.saturating_sub(first.id) as usize;
         let bytes=rows.iter().map(|e|e.text.len()).sum();
-        Some((Self{rows,next:self.next,bytes,generation:self.generation},selected,clipped))
+        let mut semantic=BTreeMap::new();
+        if !clipped{if let Some(b)=self.semantic.get(&block){semantic.insert(block,b.clone());}}
+        let semantic_bytes=semantic.values().map(|b|b.retained_bytes()).sum();
+        Some((Self{rows,next:self.next,bytes,generation:self.generation,semantic,semantic_bytes},selected,clipped))
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]fn tree_counts_against_existing_semantic_budget(){
+        let mut b=OutputBlock::default();b.text("tree result");
+        b.attach_tree(crate::protocol::TreeSnapshot{title:"Plan".into(),fields:vec![("root".into(),"x".repeat(MAX_SEMANTIC_BYTES))],truncated:false});
+        let mut log=OutputLog::default();log.push_block(&b.render(80),Some(b));
+        assert!(log.semantic_at(0).is_none());
+        assert_eq!(log.row(0),Some("tree result"));
+    }
+    #[test]fn semantic_sidecars_preserve_ids_and_evict_with_text(){
+        let mut b=OutputBlock::default();b.table(&["ID","Value"],vec![vec!["1".into(),"ABC".into()]]);
+        let mut log=OutputLog::default();
+        log.push("command");
+        log.push_block(&b.render(80),Some(b.clone()));
+        assert_eq!(log.index_of(2),Some(1));
+        assert_eq!(*log.semantic_at(2).unwrap(),b);
+        let (copy,_,clipped)=log.block_at(2).unwrap();
+        assert!(!clipped);assert!(copy.semantic_at(0).is_some());
+        for _ in 0..2000{log.push("later");}
+        assert!(log.semantic.is_empty());assert_eq!(log.semantic_bytes,0);
+        assert!(copy.semantic_at(0).is_some());
+    }
+    #[test]fn semantic_budget_and_partial_blocks_fall_back_to_text(){
+        let mut log=OutputLog::default();
+        for i in 0..140{
+            let mut b=OutputBlock::default();b.text(format!("value {i}"));
+            log.push_block(&b.render(80),Some(b));
+        }
+        assert_eq!(log.semantic.len(),MAX_SEMANTIC_BLOCKS);
+        assert!(log.semantic_at(0).is_none());
+        assert!(log.semantic_at(139).is_some());
+        let mut b=OutputBlock::default();b.text("x".repeat(MAX_SEMANTIC_BYTES+1));
+        log.push_block("large",Some(b));
+        assert!(log.semantic_at(140).is_none());
+        let mut b=OutputBlock::default();b.text("x");
+        log.push_block(&"x".repeat(17000),Some(b));
+        assert!(log.semantic_at(141).is_none());
+        assert!(log.semantic_bytes<=MAX_SEMANTIC_BYTES);
+    }
     #[test]fn bounded_corpus(){let mut log=OutputLog::default();for i in 0..2100{log.push(&i.to_string());}assert_eq!(log.len(),2000);assert_eq!(log.row(0),Some("100"));assert_eq!(log.index_of(101),Some(0));}
     #[test]fn block_boundaries_and_search_ids(){
         let mut log=OutputLog::default();log.push("command");log.push("header\npayload\nend");log.push("next");

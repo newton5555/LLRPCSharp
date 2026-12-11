@@ -9,6 +9,7 @@ namespace LlrpCli.Host;
 internal sealed class SdkSession : IAsyncDisposable
 {
     private const int MaxDistinctTags = 10000;
+    private const int MaxTelemetrySample = 32;
     private readonly HostProtocol protocol = new();
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     private readonly object outputGate = new();
@@ -21,7 +22,15 @@ internal sealed class SdkSession : IAsyncDisposable
     private readonly InventoryIntentSession intent = new();
     private readonly InventoryPlanSession plan = new();
     private readonly ExpertMutationReview expertReview = new();
-    private readonly TagMutationSession tagMutation = new();
+    private readonly OperationConfirmation confirmations = new();
+    private readonly TagMutationSession tagMutation;
+    private readonly OnlineProtocolWorkflow onlineProtocol;
+
+    public SdkSession()
+    {
+        tagMutation = new(confirmations);
+        onlineProtocol = new(confirmations);
+    }
     private readonly ExpertDefinitionSession roDraft = new(true);
     private readonly ExpertDefinitionSession accessDraft = new(false);
     private CancellationTokenSource? reportCancellation;
@@ -56,7 +65,7 @@ internal sealed class SdkSession : IAsyncDisposable
             lastTotal = total;
             lastTick = now;
             var sample = tags.OrderByDescending(pair => pair.Value.Reads).ThenBy(pair => pair.Key, StringComparer.Ordinal)
-                .Take(5).Select(pair => new { epc = pair.Key, antenna = pair.Value.Antenna, reads = pair.Value.Reads, rssi = pair.Value.Rssi }).ToArray();
+                .Take(MaxTelemetrySample).Select(pair => new { epc = pair.Key, antenna = pair.Value.Antenna, reads = pair.Value.Reads, rssi = pair.Value.Rssi }).ToArray();
             Send(new { type = "inventory", running, total, unique = tags.Count, rate, tags = sample, untracked, dropped = inventory?.DroppedReportCount ?? 0 });
         }
     }
@@ -187,6 +196,7 @@ internal sealed class SdkSession : IAsyncDisposable
             plan.Reset();
             expertReview.Reset();
             tagMutation.Reset();
+            onlineProtocol.Invalidate();
             roDraft.Reset();
             accessDraft.Reset();
             Send(new { type = "connection", connected = false, endpoint });
@@ -253,7 +263,7 @@ internal sealed class SdkSession : IAsyncDisposable
             case InteractiveOperation.InventoryStop:
                 if (inventory is { Mode: not InventorySessionMode.Managed })
                 {
-                    throw new InvalidOperationException("Use rospec stop <id> --yes for controlled execution or rospec detach <id> for observation.");
+                    throw new InvalidOperationException("Use rospec stop <id> for controlled execution or rospec detach <id> for observation.");
                 }
                 if (reader?.AppliedInventory is { IsCallerAuthored: true })
                 {
@@ -315,6 +325,10 @@ internal sealed class SdkSession : IAsyncDisposable
         new(id, "ok", message, new { kind = "expert_session", action, mode = session.Mode.ToString(),
             roSpecId = session.RoSpecId, state = session.State.ToString(), completed = session.IsCompleted, message });
 
+    // Older interactive scripts may still supply --yes for routine controls. It does not authorize deletion.
+    private static string[] RoutineArguments(string[] args) =>
+        args.LastOrDefault()?.Equals("--yes", StringComparison.OrdinalIgnoreCase) == true ? args[..^1] : args;
+
     private async Task<OperationResult> RunExpertDraftAsync(long id, LlrpReader reader, bool ro, string[] arguments, CancellationToken token)
     {
         if (arguments.Length == 0)
@@ -362,16 +376,25 @@ internal sealed class SdkSession : IAsyncDisposable
                 draft.Reset();
                 message = "Local resource definition discarded";
                 break;
-            case "add" when args.Length == 1 && args[0].Equals("--yes", StringComparison.OrdinalIgnoreCase):
+            case "add":
                 if (inventory is not null || plan.NeedsReview)
                 {
                     throw new InvalidOperationException("End the current session and resolve Plan review before adding a resource.");
                 }
+                expertReview.EnsureReady();
+                var addArgs = OperationConfirmation.Parse(RoutineArguments(args));
+                if (addArgs.Values.Length != 0) { throw new CliUsageException("Invalid draft add arguments."); }
+                var draftView = draft.Show(reader);
+                if (draftView.ParameterHex is null) { throw new CliUsageException("No local resource definition."); }
+                var roots = ro ? [] : new[] { ExpertResourceDefinition.Decode(reader, false, draftView.ParameterHex) };
+                var previewAdd = EmbeddedAccessConfirmation.Confirm(reader, ExpertResourceDefinition.Root(ro) + ".draft.add",
+                    addArgs, roots, draftView, confirmations, token);
+                if (previewAdd is not null) { return new(id, "ok", previewAdd.Message, new { kind = "embedded_access", preview = previewAdd }); }
                 var added = await draft.AddAsync(reader, token, expertReview);
                 message = $"Resource {added.Id}: add acknowledged; local definition retained";
                 break;
             default:
-                throw new CliUsageException("Invalid draft operation or arguments; add requires --yes, replacement requires --replace, overwrite requires --overwrite.");
+                throw new CliUsageException("Invalid draft operation or arguments; add reviews embedded effects, replacement requires --replace, overwrite requires --overwrite.");
         }
         return new(id, "ok", message, new { kind = "expert_definition", action, message, definition = draft.Show(reader) });
     }
@@ -382,9 +405,32 @@ internal sealed class SdkSession : IAsyncDisposable
         {
             bool tagOperation = spec.Operation is InteractiveOperation.TagWrite or InteractiveOperation.TagWriteEpc or
                 InteractiveOperation.TagLock or InteractiveOperation.TagKill or InteractiveOperation.TagErase or InteractiveOperation.TagSequence;
-            if (!tagOperation)
+            bool onlineRaw = spec.Operation is InteractiveOperation.ProtocolTransact or InteractiveOperation.ProtocolSend;
+            bool mayConfirm = spec.RiskPolicy != "direct" &&
+                (spec.Operation is not (InteractiveOperation.RoSpecDraft or InteractiveOperation.AccessSpecDraft) ||
+                 arguments.FirstOrDefault()?.Equals("add", StringComparison.OrdinalIgnoreCase) == true);
+            if (!mayConfirm)
             {
-                tagMutation.InvalidatePreview();
+                confirmations.Invalidate();
+            }
+            if (onlineRaw || spec.Operation == InteractiveOperation.ProtocolRequest)
+            {
+                if (reader is not { IsConnected: true } protocolReader)
+                {
+                    throw new InvalidOperationException("Connect a reader first.");
+                }
+                var view = onlineRaw
+                    ? await onlineProtocol.RawAsync(protocolReader, spec.Id["protocol.".Length..], arguments, expertReview,
+                        inventory is not null, plan.NeedsReview || tagMutation.NeedsReview, token)
+                    : await onlineProtocol.RequestAsync(protocolReader, arguments, token);
+                return new(id, view.Outcome == "error_response" ? "failed" : "ok", view.Message,
+                    new { kind = "protocol_online", exchange = view });
+            }
+            if (spec.Operation is InteractiveOperation.ProtocolInspect or InteractiveOperation.ProtocolDecode or InteractiveOperation.ProtocolValidate
+                or InteractiveOperation.ProtocolEncode or InteractiveOperation.ProtocolTree or InteractiveOperation.ProtocolEdit)
+            {
+                var frame = OfflineProtocolWorkflow.Run(spec.Id["protocol.".Length..], arguments);
+                return new(id, "ok", frame.Message, new { kind = "protocol_frame", frame });
             }
             if (tagOperation || spec.Operation == InteractiveOperation.TagReview)
             {
@@ -450,6 +496,15 @@ internal sealed class SdkSession : IAsyncDisposable
                 return new(id, result.Success ? "ok" : "failed", result.Success ? "Tag read succeeded" : "Tag read failed",
                     new { kind = "tag_read", read = view });
             }
+            if (spec.Operation == InteractiveOperation.ResourcesDeleteAll)
+            {
+                if (reader is not { IsConnected: true } bulkReader || inventory is not null || plan.NeedsReview || tagMutation.NeedsReview)
+                {
+                    throw new InvalidOperationException("Connect an idle reader, stop local sessions and resolve pending reviews before bulk deletion.");
+                }
+                var deletion = await BulkResourceDeletion.RunAsync(bulkReader, arguments, confirmations, expertReview, token);
+                return new(id, "ok", deletion.Message, new { kind = "bulk_deletion", deletion });
+            }
             if (spec.Operation == InteractiveOperation.ExpertReview)
             {
                 if (reader is not { IsConnected: true } reviewReader)
@@ -505,12 +560,19 @@ internal sealed class SdkSession : IAsyncDisposable
                 if (ro && action is ("run" or "attach"))
                 {
                     bool observe = action == "attach";
-                    uint target = ExpertResourceWorkflow.ParseSessionTarget(arguments, !observe);
+                    var runArgs = OperationConfirmation.Parse(observe ? arguments : RoutineArguments(arguments));
+                    uint target = ExpertResourceWorkflow.ParseSessionTarget(runArgs.Values, false);
+                    if (observe && runArgs.Token is not null) { throw new CliUsageException(spec.Usage); }
                     if (inventory is not null || plan.NeedsReview)
                     {
                         throw new InvalidOperationException("End the current session and resolve any Plan review before opening an expert session.");
                     }
                     expertReview.EnsureReady();
+                    if (!observe)
+                    {
+                        var preview = await EmbeddedAccessConfirmation.ConfirmObservedAsync(expertReader, true, target, spec.Id, runArgs, confirmations, token);
+                        if (preview is not null) { return new(id, "ok", preview.Message, new { kind = "embedded_access", preview }); }
+                    }
                     var session = observe
                         ? await ExpertResourceWorkflow.OpenSessionAsync(expertReader, target, true, token)
                         : await expertReview.ExecuteAsync("ROSpec", target, "run",
@@ -522,7 +584,7 @@ internal sealed class SdkSession : IAsyncDisposable
                 if (ro && (action == "detach" || action == "stop" && inventory is { Mode: not InventorySessionMode.Managed }))
                 {
                     bool detach = action == "detach";
-                    uint target = ExpertResourceWorkflow.ParseSessionTarget(arguments, !detach);
+                    uint target = ExpertResourceWorkflow.ParseSessionTarget(detach ? arguments : RoutineArguments(arguments), false);
                     var session = inventory ?? throw new InvalidOperationException("No local observation session to detach.");
                     if (session.RoSpecId != target || session.Mode != (detach ? InventorySessionMode.ObservationOnly : InventorySessionMode.AttachedControl))
                     {
@@ -556,7 +618,23 @@ internal sealed class SdkSession : IAsyncDisposable
                 {
                     throw new InvalidOperationException("Stop or detach the current session and resolve any Plan review before expert mutation.");
                 }
-                var result = await ExpertResourceWorkflow.MutateAsync(expertReader, ro, action, arguments, token, expertReview);
+                if (action == "delete")
+                {
+                    var deletion = await ExpertResourceDeletion.RunAsync(expertReader, ro, arguments, confirmations, expertReview, token);
+                    return new(id, "ok", deletion.Message, new { kind = "resource_deletion", deletion });
+                }
+                string[] controlArgs = RoutineArguments(arguments);
+                if (action is "enable" or "start")
+                {
+                    expertReview.EnsureReady();
+                    var parsed = OperationConfirmation.Parse(controlArgs);
+                    uint target = ExpertResourceWorkflow.ParseSessionTarget(parsed.Values, false);
+                    var preview = await EmbeddedAccessConfirmation.ConfirmObservedAsync(expertReader, ro, target, spec.Id, parsed, confirmations, token);
+                    if (preview is not null) { return new(id, "ok", preview.Message, new { kind = "embedded_access", preview }); }
+                    controlArgs = parsed.Values;
+                }
+                var mutationArgs = action == "add" ? arguments : [.. controlArgs, "--yes"];
+                var result = await ExpertResourceWorkflow.MutateAsync(expertReader, ro, action, mutationArgs, token, expertReview);
                 return new(id, "ok", result.Message, new { kind = "expert_mutation", result.Resource, result.Action,
                     result.Id, result.RoSpecId, result.ManagedOrReserved, result.ObservedState, result.Message });
             }
@@ -637,11 +715,17 @@ internal sealed class SdkSession : IAsyncDisposable
                         {
                             throw new InvalidOperationException("Stop the existing inventory session first.");
                         }
-                        if (arguments.Length > 1 || arguments.Length == 1 && !arguments[0].Equals("--retain", StringComparison.OrdinalIgnoreCase))
+                        var startArgs = OperationConfirmation.Parse(arguments);
+                        if (startArgs.Values.Length > 1 || startArgs.Values.Length == 1 && !startArgs.Values[0].Equals("--retain", StringComparison.OrdinalIgnoreCase))
                         {
                             throw new CliUsageException(spec.Usage);
                         }
-                        var lifetime = arguments.Length == 1 ? InventoryResourceLifetime.RetainOnStop : InventoryResourceLifetime.RemoveOnStop;
+                        var planView = plan.Show(planReader);
+                        var definition = planView.Definition ?? throw new CliUsageException("No compiled Plan.");
+                        var embedded = definition.AccessSpecHex.Select(hex => ExpertResourceDefinition.Decode(planReader, false, hex)).ToArray();
+                        var previewStart = EmbeddedAccessConfirmation.Confirm(planReader, spec.Id, startArgs, embedded, planView, confirmations, token);
+                        if (previewStart is not null) { return new(id, "ok", previewStart.Message, new { kind = "embedded_access", preview = previewStart }); }
+                        var lifetime = startArgs.Values.Length == 1 ? InventoryResourceLifetime.RetainOnStop : InventoryResourceLifetime.RemoveOnStop;
                         BeginReports(await plan.StartAsync(planReader, lifetime, token));
                         message = "Plan started";
                         break;
@@ -652,21 +736,26 @@ internal sealed class SdkSession : IAsyncDisposable
                         break;
                     case InteractiveOperation.PlanRelease:
                     case InteractiveOperation.PlanClear:
-                        if (arguments.Length != 1 || !arguments[0].Equals("--yes", StringComparison.OrdinalIgnoreCase))
-                        {
-                            throw new CliUsageException(spec.Usage);
-                        }
                         if (inventory is not null)
                         {
                             throw new InvalidOperationException("Stop inventory before clearing or releasing the Plan.");
                         }
                         if (spec.Operation == InteractiveOperation.PlanRelease)
                         {
+                            if (RoutineArguments(arguments).Length != 0)
+                            {
+                                throw new CliUsageException(spec.Usage);
+                            }
                             await plan.ReleaseAsync(planReader, token);
                             message = "Plan authority released; device resources not removed";
                         }
                         else
                         {
+                            var preview = await ScopedClearConfirmation.ConfirmAsync(planReader, true, plan.Show(planReader), arguments, confirmations, token);
+                            if (preview is not null)
+                            {
+                                return new(id, "ok", preview.Message, new { kind = "scoped_clear", preview });
+                            }
                             await plan.ClearAsync(planReader, token);
                             message = "Plan cleared";
                         }
@@ -683,7 +772,7 @@ internal sealed class SdkSession : IAsyncDisposable
                 }
                 if (spec.Operation == InteractiveOperation.GpoSet)
                 {
-                    var result = await GpioWorkflow.SetAsync(gpioReader, arguments, token);
+                    var result = await GpioWorkflow.SetAsync(gpioReader, arguments, token, confirmations);
                     return new(id, result.Success ? "ok" : "failed", result.Message, new
                     {
                         kind = "gpio_mutation", result.Outcome, result.Port, result.Requested, result.Before,
@@ -720,8 +809,8 @@ internal sealed class SdkSession : IAsyncDisposable
                     case InteractiveOperation.ConfigurationSet:
                     case InteractiveOperation.ConfigurationApply:
                         var result = spec.Operation == InteractiveOperation.ConfigurationSet
-                            ? await ReaderConfigurationWorkflow.SetAsync(configReader, arguments, token)
-                            : await ReaderConfigurationWorkflow.ApplyFileAsync(configReader, arguments, token);
+                            ? await ReaderConfigurationWorkflow.SetAsync(configReader, arguments, token, confirmations)
+                            : await ReaderConfigurationWorkflow.ApplyFileAsync(configReader, arguments, token, confirmations);
                         return new(id, result.Success ? "ok" : "failed", result.Message, new
                         {
                             kind = "configuration_mutation", action = spec.Id, result.Outcome, result.Confirmation,
@@ -746,8 +835,31 @@ internal sealed class SdkSession : IAsyncDisposable
             }
             if (spec.Operation is InteractiveOperation.InventoryStart or InteractiveOperation.InventoryRestart)
             {
-                var (message, startValidation) = await StartInventoryAsync(spec.Operation == InteractiveOperation.InventoryRestart, token);
-                var currentReader = reader!;
+                bool restart = spec.Operation == InteractiveOperation.InventoryRestart;
+                var parsed = restart ? new ConfirmationArguments([], null, null) : InventoryTakeover.Parse(arguments);
+                var currentReader = reader is { IsConnected: true } r ? r : throw new InvalidOperationException("Connect a reader first.");
+                bool canTakeover = !restart && inventory is null && !plan.NeedsReview && !tagMutation.NeedsReview && currentReader.AppliedInventory is null;
+                if (parsed.Token is not null)
+                {
+                    if (!canTakeover) { throw new InvalidOperationException("Takeover requires an idle reader and no unresolved review."); }
+                    await InventoryTakeover.RunAsync(currentReader, intent, spec.Id, parsed, confirmations, expertReview, token);
+                }
+                (string message, SettingsValidationResult startValidation) started;
+                try
+                {
+                    started = await StartInventoryAsync(restart, token);
+                }
+                catch (LlrpResourceConflictException ex) when (canTakeover && parsed.Token is null && ex.Reason == LlrpResourceConflictReason.IdInUse)
+                {
+                    var preview = await InventoryTakeover.RunAsync(currentReader, intent, spec.Id, parsed, confirmations, expertReview, token);
+                    return new(id, "ok", preview!.Message, new { kind = "scoped_clear", preview });
+                }
+                catch when (parsed.Token is not null)
+                {
+                    expertReview.RequireReview("Inventory", LlrpReader.ManagedInventoryRoSpecId, "takeover start");
+                    throw;
+                }
+                var (message, startValidation) = started;
                 var currentIntent = await intent.GetAsync(currentReader, token);
                 var appliedIntent = currentReader.AppliedInventory?.SourceSettings;
                 return new(id, "ok", message, new HostProtocol.InventoryIntentData(
@@ -798,11 +910,19 @@ internal sealed class SdkSession : IAsyncDisposable
                         {
                             throw new InvalidOperationException("End the expert session before clearing ordinary inventory.");
                         }
-                        if (arguments.Length != 1 || !arguments[0].Equals("--yes", StringComparison.OrdinalIgnoreCase))
+                        var clearPreview = await ScopedClearConfirmation.ConfirmAsync(reader, false, null, arguments, confirmations, token);
+                        if (clearPreview is not null)
                         {
-                            throw new CliUsageException("Usage: inventory clear --yes");
+                            return new(id, "ok", clearPreview.Message, new { kind = "scoped_clear", preview = clearPreview });
                         }
-                        await intent.ClearAsync(reader, token);
+                        if (reader.AppliedInventory is { } clearClaim)
+                        {
+                            await expertReview.ExecuteAsync("Inventory", clearClaim.RoSpecId, "clear", () => intent.ClearAsync(reader, token));
+                        }
+                        else
+                        {
+                            return new(id, "ok", "No inventory deployment owned by this session. Nothing removed. Use inventory start to review any conflicting default resources.");
+                        }
                         if (inventory is not null || reportTask is not null)
                         {
                             await ReleaseReportsAsync();
@@ -813,7 +933,24 @@ internal sealed class SdkSession : IAsyncDisposable
                         {
                             throw new InvalidOperationException("Stop inventory before preparing another run.");
                         }
-                        validation = await intent.PrepareAsync(reader, token);
+                        var prepareArgs = InventoryTakeover.Parse(arguments);
+                        bool canPrepareTakeover = !plan.NeedsReview && !tagMutation.NeedsReview && reader.AppliedInventory is null;
+                        if (prepareArgs.Token is not null)
+                        {
+                            if (!canPrepareTakeover) { throw new InvalidOperationException("Takeover requires no unresolved review or owned deployment."); }
+                            await InventoryTakeover.RunAsync(reader, intent, spec.Id, prepareArgs, confirmations, expertReview, token);
+                        }
+                        try { validation = await intent.PrepareAsync(reader, token); }
+                        catch (LlrpResourceConflictException ex) when (canPrepareTakeover && prepareArgs.Token is null && ex.Reason == LlrpResourceConflictReason.IdInUse)
+                        {
+                            var preview = await InventoryTakeover.RunAsync(reader, intent, spec.Id, prepareArgs, confirmations, expertReview, token);
+                            return new(id, "ok", preview!.Message, new { kind = "scoped_clear", preview });
+                        }
+                        catch when (prepareArgs.Token is not null)
+                        {
+                            expertReview.RequireReview("Inventory", LlrpReader.ManagedInventoryRoSpecId, "takeover prepare");
+                            throw;
+                        }
                         break;
                 }
                 var current = await intent.GetAsync(reader, token);
@@ -873,16 +1010,19 @@ internal sealed class SdkSession : IAsyncDisposable
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
+            confirmations.Invalidate();
             return new(id, "cancelled", "SDK operation cancelled or timed out" +
                 (expertReview.NeedsReview ? "; expert review required" : "") + (tagMutation.NeedsReview ? "; tag review required" : ""));
         }
         catch (SettingsValidationException ex)
         {
+            confirmations.Invalidate();
             return new(id, "failed", ex.Message, new HostProtocol.SettingsValidationData(
                 "settings_validation", spec.Id, false, ex.Diagnostics.Select(SettingsDiagnosticSnapshot.Capture).ToArray()));
         }
         catch (Exception ex)
         {
+            confirmations.Invalidate();
             string message = plan.NeedsReview && spec.Operation is
                 (InteractiveOperation.PlanStart or InteractiveOperation.PlanStop or InteractiveOperation.PlanClear)
                 ? ex.Message + " | Plan review required: inspect resources; release authority or disconnect explicitly."

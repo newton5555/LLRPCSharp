@@ -155,7 +155,7 @@ try
                         diagnosticTask = DiagnoseAsync(id, diagnosticCancellation);
                         continue;
                     case "exit": text = "SIM session closed"; break;
-                    default: text = "Unknown prototype command; use help"; code = "invalid_command"; break;
+                    default: text = "Unknown simulation command; use help"; code = "invalid_command"; break;
                 }
                 Send(HostProtocol.Result(id, code, text, data));
             }

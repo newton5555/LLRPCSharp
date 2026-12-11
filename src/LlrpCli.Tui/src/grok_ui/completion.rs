@@ -36,29 +36,33 @@ pub fn dropdown_height(state: &CompletionDropdownState) -> u16 {
     1 + item_rows // separator + items
 }
 
-/// Compute the scroll offset so the selected row stays centred.
-pub fn scroll_offset(state: &CompletionDropdownState) -> usize {
-    let total = state.items.len();
-    let visible = MAX_VISIBLE_ROWS as usize;
-    let selected = state.selected.min(total.saturating_sub(1));
-    if total <= visible || selected < visible / 2 {
-        0
-    } else if selected + visible / 2 >= total {
-        total.saturating_sub(visible)
-    } else {
-        selected.saturating_sub(visible / 2)
-    }
+/// Actual item rows (a separator is optional on short terminals).
+pub fn item_area(area:Rect,state:&CompletionDropdownState)->Rect {
+    let count=state.items.len().min(MAX_VISIBLE_ROWS as usize) as u16;
+    if !state.open||count==0{return Rect::default();}
+    let skip=u16::from(area.height>count);
+    Rect::new(area.x,area.y+skip,area.width,area.height.saturating_sub(skip).min(count))
 }
-
-fn compute_label_column_w(items: &[CompletionItemParsed], content_w: usize) -> usize {
-    let budget = (content_w * 3 / 5).min(LABEL_CAP);
-    let max_w = items
-        .iter()
-        .map(|r| r.display.width())
-        .filter(|&w| w <= LABEL_CAP)
-        .max()
-        .unwrap_or(0);
-    max_w.min(budget)
+pub fn scroll_offset(state:&CompletionDropdownState,visible:usize)->usize {
+    state.selected.min(state.items.len().saturating_sub(1))
+        .saturating_sub(visible/2).min(state.items.len().saturating_sub(visible))
+}
+fn row_width(area:Rect,state:&CompletionDropdownState)->usize {
+    (area.width as usize).saturating_sub(if state.items.len()>area.height as usize{2}else{0})
+}
+/// Use exactly the painted row geometry. Separator, scrollbar and gutter
+/// are not clickable candidates.
+pub fn hit_index(area:Rect,state:&CompletionDropdownState,x:u16,y:u16)->Option<usize>{
+    if !state.open||area.height==0||!area.contains((x,y).into())||
+        (x-area.x) as usize>=row_width(area,state){return None;}
+    let index=scroll_offset(state,area.height as usize)+(y-area.y) as usize;
+    (index<state.items.len()).then_some(index)
+}
+fn compute_label_column_w(items:&[CompletionItemParsed],content_w:usize)->usize{
+    let longest=items.iter().map(|r|r.display.width()).max().unwrap_or(0);
+    // Narrow windows prioritize the command, not its secondary description.
+    let budget=if content_w<30{content_w}else{(content_w*3/5).max(18).min(LABEL_CAP)};
+    longest.min(budget)
 }
 
 /// Render completion dropdown items into `area`; the caller draws the borders.
@@ -68,26 +72,25 @@ pub fn render_dropdown(
     state: &CompletionDropdownState,
     theme: &Theme,
 ) {
-    if area.height == 0 || area.width < 4 || !state.open {
-        return;
+    if area.height==0||area.width<4||!state.open||state.items.is_empty(){return;}
+    let rows=item_area(area,state);
+    if rows.y>area.y{
+        let separator=if super::terminal_caps::TerminalCaps::detect().ascii{"-"}else{"\u{2500}"};
+        buf.set_string(area.x,area.y,separator.repeat(area.width as usize),theme.muted());
     }
+    let area=rows;
 
     let items = &state.items;
     let selected = state.selected.min(items.len().saturating_sub(1));
     let hovered = state.hovered;
 
-    let content_w = area.width as usize;
     let visible_rows = area.height as usize;
     let needs_scrollbar = items.len() > visible_rows;
-    let row_w = if needs_scrollbar {
-        content_w.saturating_sub(2)
-    } else {
-        content_w
-    };
+    let row_w=row_width(area,state);
 
     let label_col_w = compute_label_column_w(items, row_w.saturating_sub(PREFIX_W));
 
-    let scroll = if visible_rows == MAX_VISIBLE_ROWS as usize { scroll_offset(state) } else { selected.saturating_sub(visible_rows / 2).min(items.len().saturating_sub(visible_rows)) };
+    let scroll=scroll_offset(state,visible_rows);
 
     for vis_row in 0..visible_rows {
         let item_idx = scroll + vis_row;
@@ -194,7 +197,7 @@ fn build_item_line(
     let label_span = Span::styled(label, normal);
 
     let desc_indent = PREFIX_W + label_col_w + LABEL_DESC_GAP;
-    let desc_w = total_w.saturating_sub(desc_indent).max(1);
+    let desc_w = total_w.saturating_sub(desc_indent);
     let desc = truncate_str(&item.description, desc_w);
 
     let mut spans = vec![prefix_span, label_span];
@@ -202,10 +205,42 @@ fn build_item_line(
         spans.push(Span::styled(" ".repeat(padding), bg_style));
     }
     if !desc.is_empty() {
-        spans.push(Span::styled(" ".to_string(), bg_style));
+        spans.push(Span::styled(" ".repeat(LABEL_DESC_GAP), bg_style));
         spans.push(Span::styled(desc, desc_style));
     }
 
     Line::from(spans).style(bg_style)
 }
 
+
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    fn state()->CompletionDropdownState{
+        let mut s=CompletionDropdownState::default();
+        s.open=true;
+        s.items=(0..10).map(|i|CompletionItemParsed{display:format!("very long inventory operation {i} with detail"),description:"secondary description".into(),..Default::default()}).collect();
+        s.selected=8;s
+    }
+    #[test]fn long_labels_keep_column_and_narrow_prioritizes_label(){
+        let s=state();
+        assert_eq!(compute_label_column_w(&s.items,20),20);
+        assert_eq!(compute_label_column_w(&s.items,100),40);
+        let line=build_item_line(&s.items[0],true,20,22,Theme::groknight().bg_light,&Theme::groknight());
+        assert!(line.width()<=22);
+        assert!(!line.spans.iter().any(|s|s.content.contains("secondary")));
+    }
+    #[test]fn shared_item_geometry_excludes_separator_and_scrollbar(){
+        let s=state();
+        let a=Rect::new(3,7,50,7);
+        let rows=item_area(a,&s);
+        assert_eq!(rows,Rect::new(3,8,50,6));
+        assert_eq!(hit_index(rows,&s,3,7),None);
+        assert_eq!(hit_index(rows,&s,52,8),None);
+        assert_eq!(hit_index(rows,&s,3,8),Some(4));
+        assert_eq!(hit_index(rows,&s,3,13),Some(9));
+        let tight=item_area(Rect::new(3,7,20,1),&s);
+        assert_eq!(hit_index(tight,&s,3,7),Some(8));
+    }
+}

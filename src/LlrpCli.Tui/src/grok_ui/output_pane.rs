@@ -10,12 +10,21 @@ pub struct OutputPane{
     selected:usize,
     search:Option<ScrollbackSearchState>,
     viewer:Option<BlockViewer>,
+    parent_viewer:Option<BlockViewer>,
 }
 #[derive(Debug,PartialEq,Eq)]
 pub enum Route{Consumed,Prompt,Forward}
 impl OutputPane{
-    pub fn open(log:&OutputLog)->Self{Self{log:log.clone(),selected:log.len().saturating_sub(1),search:None,viewer:None}}
+    pub fn open(log:&OutputLog)->Self{Self{log:log.clone(),selected:log.len().saturating_sub(1),search:None,viewer:None,parent_viewer:None}}
     pub fn viewing_block(&self)->bool{self.viewer.is_some()}
+    pub fn has_historical_tree(&self)->bool{self.viewer.as_ref().is_some_and(|v|v.has_historical_tree())}
+    pub fn viewing_tree(&self)->bool{self.viewer.as_ref().is_some_and(|v|v.is_tree())}
+    pub fn open_tree(log:&OutputLog,snapshot:&crate::protocol::TreeSnapshot)->Self{
+        let mut pane=Self::open(log);
+        pane.viewer=Some(BlockViewer::from_tree(snapshot));
+        pane
+    }
+    pub fn has_search(&self)->bool{self.search.is_some()}
     pub fn search_composing(&self)->bool{
         self.viewer.as_ref().map_or_else(||self.search.as_ref().is_some_and(|s|s.is_composing()),|v|v.composing())
     }
@@ -47,7 +56,15 @@ impl OutputPane{
     }
     pub fn key(&mut self,k:KeyEvent,visible:usize)->Route{
         if let Some(v)=self.viewer.as_mut(){
-            if !v.key(k){self.viewer=None;}
+            use super::action_registry::{REGISTRY,ActionId,When};
+            if !v.composing()&&REGISTRY.lookup(&k,When::BlockViewer)==Some(ActionId::HistoricalTree)
+                &&v.has_historical_tree(){
+                if let Some(tree)=v.historical_tree(){
+                    self.parent_viewer=self.viewer.replace(tree);
+                }
+                return Route::Consumed;
+            }
+            if !v.key(k){self.viewer=self.parent_viewer.take();}
             return Route::Consumed;
         }
         let bare=k.modifiers.is_empty();
@@ -144,6 +161,30 @@ impl OutputPane{
 mod tests{
     use super::*;
     fn key(code:KeyCode)->KeyEvent{KeyEvent::new(code,KeyModifiers::NONE)}
+    #[test]fn historical_tree_is_bound_to_selected_result_and_restores_parent(){
+        use crate::{result_layout::OutputBlock,protocol::TreeSnapshot};
+        let mut log=OutputLog::default();
+        for value in ["old","new"]{
+            let mut b=OutputBlock::default();b.text(format!("result {value}"));
+            b.attach_tree(TreeSnapshot{title:format!("Plan {value}"),fields:vec![("root".into(),format!("root = {value}"))],truncated:false});
+            log.push_block(&b.render(80),Some(b));
+        }
+        let mut p=OutputPane::open(&log);
+        p.key(key(KeyCode::Up),8);
+        p.key(key(KeyCode::Enter),8);
+        assert!(p.has_historical_tree());
+        p.key(key(KeyCode::Char('r')),8);
+        p.key(key(KeyCode::Char('t')),8);
+        assert!(p.viewing_tree());assert!(p.parent_viewer.is_some());
+        let area=Rect::new(0,0,100,12);
+        let mut buf=Buffer::empty(area);p.draw(&mut buf,area,&Theme::groknight());
+        let text=(0..area.width).map(|x|buf.cell((x,0)).unwrap().symbol()).collect::<String>();
+        assert!(text.contains("Plan old"),"{text}");
+        p.key(key(KeyCode::Esc),8);
+        assert!(!p.viewing_tree());assert!(p.viewing_block());assert!(p.parent_viewer.is_none());
+        p.key(key(KeyCode::Esc),8);
+        assert!(!p.viewing_block());assert_eq!(p.selected,0);
+    }
     #[test]fn enter_opens_whole_block_and_esc_restores_selection(){
         let mut log=OutputLog::default();log.push("one");log.push("frame\nbody\nend");
         let mut p=OutputPane::open(&log);p.key(key(KeyCode::Enter),8);

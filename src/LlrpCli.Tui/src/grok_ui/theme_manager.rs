@@ -368,7 +368,7 @@ impl ThemeManager{
         let env=|k:&str|std::env::var(k).ok();
         let level=detect(|k|env(k),cfg!(windows));
         let kind=if std::env::var_os("LLRP_TUI_TERMINAL_THEME").is_some(){ThemeKind::Terminal}
-        else{env("LLRP_TUI_THEME").as_deref().and_then(ThemeKind::from_name).or_else(load_preference).unwrap_or(ThemeKind::GrokNight)};
+        else{env("LLRP_TUI_THEME").as_deref().and_then(ThemeKind::from_name).unwrap_or(ThemeKind::Auto)};
         let kind=if kind.requires_truecolor()&&level<ColorLevel::TrueColor{ThemeKind::Terminal}else{kind};
         Self{kind,level}
     }
@@ -377,46 +377,6 @@ impl ThemeManager{
         let concrete=if kind==ThemeKind::Auto{match appearance{Some(true)=>ThemeKind::GrokDay,Some(false)=>ThemeKind::GrokNight,None=>ThemeKind::Terminal}}else{kind};
         concrete.resolve(self.level)
     }
-    pub fn change(&mut self,name:&str)->Result<(),String>{
-        let kind=ThemeKind::from_name(name).ok_or_else(||format!("Unknown theme: {name}"))?;
-        if kind.requires_truecolor()&&self.level<ColorLevel::TrueColor{return Err(format!("{} requires truecolor",kind.display_name()));}
-        self.kind=kind;Ok(())
-    }
-    #[allow(dead_code)]
-    pub fn available(self)->String{
-        ThemeKind::ALL.iter().filter(|k|!k.requires_truecolor()||self.level==ColorLevel::TrueColor).map(|k|k.display_name()).chain(std::iter::once("auto")).collect::<Vec<_>>().join(", ")
-    }
-}
-// Config path isolated from SDK settings. Explicit test override never writes the real user profile.
-fn preference_path()->Option<std::path::PathBuf>{
-    if let Some(p)=std::env::var_os("LLRP_TUI_THEME_FILE"){return (!p.is_empty()).then(||p.into());}
-    #[cfg(windows)]
-    let base=std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from);
-    #[cfg(not(windows))]
-    let base=std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from).or_else(||std::env::var_os("HOME").map(|p|std::path::PathBuf::from(p).join(".config")));
-    base.map(|p|p.join("LLRPCSharp").join("tui-theme.txt"))
-}
-fn read_preference(path:&std::path::Path)->Option<ThemeKind>{
-    use std::io::Read;
-    let mut text=String::new();
-    std::fs::File::open(path).ok()?.take(128).read_to_string(&mut text).ok()?;
-    ThemeKind::from_name(text.trim())
-}
-fn load_preference()->Option<ThemeKind>{read_preference(&preference_path()?)}
-fn write_preference(path:&std::path::Path,kind:ThemeKind)->std::io::Result<()>{
-    use std::io::Write;
-    let parent=path.parent().filter(|p|!p.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
-    std::fs::create_dir_all(parent)?;
-    let nonce=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
-    let tmp=parent.join(format!(".llrp-theme-{}-{nonce}.tmp",std::process::id()));
-    let mut f=std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-    let result=(||{writeln!(f,"{}",kind.display_name())?;f.sync_all()?;drop(f);std::fs::rename(&tmp,path)})();
-    if result.is_err(){let _=std::fs::remove_file(&tmp);}
-    result
-}
-pub fn persist(kind:ThemeKind)->Result<(),String>{
-    if let Some(p)=preference_path(){write_preference(&p,kind).map_err(|e|format!("Theme applied; save failed: {e}"))?;}
-    Ok(())
 }
 fn env_appearance()->Option<bool>{
     for key in ["LLRP_TUI_APPEARANCE","GROK_APPEARANCE","LC_GROK_APPEARANCE"]{
@@ -476,14 +436,6 @@ mod tests{
         assert_eq!(ThemeKind::from_name("LIGHT"),Some(ThemeKind::GrokDay));
         assert_ne!(ThemeKind::GrokDay.resolve(ColorLevel::TrueColor).bg_base,ThemeKind::GrokNight.resolve(ColorLevel::TrueColor).bg_base);
     }
-    #[test]fn preference_round_trip_and_atomic_replace(){
-        let dir=std::env::temp_dir().join(format!("llrp-theme-test-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
-        let path=dir.join("theme.txt");
-        write_preference(&path,ThemeKind::GrokDay).unwrap();assert_eq!(read_preference(&path),Some(ThemeKind::GrokDay));
-        write_preference(&path,ThemeKind::Auto).unwrap();assert_eq!(read_preference(&path),Some(ThemeKind::Auto));
-        std::fs::write(&path,"bogus").unwrap();assert_eq!(read_preference(&path),None);
-        std::fs::remove_dir_all(dir).unwrap();
-    }
     #[test]fn auto_resolves_both_polarities(){
         let m=ThemeManager{kind:ThemeKind::Auto,level:ColorLevel::TrueColor};
         assert_eq!(m.preview(m.kind,Some(true)),Theme::grokday());
@@ -495,8 +447,7 @@ mod tests{
         assert_eq!(detect(no,true),ColorLevel::None);
         let ansi=|k:&str|(k=="TERM").then(||"xterm-256color".into());
         assert_eq!(detect(ansi,false),ColorLevel::Ansi256);
-        let mut m=ThemeManager{kind:ThemeKind::GrokNight,level:ColorLevel::Basic};
-        assert!(m.change("tokyonight").is_err());assert!(m.change("light").is_ok());
+        let m=ThemeManager{kind:ThemeKind::GrokDay,level:ColorLevel::Basic};
         assert!(!matches!(m.theme().bg_base,Color::Rgb(..)|Color::Indexed(_)));
         assert_eq!(ThemeKind::Auto.resolve(ColorLevel::TrueColor),Theme::terminal());
         assert_eq!(ThemeKind::GrokNight.resolve(ColorLevel::None).text_primary,Color::Reset);

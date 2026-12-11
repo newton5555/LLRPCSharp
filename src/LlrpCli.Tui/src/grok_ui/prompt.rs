@@ -2,7 +2,7 @@
 // Adapted from xai-grok-pager/src/views/prompt_widget/mod.rs (draw and chrome_caption_style).
 // LLRP supplies title, info and command completion instead of agent/model state.
 use ratatui::{buffer::Buffer, layout::Rect, style::Style};
-use super::{Theme, truncate_str, blend_color, prompt_arrow};
+use super::{Theme, truncate_str, blend_color};
 use unicode_width::UnicodeWidthStr;
 
 pub fn text_area(area: Rect) -> Rect {
@@ -11,6 +11,10 @@ pub fn text_area(area: Rect) -> Rect {
 }
 pub fn draw_chrome(buf: &mut Buffer, area: Rect, title: &str, info: &str, theme: &Theme, focused: bool) {
     if area.width < 6 || area.height < 3 { return; }
+    draw_chrome_with_ascii(buf,area,title,info,theme,focused,super::terminal_caps::TerminalCaps::detect().ascii);
+}
+fn draw_chrome_with_ascii(buf:&mut Buffer,area:Rect,title:&str,info:&str,theme:&Theme,focused:bool,ascii:bool){
+    if area.width<6||area.height<3{return;}
     let bg = theme.bg_base;
     let border_color = if focused { theme.prompt_border_active } else { theme.prompt_border };
     buf.set_style(area, Style::default().fg(theme.text_primary).bg(bg));
@@ -21,7 +25,7 @@ pub fn draw_chrome(buf: &mut Buffer, area: Rect, title: &str, info: &str, theme:
     for x in area.x..area.right() {
         for (y, left, right) in [(area.y, '\u{256d}', '\u{256e}'), (bottom, '\u{2570}', '\u{256f}')] {
             if let Some(cell) = buf.cell_mut((x, y)) {
-                let ch = if x == left_x { left } else if x == right_x { right } else { '\u{2500}' };
+                let ch = if ascii {if x==left_x||x==right_x{'+'}else{'-'}}else if x == left_x { left } else if x == right_x { right } else { '\u{2500}' };
                 cell.set_char(ch);
                 cell.set_style(div_style);
             }
@@ -29,7 +33,7 @@ pub fn draw_chrome(buf: &mut Buffer, area: Rect, title: &str, info: &str, theme:
     }
     for y in area.y + 1..bottom {
         for x in [left_x,right_x] {
-            if let Some(cell) = buf.cell_mut((x,y)) { cell.set_char('\u{2502}'); cell.set_style(div_style); }
+            if let Some(cell) = buf.cell_mut((x,y)) { cell.set_char(if ascii{'|'}else{'\u{2502}'}); cell.set_style(div_style); }
         }
     }
     let content_right = right_x;
@@ -45,7 +49,7 @@ pub fn draw_chrome(buf: &mut Buffer, area: Rect, title: &str, info: &str, theme:
         let caption = truncate_str(&format!(" {info} "),max_w);
         buf.set_string(area.x+2,bottom,caption,caption_style);
     }
-    buf.set_string(area.x+2,area.y+1,prompt_arrow(),Style::default().fg(theme.accent_user).bg(bg));
+    buf.set_string(area.x+2,area.y+1,if ascii{"> "}else{"\u{276f} "},Style::default().fg(theme.accent_user).bg(bg));
 }
 
 pub fn draw_ghost(buf: &mut Buffer, area: Rect, cursor: (u16,u16), suffix: &str, theme: &Theme) {
@@ -58,15 +62,25 @@ pub fn draw_ghost(buf: &mut Buffer, area: Rect, cursor: (u16,u16), suffix: &str,
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]fn ascii_prompt_preserves_geometry(){
+        let a=Rect::new(0,0,50,3);
+        let mut b=Buffer::empty(a);
+        draw_chrome_with_ascii(&mut b,a,"LLRP","SDK",&Theme::groknight(),true,true);
+        assert_eq!(b.cell((0,0)).unwrap().symbol(),"+");
+        assert_eq!(b.cell((1,0)).unwrap().symbol(),"-");
+        assert_eq!(b.cell((0,1)).unwrap().symbol(),"|");
+        assert_eq!(b.cell((2,1)).unwrap().symbol(),">");
+        assert_eq!(text_area(a),Rect::new(4,1,45,1));
+    }
     #[test]
     fn grok_prompt_chrome_and_prefix() {
         let area=Rect::new(0,0,50,3);
         let mut b=Buffer::empty(area);
         let theme=Theme::groknight();
-        draw_chrome(&mut b,area,"LLRP","SDK", &theme, true);
+        draw_chrome_with_ascii(&mut b,area,"LLRP","SDK", &theme, true,false);
         assert_eq!(b.cell((0,0)).unwrap().symbol(),"\u{256d}");
         assert_eq!(b.cell((49,2)).unwrap().symbol(),"\u{256f}");
-        assert_eq!(b.cell((2,1)).unwrap().symbol(),prompt_arrow().trim());
+        assert_eq!(b.cell((2,1)).unwrap().symbol(),"\u{276f}");
         assert_eq!(text_area(area),Rect::new(4,1,45,1));
         assert_eq!(b.cell((0,0)).unwrap().fg,theme.prompt_border_active);
     }

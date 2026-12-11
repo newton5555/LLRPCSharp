@@ -71,11 +71,16 @@ try {
             Copy-Item -Destination $dest
     }
     @"
-LLRPCSharp V3 TUI preview (experimental)
+LLRPCSharp V3 TUI acceptance candidate
 Run llrp.exe to start SDK mode. No device is connected automatically.
 Run llrp.exe --sim for simulation.
 Keep the host folder with the executable.
-This is not the full V3 CLI; the existing CLI remains authoritative.
+Use help or Ctrl+P to discover commands. F6 prepares a connection draft on the welcome screen.
+F2 expands telemetry; F5 opens the temporary RFID sample monitor; F3 opens fullscreen block details.
+F4 fills one recognized parameter; monitor tag actions prepare drafts only.
+If default inventory resources conflict, inventory start previews the conflict; select Yes, continue and press Enter to apply the scoped takeover.
+Candidate for physical-reader acceptance, not a production release.
+Vendor-specific completion and PCAPNG integration are deferred.
 "@ | Set-Content -LiteralPath (Join-Path $stage 'README.txt') -Encoding UTF8
     & (Join-Path $stage 'llrp.exe') --help
     if ($LASTEXITCODE -ne 0) { throw 'Launcher help failed' }

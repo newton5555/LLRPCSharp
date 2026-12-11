@@ -53,7 +53,7 @@ public sealed class EncodeCommand : Command<EncodeSettings>
 
         uint messageId = Helpers.ParseUInt32(settings.MessageIdRaw, "--message-id");
         uint? roSpecId = settings.RoSpecIdRaw is not null ? Helpers.ParseUInt32(settings.RoSpecIdRaw, "--rospec-id") : null;
-        string requestedData = Helpers.ParseRequestedData(version, settings.RequestedDataRaw);
+        string requestedData = ProtocolCodecTools.NormalizeRequestedData(settings.MessageName, version, settings.RequestedDataRaw);
 
         ILlrpMessage message = Helpers.CreateEncodeMessage(settings.MessageName, version, messageId, roSpecId, requestedData);
         byte[] frame = Helpers.CreateRegistry().EncodeMessage(version, message);

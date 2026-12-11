@@ -9,6 +9,21 @@ const MAX_EVENT_BYTES:u64=1024*1024;
 #[serde(rename_all="snake_case")]
 pub enum ResultCode{Ok,Cancelled,Busy,InvalidCommand,Failed}
 
+#[derive(Debug,Deserialize,Clone)]
+#[serde(rename_all="camelCase")]
+pub struct CommandMetadata{
+    pub path:String,pub aliases:Vec<String>,pub requires_connection:bool,
+    #[serde(default)] pub risk_policy:String,
+    #[serde(default)] pub parameters:Vec<ParameterMetadata>,
+}
+#[derive(Debug,Deserialize,Clone)]
+#[serde(rename_all="camelCase")]
+pub struct ParameterMetadata{
+    pub name:String,pub kind:String,pub position:Option<usize>,pub takes_value:bool,
+    pub choices:Vec<String>,pub completion_source:Option<String>,pub repeatable:bool,
+    pub unit:Option<String>,
+    #[serde(default)] pub when_first:Option<Vec<String>>,
+}
 #[derive(Debug,Deserialize)]
 #[serde(tag="kind",rename_all="snake_case")]
 pub enum ResultData{
@@ -21,6 +36,11 @@ pub enum ResultData{
     #[serde(rename_all="camelCase")]
     ExpertResources{resource:String,total:usize,items:Vec<ExpertResourceRow>,observed_state:String},
     #[serde(rename_all="camelCase")]
+    ResourceDeletion{deletion:ResourceDeletionView},
+    ScopedClear{preview:ScopedClearPreview},
+    BulkDeletion{deletion:BulkDeletionView},
+    EmbeddedAccess{preview:EmbeddedAccessPreview},
+    #[serde(rename_all="camelCase")]
     ExpertMutation{resource:String,action:String,id:u32,ro_spec_id:Option<u32>,managed_or_reserved:bool,observed_state:String,message:String},
     #[serde(rename_all="camelCase")]
     ExpertSession{action:String,mode:String,ro_spec_id:u32,state:String,completed:bool,message:String},
@@ -29,6 +49,8 @@ pub enum ResultData{
     ExpertDefinition{action:String,message:String,definition:ExpertDefinitionView},
     TagTargets{total:usize,candidates:Vec<TagCandidate>,live:bool},
     TagRead{read:TagReadView},
+    ProtocolFrame{frame:ProtocolFrameView},
+    ProtocolOnline{exchange:OnlineProtocolView},
     TagMutation{mutation:TagMutationView},
     #[serde(rename_all="camelCase")]
     ExpertReview{pending:Option<ExpertPendingMutation>,review_required:bool,observed_state:String,ro_specs:ExpertReviewList,access_specs:ExpertReviewList,message:String},
@@ -60,6 +82,14 @@ pub struct PlanView{definition:Option<PlanDefinition>,lifetime:Option<String>,co
 pub struct PlanDefinition{protocol_version:String,ro_spec_type:String,access_spec_count:usize,ro_spec_hex:String,access_spec_hex:Vec<String>}
 #[derive(Debug,Deserialize)]
 #[serde(rename_all="camelCase")]
+pub struct OnlineProtocolView{action:String,outcome:String,request:ProtocolFrameView,response:Option<ProtocolFrameView>,confirmation:Option<String>,observation:String,review_required:bool,response_exact:bool,message:String,#[serde(default)] status:Option<ProtocolResponseStatus>,#[serde(default)] authorization:Option<String>,#[serde(default)] risk:Option<String>}
+#[derive(Debug,Deserialize)]
+pub struct ProtocolResponseStatus{code:u16,name:String,description:String}
+#[derive(Debug,Deserialize)]
+#[serde(rename_all="camelCase")]
+pub struct ProtocolFrameView{action:String,protocol_version:String,message_type:u16,message_id:u32,message_length:u32,model:Option<String>,raw_hex:String,exact_roundtrip:Option<bool>,fields:Vec<PlanTreeField>,truncated:bool,message:String}
+#[derive(Debug,Deserialize)]
+#[serde(rename_all="camelCase")]
 pub struct PlanTreeField{path:String,#[serde(rename="type")] field_type:String,kind:String,value:Option<String>,editable:bool,choices:Vec<String>,child_count:Option<usize>}
 #[derive(Debug,Deserialize)]
 #[serde(rename_all="camelCase")]
@@ -81,10 +111,25 @@ pub struct TagOperationPreview{index:usize,operation:String,payload:String}
 pub struct TagOperationView{op_spec_id:u16,success:bool,read_data_hex:String,total_words:usize,truncated:bool,words_written:Option<u16>,error:Option<String>}
 #[derive(Debug,Deserialize)]
 #[serde(rename_all="camelCase")]
-pub struct TagMutationView{action:String,selector:String,requested_antenna:u16,outcome:String,confirmation:Option<String>,requested:Vec<TagOperationPreview>,epc:Option<String>,tid:Option<String>,antenna:Option<u16>,expected_count:usize,results:Vec<TagOperationView>,review_required:bool,message:String}
+pub struct TagMutationView{action:String,selector:String,requested_antenna:u16,outcome:String,confirmation:Option<String>,requested:Vec<TagOperationPreview>,epc:Option<String>,tid:Option<String>,antenna:Option<u16>,expected_count:usize,results:Vec<TagOperationView>,review_required:bool,message:String,#[serde(default)] authorization:Option<String>,#[serde(default)] risk:Option<String>}
 #[derive(Debug,Deserialize)]
 #[serde(rename_all="camelCase")]
 pub struct TagReadView{action:String,selector:String,bank:String,word:u16,count:u16,requested_antenna:u16,epc:String,tid:String,antenna:Option<u16>,op_spec_id:u16,success:bool,read_words:Vec<u16>,total_words:usize,read_data_hex:String,truncated:bool,error:Option<String>}
+#[derive(Debug,Deserialize)]
+#[serde(rename_all="camelCase")]
+pub struct EmbeddedAccessRisk{id:u32,target:u32,risk:String,operations:Vec<String>}
+#[derive(Debug,Deserialize)]
+#[serde(rename_all="camelCase")]
+pub struct EmbeddedAccessPreview{action:String,risk:String,confirmation:String,authorization:Option<String>,resources:Vec<EmbeddedAccessRisk>,message:String}
+#[derive(Debug,Deserialize)]
+#[serde(rename_all="camelCase")]
+pub struct BulkDeletionView{outcome:String,resources:Vec<ExpertResourceRow>,confirmation:Option<String>,authorization:Option<String>,review_required:bool,message:String}
+#[derive(Debug,Deserialize)]
+#[serde(rename_all="camelCase")]
+pub struct ScopedClearPreview{action:String,confirmation:String,resources:Vec<ExpertResourceRow>,related:Vec<ExpertResourceRow>,message:String}
+#[derive(Debug,Deserialize)]
+#[serde(rename_all="camelCase")]
+pub struct ResourceDeletionView{outcome:String,target:ExpertResourceRow,related:Vec<ExpertResourceRow>,confirmation:Option<String>,message:String}
 #[derive(Debug,Deserialize)]
 #[serde(rename_all="camelCase")]
 pub struct ExpertResourceRow{id:u32,ro_spec_id:Option<u32>,state:String,#[serde(rename="type")] resource_type:String,managed_or_reserved:bool}
@@ -148,6 +193,36 @@ struct ResourceLimits{
     max_op_specs:Option<u32>,
     #[serde(rename="maxNumSelectFiltersPerQuery")]
     max_select_filters:Option<u32>,
+}
+fn diagnostic_role(d:&SettingsDiagnostic)->crate::result_layout::Role{
+    use crate::result_layout::Role;
+    if d.severity.eq_ignore_ascii_case("error"){Role::Error}
+    else if d.severity.eq_ignore_ascii_case("warning"){Role::Warning}else{Role::Plain}
+}
+impl ResultData{
+    // Derive completion candidates from typed results, never from rendered console text.
+    pub fn completion_sources(&self)->Vec<(&'static str,Vec<String>)>{
+        match self{
+            Self::Capabilities{capabilities:c}=>vec![
+                ("antenna-id",(1..=c.max_number_of_antennas.min(256)).map(|v|v.to_string()).collect()),
+                ("antenna-list",(1..=c.max_number_of_antennas.min(256)).map(|v|v.to_string()).collect()),
+                ("rf-mode",c.rf_modes.iter().filter(|m|m.mode_identifier<=65535).take(256).map(|m|m.mode_identifier.to_string()).collect()),
+                ("tx-power",c.tx_powers.iter().take(256).map(|p|p.index.to_string()).collect()),
+                ("rx-sensitivity",c.rx_sensitivities.iter().take(256).map(|p|p.index.to_string()).collect()),
+                ("hop-table",c.hop_tables.iter().take(256).map(|p|p.hop_table_id.to_string()).collect())],
+            Self::ExpertResources{resource,items,..}=>vec![(if resource=="ROSpec"{"rospec-id"}else{"accessspec-id"},items.iter().map(|r|r.id.to_string()).collect())],
+            Self::ExpertReview{ro_specs,access_specs,..}=>vec![("rospec-id",ro_specs.items.iter().map(|r|r.id.to_string()).collect()),
+                ("accessspec-id",access_specs.items.iter().map(|r|r.id.to_string()).collect())],
+            Self::GpioPorts{direction,ports,..} if direction.eq_ignore_ascii_case("gpo")=>vec![("gpo-port",ports.iter().map(|p|p.port.to_string()).collect())],
+            Self::TagTargets{candidates,..}=>vec![("tag-selector",candidates.iter().map(|t|t.selector.clone()).collect())],
+            Self::ConfigurationRead{vendor_parameters,..}=>vec![
+                ("impinj-fields",vendor_parameters.iter().filter(|p|p.vendor=="impinj"&&p.writable).map(|p|p.field.clone()).collect()),
+                ("zebra-fields",vendor_parameters.iter().filter(|p|p.vendor=="zebra"&&p.writable).map(|p|p.field.clone()).collect())],
+            Self::PlanTree{fields,..}=>vec![("plan-path",fields.iter().map(|f|f.path.clone()).collect())],
+            Self::ExpertTree{scope,resource,fields,..} if scope=="local"=>vec![(if resource=="ROSpec"{"rospec-draft-path"}else{"accessspec-draft-path"},fields.iter().map(|f|f.path.clone()).collect())],
+            _=>vec![],
+        }
+    }
 }
 impl ReaderCapabilities{
     fn render(&self)->String{
@@ -257,7 +332,191 @@ impl InventoryIntent{
         text
     }
 }
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub struct TreeSnapshot{pub title:String,pub fields:Vec<(String,String)>,pub truncated:bool}
+impl TreeSnapshot{
+    pub fn sanitize(&mut self){
+        self.title=crate::clean_paste(&self.title);
+        for (path,line) in &mut self.fields{
+            *path=crate::clean_paste(path);
+            *line=crate::clean_paste(line);
+        }
+    }
+    pub fn retained_bytes(&self)->usize{
+        self.title.capacity()
+            .saturating_add(self.fields.capacity().saturating_mul(std::mem::size_of::<(String,String)>()))
+            .saturating_add(self.fields.iter().map(|(p,l)|p.capacity().saturating_add(l.capacity())).sum::<usize>())
+    }
+}
+fn tree_lines(fields:&[PlanTreeField])->Vec<String>{
+    fields.iter().map(|field|{
+        let mut line=format!("{} [{} / {}]",field.path,field.field_type,field.kind);
+        if let Some(value)=&field.value{line.push_str(&format!(" = {value}"));}
+        if let Some(count)=field.child_count{line.push_str(&format!(" ({count})"));}
+        if field.editable{line.push_str(" [editable]");}
+        if !field.choices.is_empty(){line.push_str(&format!(" choices: {}",field.choices.join(", ")));}
+        line
+    }).collect()
+}
 impl ResultData{
+    pub fn tree_snapshot(&self)->Option<TreeSnapshot>{
+        let (title,fields,truncated)=match self{
+            Self::PlanTree{fields,truncated}=>("Local Plan".into(),fields,*truncated),
+            Self::ExpertTree{scope,resource,fields,truncated,..}=>(format!("{scope} {resource}"),fields,*truncated),
+            Self::ProtocolFrame{frame:f}=>(format!("Protocol {}",f.action),&f.fields,f.truncated),
+            Self::ProtocolOnline{exchange:e}=>{
+                let r=e.response.as_ref()?;
+                ("Protocol response".into(),&r.fields,r.truncated)
+            },
+            _=>return None,
+        };
+        if fields.is_empty(){return None;}
+        let lines=tree_lines(fields);
+        Some(TreeSnapshot{title,fields:fields.iter().zip(lines).map(|(f,line)|(f.path.clone(),line)).collect(),truncated})
+    }
+    // Confirmation comes only from the typed response, never from console strings.
+    pub fn confirmation(&self)->Option<(&str,Option<&str>)>{
+        match self{
+            Self::ConfigurationMutation{confirmation,..}|Self::GpioMutation{confirmation,..}=>Some((confirmation.as_deref()?,None)),
+            Self::TagMutation{mutation:m}=>Some((m.confirmation.as_deref()?,m.authorization.as_deref())),
+            Self::ProtocolOnline{exchange:e}=>Some((e.confirmation.as_deref()?,e.authorization.as_deref())),
+            Self::ResourceDeletion{deletion:d}=>Some((d.confirmation.as_deref()?,None)),
+            Self::ScopedClear{preview:p}=>Some((&p.confirmation,None)),
+            Self::EmbeddedAccess{preview:p}=>Some((&p.confirmation,p.authorization.as_deref())),
+            Self::BulkDeletion{deletion:d}=>Some((d.confirmation.as_deref()?,d.authorization.as_deref())),
+            _=>None,
+        }
+    }
+    pub fn confirmation_summary(&self)->String{
+        match self{
+            Self::ScopedClear{preview:p}=>{
+                let mut parts=p.resources.iter().take(3).map(|r|format!("{} {}: {}",r.resource_type,r.id,r.state)).collect::<Vec<_>>();
+                if p.resources.len()>3{parts.push(format!("+{} more (see preview)",p.resources.len()-3));}
+                parts.join(" | ")
+            },
+            Self::ResourceDeletion{deletion:d}=>format!("{} {}: {}",d.target.resource_type,d.target.id,d.target.state),
+            Self::GpioMutation{port,before,requested,..}=>format!("GPO {port}: {} -> {}",before.map_or("unknown",|v|if v{"On"}else{"Off"}),if *requested{"On"}else{"Off"}),
+            _=>String::new(),
+        }
+    }
+    pub fn display_text(&self,width:usize)->String{
+        self.output_block().render(width)
+    }
+    /// Preserve the semantic sections before choosing a terminal width.
+    pub fn output_block(&self)->crate::result_layout::OutputBlock{
+        use crate::result_layout::{OutputBlock,Role};
+        let mut b=OutputBlock::default();
+        let value=|v:Option<String>|v.unwrap_or_else(||"-".into());
+        let resource_table=|b:&mut OutputBlock,items:&[ExpertResourceRow]|{
+            b.table(&["Resource","ID","State","Target ROSpec","Managed/reserved"],items.iter().map(|r|vec![
+                r.resource_type.clone(),r.id.to_string(),r.state.clone(),value(r.ro_spec_id.map(|n|n.to_string())),
+                if r.managed_or_reserved{"yes"}else{"no"}.into()]).collect());
+        };
+        match self{
+            Self::ExpertResources{resource,total,items,observed_state}=>{
+                b.styled(Role::Heading,format!("{resource}: {total} item(s) | Observation: {observed_state}"));
+                resource_table(&mut b,items);
+                if items.len()<*total{b.styled(Role::Warning,"List truncated.");}
+            },
+            Self::ExpertReview{pending,review_required,observed_state,ro_specs,access_specs,message}=>{
+                b.text(message.clone());b.styled(if *review_required{Role::Warning}else{Role::Plain},format!("Review required: {} | Observation: {observed_state}",if *review_required{"yes"}else{"no"}));
+                if let Some(p)=pending{b.text(format!("Previous action: {} {} {}",p.resource,p.id,p.action));}
+                for list in [ro_specs,access_specs]{
+                    b.styled(Role::Heading,format!("{}: {} item(s)",list.resource,list.total));resource_table(&mut b,&list.items);
+                    if list.items.len()<list.total{b.styled(Role::Warning,"List truncated.");}
+                }
+            },
+            Self::TagTargets{total,candidates,live}=>{
+                b.styled(Role::Heading,format!("Observed tag candidates: {total} | Live: {} | Uniqueness not proven; explicit target required",if *live{"yes"}else{"no"}));
+                b.table(&["Selector","EPC","Ant","Reads","RSSI"],candidates.iter().map(|r|vec![
+                    r.selector.clone(),r.epc.clone(),value(r.antenna.map(|n|n.to_string())),r.reads.to_string(),value(r.rssi.map(|n|n.to_string()))]).collect());
+                if candidates.len()<*total{b.styled(Role::Warning,"Candidate list truncated.");}
+            },
+            Self::InventoryReports{total,reports}=>{
+                b.styled(Role::Heading,format!("Reader reports: {total} returned; showing {} (separate from live telemetry)",reports.len()));
+                b.table(&["EPC","TID","Ant","RSSI","Seen"],reports.iter().map(|r|vec![
+                    r.epc.clone(),if r.tid.is_empty(){"-".into()}else{r.tid.clone()},value(r.antenna.map(|n|n.to_string())),
+                    value(r.rssi.map(|n|n.to_string())),value(r.seen.map(|n|n.to_string()))]).collect());
+            },
+            Self::ConfigurationMutation{action,outcome,confirmation,before,candidate,changes,diagnostics,readback,message}=>{
+                b.styled(Role::Heading,format!("{action}: {outcome}"));b.text(message.clone());
+                let val=|v:&Option<serde_json::Value>|v.as_ref().map_or_else(||"<missing>".into(),|x|x.to_string());
+                b.diff(changes.iter().map(|c|vec![c.path.clone(),val(&c.before),val(&c.after)]).collect());
+                for d in diagnostics{b.styled(diagnostic_role(d),d.render());}
+                if let Some(token)=confirmation{
+                    b.styled(Role::Warning,"Full supported configuration write (not a sparse write).");
+                    b.text(format!("Current: {}",serde_json::to_string(before).unwrap_or_default()));
+                    b.text(format!("Candidate: {}",serde_json::to_string(candidate).unwrap_or_default()));
+                    b.text(format!("Confirmation: --confirm {token}"));
+                }
+                if let Some(actual)=readback{b.text(format!("Readback: {}",serde_json::to_string(actual).unwrap_or_default()));}
+            },
+            Self::ProtocolFrame{frame:f}=>{
+                b.styled(Role::Heading,format!("Protocol {} | {} | Type {} | ID {} | {} bytes",f.action,f.protocol_version,f.message_type,f.message_id,f.message_length));
+                b.text(f.message.clone());
+                if let Some(model)=&f.model{b.text(format!("Model: {model}"));}
+                if let Some(exact)=f.exact_roundtrip{b.styled(if exact{Role::Plain}else{Role::Warning},format!("Exact roundtrip: {}",if exact{"yes"}else{"no"}));}
+                b.styled(Role::Payload,format!("Hex: {}",f.raw_hex));
+                for line in tree_lines(&f.fields){b.text(line);}
+                if f.truncated{b.styled(Role::Warning,"Tree truncated; select a subtree path.");}
+            },
+            Self::ProtocolOnline{exchange:e}=>{
+                b.styled(Role::Heading,format!("Protocol {}: {}",e.action,e.outcome));
+                b.text(e.message.clone());
+                b.styled(Role::Heading,format!("TX | Type {} | ID {} | {} bytes",e.request.message_type,e.request.message_id,e.request.message_length));
+                b.styled(Role::Payload,format!("TX hex: {}",e.request.raw_hex));
+                if let Some(r)=&e.response{
+                    b.styled(Role::Heading,format!("RX ({}) | Type {} | ID {} | {} bytes",if e.response_exact{"exact"}else{"re-encoded"},r.message_type,r.message_id,r.message_length));
+                    b.styled(Role::Payload,format!("RX hex: {}",r.raw_hex));
+                    for f in &r.fields{if let Some(v)=&f.value{b.text(format!("{} = {}",f.path,v));}}
+                }
+                if let Some(risk)=&e.risk{b.styled(Role::Warning,format!("Risk: {risk}"));}
+                if let Some(c)=&e.confirmation{b.styled(Role::Warning,if let Some(a)=&e.authorization{format!("Strong confirmation: --authorize \"{a}\" --confirm {c}")}else{format!("Confirmation: --confirm {c}")});}
+                if let Some(status)=&e.status{b.styled(Role::Heading,format!("LLRPStatus: {} ({}) {}",status.name,status.code,status.description));}
+                b.text(format!("Observation: {}",e.observation));
+                if e.review_required{b.styled(Role::Warning,"Resource review required.");}
+            },
+            Self::TagRead{read}=>{
+                b.styled(if read.success{Role::Heading}else{Role::Error},format!("Tag {}: {}",read.action,if read.success{"SUCCESS"}else{"FAILED"}));
+                b.text(format!("Target: {} | Bank: {} | Word: {} | Count: {} | Requested antenna: {}",read.selector,read.bank,read.word,read.count,read.requested_antenna));
+                b.text(format!("EPC: {} | TID: {} | Antenna: {} | OpSpec: {}",read.epc,if read.tid.is_empty(){"-"}else{&read.tid},read.antenna.map_or_else(||"-".into(),|v|v.to_string()),read.op_spec_id));
+                b.styled(Role::Payload,format!("Data: {} | {} words (showing {})",if read.read_data_hex.is_empty(){"-"}else{&read.read_data_hex},read.total_words,read.read_words.len()));
+                if read.truncated{b.styled(Role::Warning,"Read result truncated.");}
+                if let Some(error)=&read.error{b.styled(Role::Error,format!("Error: {error}"));}
+            },
+            Self::SettingsValidation{action,is_valid,diagnostics}=>{
+                b.styled(if *is_valid{Role::Heading}else{Role::Error},format!("{} validation: {}",action,if *is_valid{"valid"}else{"failed"}));
+                for d in diagnostics{b.styled(diagnostic_role(d),d.render());}
+            },
+            Self::PlanTree{fields,truncated}=>{
+                b.styled(Role::Heading,"Local Plan parameter tree (zero-based collection indexes)");
+                for line in tree_lines(fields){b.text(line);}
+                if *truncated{b.styled(Role::Warning,"Tree truncated; use plan tree <path> to inspect a subtree.");}
+            },
+            Self::ExpertTree{scope,resource,resource_id,fields,truncated}=>{
+                b.styled(Role::Heading,format!("{scope} {resource} parameter tree | ID: {}",resource_id.map_or_else(||"unknown".into(),|v|v.to_string())));
+                for line in tree_lines(fields){b.text(line);}
+                if *truncated{b.styled(Role::Warning,"Tree truncated; select a subtree path.");}
+            },
+            Self::GpioMutation{outcome,port,requested,before,readback,confirmation,message}=>{
+                let state=|v:Option<bool>|v.map_or("Not reported",|b|if b{"On"}else{"Off"});
+                b.styled(Role::Heading,format!("gpo.set: {outcome}"));
+                b.text(message.clone());
+                b.text(format!("Port {port}: {} -> {}",state(*before),state(Some(*requested))));
+                if let Some(token)=confirmation{b.styled(Role::Warning,format!("Confirmation: --confirm {token}"));}
+                if readback.is_some(){b.text(format!("Readback: {}",state(*readback)));}
+            },
+            // Known typed families can have a heading without inferring status.
+            // Keep their remaining exact text until richer fields are warranted.
+            _=>{
+                let text=self.status_text();
+                let (head,body)=text.split_once('\n').unwrap_or((&text,""));
+                b.styled(Role::Heading,head);
+                if text.contains('\n'){b.text(body);}
+            },
+        }
+        b
+    }
     // Status is deliberately rendered from data, not inferred from Host text.
     pub fn status_text(&self)->String{
         match self{
@@ -301,8 +560,36 @@ impl ResultData{
                     rows.push(format!("OpSpec {}: {} | Read: {} ({} words) | Written: {}{}",op.op_spec_id,if op.success{"SUCCESS"}else{"FAILED"},op.read_data_hex,op.total_words,op.words_written.map_or_else(||"-".into(),|v|v.to_string()),if op.truncated{" [truncated]"}else{""}));
                     if let Some(error)=&op.error{rows.push(format!("Error: {error}"));}
                 }
-                if let Some(c)=&m.confirmation{rows.push(format!("Confirmation: --confirm {c}"));}
+                if let Some(risk)=&m.risk{rows.push(format!("Risk: {risk}"));}
+                if let Some(c)=&m.confirmation{
+                    rows.push(if let Some(a)=&m.authorization{format!("Strong confirmation: --authorize \"{a}\" --confirm {c}")}else{format!("Confirmation: --confirm {c}")});
+                }
                 if m.review_required{rows.push("Tag review required; inspect before retrying.".into());}
+                rows.join("\n")
+            },
+            Self::ProtocolOnline{exchange:e}=>{
+                let mut rows=vec![format!("Protocol {}: {}",e.action,e.outcome),e.message.clone(),
+                    format!("TX | Type {} | ID {} | {} bytes",e.request.message_type,e.request.message_id,e.request.message_length),
+                    format!("TX hex: {}",e.request.raw_hex)];
+                if let Some(r)=&e.response{
+                    rows.push(format!("RX ({}) | Type {} | ID {} | {} bytes",if e.response_exact{"exact"}else{"re-encoded"},r.message_type,r.message_id,r.message_length));
+                    rows.push(format!("RX hex: {}",r.raw_hex));
+                    for f in &r.fields{if let Some(v)=&f.value{rows.push(format!("{} = {}",f.path,v));}}
+                }
+                if let Some(risk)=&e.risk{rows.push(format!("Risk: {risk}"));}
+                if let Some(c)=&e.confirmation{rows.push(if let Some(a)=&e.authorization{format!("Strong confirmation: --authorize \"{a}\" --confirm {c}")}else{format!("Confirmation: --confirm {c}")});}
+                if let Some(status)=&e.status{rows.push(format!("LLRPStatus: {} ({}) {}",status.name,status.code,status.description));}
+                rows.push(format!("Observation: {}",e.observation));
+                if e.review_required{rows.push("Resource review required.".into());}
+                rows.join("\n")
+            },
+            Self::ProtocolFrame{frame:f}=>{
+                let mut rows=vec![format!("Protocol {} | {} | Type {} | ID {} | {} bytes",f.action,f.protocol_version,f.message_type,f.message_id,f.message_length),f.message.clone()];
+                if let Some(model)=&f.model{rows.push(format!("Model: {model}"));}
+                if let Some(exact)=f.exact_roundtrip{rows.push(format!("Exact roundtrip: {}",if exact{"yes"}else{"no"}));}
+                rows.push(format!("Hex: {}",f.raw_hex));
+                rows.extend(tree_lines(&f.fields));
+                if f.truncated{rows.push("Tree truncated; select a subtree path.".into());}
                 rows.join("\n")
             },
             Self::TagRead{read}=>{
@@ -324,18 +611,39 @@ impl ResultData{
             },
             Self::ExpertTree{scope,resource,resource_id,fields,truncated}=>{
                 let mut rows=vec![format!("{scope} {resource} parameter tree | ID: {}",resource_id.map_or_else(||"unknown".into(),|v|v.to_string()))];
-                for field in fields{
-                    let mut line=format!("{} [{} / {}]",field.path,field.field_type,field.kind);
-                    if let Some(value)=&field.value{line.push_str(&format!(" = {value}"));}
-                    if let Some(count)=field.child_count{line.push_str(&format!(" ({count})"));}
-                    if field.editable{line.push_str(" [editable]");}
-                    if !field.choices.is_empty(){line.push_str(&format!(" choices: {}",field.choices.join(", ")));}
-                    rows.push(line);
-                }
+                rows.extend(tree_lines(fields));
                 if *truncated{rows.push("Tree truncated; select a subtree path.".into());}
                 rows.join("\n")
             },
             Self::ExpertSession{action,mode,ro_spec_id,state,completed,message}=>format!("ROSpec {ro_spec_id}: {action}\n{message}\nSession mode: {mode} | State: {state} | Completed: {}",if *completed{"yes"}else{"no"}),
+            Self::EmbeddedAccess{preview:p}=>{
+                let mut rows=vec![format!("{}: {} risk preview",p.action,p.risk),p.message.clone()];
+                for r in &p.resources{rows.push(format!("AccessSpec {} | ROSpec {} | {} | {}",r.id,r.target,r.risk,r.operations.join(", ")));}
+                rows.push(if let Some(a)=&p.authorization{format!("Strong confirmation: --authorize \"{a}\" --confirm {}",p.confirmation)}else{format!("Confirmation: --confirm {}",p.confirmation)});
+                rows.join("\n")
+            },
+            Self::BulkDeletion{deletion:d}=>{
+                let mut rows=vec![format!("All standard resources: {}",d.outcome),d.message.clone()];
+                for r in &d.resources{rows.push(format!("{} {}: {} | Managed/reserved: {}",r.resource_type,r.id,r.state,r.managed_or_reserved));}
+                if let (Some(a),Some(c))=(&d.authorization,&d.confirmation){rows.push(format!("Strong confirmation: --authorize \"{a}\" --confirm {c}"));}
+                if d.review_required{rows.push("Resource review required.".into());}
+                rows.join("\n")
+            },
+            Self::ScopedClear{preview:p}=>{
+                let mut rows=vec![format!("{}: preview",p.action),p.message.clone()];
+                for r in &p.resources{rows.push(format!("Remove {} {}: {}",r.resource_type,r.id,r.state));}
+                for r in &p.related{rows.push(format!("Related, not owned: {} {}: {}",r.resource_type,r.id,r.state));}
+                rows.push(format!("Confirmation: --confirm {}",p.confirmation));
+                rows.join("\n")
+            },
+            Self::ResourceDeletion{deletion:d}=>{
+                let mut rows=vec![format!("{} {} delete: {}",d.target.resource_type,d.target.id,d.outcome),
+                    d.message.clone(),format!("State: {} | Managed/reserved: {}",d.target.state,d.target.managed_or_reserved)];
+                if let Some(id)=d.target.ro_spec_id{rows.push(format!("Target ROSpec: {id}"));}
+                for r in &d.related{rows.push(format!("Related {} {}: {} | Managed/reserved: {}",r.resource_type,r.id,r.state,r.managed_or_reserved));}
+                if let Some(c)=&d.confirmation{rows.push(format!("Confirmation: --confirm {c}"));}
+                rows.join("\n")
+            },
             Self::ExpertMutation{resource,action,id,ro_spec_id,managed_or_reserved,observed_state,message}=>{
                 let mut rows=vec![format!("{resource} {id}: {action}"),message.clone(),format!("Observation: {observed_state}")];
                 if let Some(target)=ro_spec_id{rows.push(format!("Target ROSpec: {target}"));}
@@ -344,14 +652,7 @@ impl ResultData{
             },
             Self::PlanTree{fields,truncated}=>{
                 let mut rows=vec!["Local Plan parameter tree (zero-based collection indexes)".to_string()];
-                for field in fields{
-                    let mut line=format!("{} [{} / {}]",field.path,field.field_type,field.kind);
-                    if let Some(value)=&field.value{line.push_str(&format!(" = {value}"));}
-                    if let Some(count)=field.child_count{line.push_str(&format!(" ({count})"));}
-                    if field.editable{line.push_str(" [editable]");}
-                    if !field.choices.is_empty(){line.push_str(&format!(" choices: {}",field.choices.join(", ")));}
-                    rows.push(line);
-                }
+                rows.extend(tree_lines(fields));
                 if *truncated{rows.push("Tree truncated; use plan tree <path> to inspect a subtree.".into());}
                 rows.join("\n")
             },
@@ -479,7 +780,7 @@ impl ResultData{
 #[derive(Debug,Deserialize)]
 #[serde(tag="type",rename_all="snake_case")]
 pub enum HostEvent{
-    Hello{protocol:u32,simulated:bool,commands:Vec<String>,hints:BTreeMap<String,String>},
+    Hello{protocol:u32,simulated:bool,commands:Vec<String>,hints:BTreeMap<String,String>,#[serde(default)] operations:Option<Vec<CommandMetadata>>},
     Inventory{running:bool,total:u64,unique:u64,rate:i64,tags:serde_json::Value,
         #[serde(default)] untracked:u64, #[serde(default)] dropped:u64},
     Connection{connected:bool,endpoint:String},
@@ -507,6 +808,11 @@ mod tests{
         let line=br#"{"type":"result","id":1,"code":"ok","text":"wrong display","data":{"kind":"status","simulated":true,"connected":false,"endpoint":"","inventory":"running","frames":false}}"#;
         let event:HostEvent=serde_json::from_slice(line).unwrap();
         match event{HostEvent::Result{code:ResultCode::Ok,data:Some(data),..}=>assert_eq!(data.status_text(),"SIMULATED host; inventory=True; frames=False"),_=>panic!("unexpected event")}
+    }
+    #[test]fn expert_mutation_accepts_host_camel_case_fields(){
+        let line=br#"{"type":"result","id":1,"code":"ok","text":"ignored","data":{"kind":"expert_mutation","resource":"ROSpec","action":"add","id":14150,"roSpecId":null,"managedOrReserved":true,"observedState":"Stale","message":"ROSpec 14150: add acknowledged"}}"#;
+        let HostEvent::Result{data:Some(data),..}=serde_json::from_slice(line).unwrap() else{panic!("expected expert mutation");};
+        assert!(data.status_text().contains("ROSpec 14150: add acknowledged"));
     }
     #[test]fn capabilities_are_rendered_from_typed_payload(){
         let line=br#"{"type":"result","id":1,"code":"ok","text":"not the display","data":{"kind":"capabilities","capabilities":{"maxNumberOfAntennas":4,"canSetAntennaProperties":true,"hasUtcClockCapability":false,"maximumReceiveSensitivityDbm":null,"txPowers":[{"index":1,"transmitPowerDbm":30.0}],"rxSensitivities":[{"index":2,"receiveSensitivityDb":3}],"txFrequencies":[920125],"hopTables":[],"rfModes":[{"modeIdentifier":5}],"resourceLimits":{"maxNumROSpecs":0,"maxNumAccessSpecs":null},"additionalParameterCount":0}}}"#;
@@ -677,6 +983,41 @@ mod tests{
         let text=data.status_text();
         assert!(text.contains("epc:1234"));
         assert!(text.contains("User word 0, data CAFE"));
+        assert!(text.contains("Confirmation: --confirm TOKEN"));
+    }
+    #[test]fn offline_protocol_frame_renders_exact_bytes(){
+        let line=br#"{"type":"result","id":1,"code":"ok","text":"ignored","data":{"kind":"protocol_frame","frame":{"action":"decode","protocolVersion":"Version101","messageType":26,"messageId":42,"messageLength":10,"model":"GET_ROSPECS","rawHex":"041A0000000A0000002A","exactRoundtrip":true,"fields":[],"truncated":false,"message":"Decoded locally"}}}"#;
+        let event:HostEvent=serde_json::from_slice(line).unwrap();
+        let HostEvent::Result{data:Some(data),..}=event else{panic!("expected frame");};
+        let text=data.status_text();
+        assert!(text.contains("Type 26 | ID 42"));
+        assert!(text.contains("Hex: 041A0000000A0000002A"));
+        assert!(text.contains("Exact roundtrip: yes"));
+    }
+    #[test]fn online_protocol_distinguishes_wire_response(){
+        let line=br#"{"type":"result","id":1,"code":"ok","text":"ignored","data":{"kind":"protocol_online","exchange":{"action":"send","outcome":"sent","request":{"action":"inspect","protocolVersion":"Version101","messageType":26,"messageId":42,"messageLength":10,"model":null,"rawHex":"041A0000000A0000002A","exactRoundtrip":null,"fields":[],"truncated":false,"message":"Exact header"},"response":null,"confirmation":null,"observation":"Stale","reviewRequired":true,"responseExact":false,"message":"No response verified"}}}"#;
+        let event:HostEvent=serde_json::from_slice(line).unwrap();
+        let HostEvent::Result{data:Some(data),..}=event else{panic!("expected exchange");};
+        let text=data.status_text();
+        assert!(text.contains("TX hex: 041A0000000A0000002A"));
+        assert!(text.contains("Resource review required"));
+        assert!(!text.contains("RX ("));
+    }
+    #[test]fn online_protocol_renders_rejection_status(){
+        let line=br#"{"type":"result","id":1,"code":"failed","text":"ignored","data":{"kind":"protocol_online","exchange":{"action":"transact","outcome":"error_response","request":{"action":"inspect","protocolVersion":"Version101","messageType":22,"messageId":42,"messageLength":14,"model":null,"rawHex":"04160000000E0000002A00000001","exactRoundtrip":null,"fields":[],"truncated":false,"message":"Exact header"},"response":null,"confirmation":null,"observation":"Stale","reviewRequired":true,"responseExact":false,"message":"Rejected","status":{"code":100,"name":"M_ParameterError","description":"test rejection"}}}}"#;
+        let event:HostEvent=serde_json::from_slice(line).unwrap();
+        let HostEvent::Result{data:Some(data),..}=event else{panic!("expected exchange");};
+        let text=data.status_text();
+        assert!(text.contains("LLRPStatus: M_ParameterError (100) test rejection"));
+        assert!(text.contains("Resource review required"));
+    }
+    #[test]fn resource_deletion_displays_target_and_related_resources(){
+        let line=br#"{"type":"result","id":1,"code":"ok","text":"ignored","data":{"kind":"resource_deletion","deletion":{"outcome":"preview","target":{"id":700,"roSpecId":null,"state":"Disabled","type":"ROSpec","managedOrReserved":false},"related":[{"id":701,"roSpecId":700,"state":"Disabled","type":"AccessSpec","managedOrReserved":false}],"confirmation":"TOKEN","message":"Review exact resource"}}}"#;
+        let event:HostEvent=serde_json::from_slice(line).unwrap();
+        let HostEvent::Result{data:Some(data),..}=event else{panic!("expected deletion");};
+        let text=data.status_text();
+        assert!(text.contains("ROSpec 700 delete: preview"));
+        assert!(text.contains("Related AccessSpec 701"));
         assert!(text.contains("Confirmation: --confirm TOKEN"));
     }
     #[test]fn rejects_missing_or_invalid_required_fields(){

@@ -114,7 +114,7 @@ internal static class LiveProtocolDiagnostics
             else { throw new CliUsageException("Unknown encode option."); }
         }
 
-        string normalizedRequestedData = Helpers.ParseRequestedData(version, requestedData);
+        string normalizedRequestedData = ProtocolCodecTools.NormalizeRequestedData(messageName, version, requestedData);
         ILlrpMessage message = Helpers.CreateEncodeMessage(messageName, version, messageId, roSpecId, normalizedRequestedData);
         byte[] frame = Helpers.CreateRegistry().EncodeMessage(version, message);
         FrameRenderer.RenderEncodedHex(messageName, messageId, frame, console);

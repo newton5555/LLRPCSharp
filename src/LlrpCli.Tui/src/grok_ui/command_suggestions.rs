@@ -10,7 +10,7 @@ pub fn refresh(s: &mut SuggestionController, e: &TextArea, commands: &[String], 
     let text=e.text();
     let prefix=text.to_ascii_lowercase();
     let items:Vec<_>=commands.iter().filter(|c|c.to_ascii_lowercase().starts_with(&prefix)&&!c.eq_ignore_ascii_case(text)).map(|c| CompletionItemParsed {
-        display:c.clone(), description:hints.get(c).cloned().unwrap_or_default(),
+        display:if text.contains(' ') && c.starts_with(text) && c.rsplit_once(' ').is_some_and(|(head,_)|text.starts_with(head)){c.rsplit_once(' ').unwrap().1.to_owned()}else{c.clone()}, description:hints.get(c).cloned().unwrap_or_default(),
         insert_text:c.clone(), source:SuggestionSource::PathExecutable,
         replace_range:Some(0..text.len()), token_text:Some(c.clone()), ..Default::default()
     }).collect();
@@ -18,7 +18,7 @@ pub fn refresh(s: &mut SuggestionController, e: &TextArea, commands: &[String], 
     let generation=s.generation();
     s.on_suggestions_loaded(SuggestResponseParsed{ghost,completions:items,generation},text,e.cursor());
     s.set_last_request_text(text);
-    s.dropdown.open=open&&!s.dropdown.items.is_empty();
+    s.dropdown.open=open&&!s.dropdown.items.is_empty()&&!commands.iter().any(|c|c.eq_ignore_ascii_case(text));
 }
 pub fn accept(s:&mut SuggestionController,e:&mut TextArea)->bool {
     let Some(splice)=s.accept_completion(e.text()) else{return false;};

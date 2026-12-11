@@ -9,7 +9,7 @@ import threading
 import time
 
 from winpty import PtyProcess
-from inline_tui_test_screen import expect_ready
+from inline_tui_test_screen import expect_ready, visible_text
 
 ROOT = Path(__file__).resolve().parents[1]
 EXE = ROOT / "src/LlrpCli.Tui/target/debug/llrp-tui.exe"
@@ -57,8 +57,10 @@ try:
     expect_ready(transcript,"SIM inventory idle",30,100)
     pty.write("inventory start\r")
     expect("SIM inventory started")
-    expect("tags")
-    expect("EPC (sample)")
+    expect_ready(transcript,"EPCs tracked",30,100)
+    assert "EPC (sample)" not in visible_text(transcript()), "Expected compact default"
+    pty.write("\x1bOQ")
+    expect_ready(transcript,"EPC (sample)",30,100)
     expect("300833B2DDD9014000000000")
     expect("RSSI")
     pty.write("monitor frames\r")
@@ -71,7 +73,8 @@ try:
     expect("SIMULATED host; inventory=True; frames=True")
     # F2 toggles the live table without stopping inventory or taking input focus.
     pty.write("\x1bOQ")
-    time.sleep(0.2)
+    time.sleep(0.3)
+    assert "EPC (sample)" not in visible_text(transcript()), "Expected compact view"
     checkpoint = len(transcript())
     pty.write("status\r")
     expect("SIMULATED host; inventory=True; frames=True", after=checkpoint)
@@ -99,7 +102,7 @@ try:
     expect("SIM inventory stopped")
     pty.write("exit\r")
     expect("SIM session closed")
-    expect("LLRP prototype exited.")
+    expect("LLRP console exited.")
     output = transcript()
     assert "\x1b[?1049h" not in output, "Unexpected alternate screen"
     assert "\x1b[3J" not in output, "Unexpected clear-scrollback"

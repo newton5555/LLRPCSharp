@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
 using LlrpCli.Commands;
 using LlrpSdk;
 
@@ -32,8 +31,9 @@ internal static class GpioWorkflow
     public static Task SetPortAsync(LlrpReader reader, ushort port, bool state, CancellationToken token) =>
         reader.SetGpoAsync(port, state, token);
 
-    public static async Task<GpioMutation> SetAsync(LlrpReader reader, string[] args, CancellationToken token)
+    public static async Task<GpioMutation> SetAsync(LlrpReader reader, string[] args, CancellationToken token, OperationConfirmation? ledger = null)
     {
+        ledger ??= OperationConfirmation.For(reader);
         var (values, confirmation) = ReaderConfigurationWorkflow.ParseConfirmation(args);
         if (values.Length != 2 || !ushort.TryParse(values[0], NumberStyles.None, CultureInfo.InvariantCulture, out ushort port)
             || port == 0 || values[1].ToLowerInvariant() is not ("on" or "off"))
@@ -43,24 +43,24 @@ internal static class GpioWorkflow
         bool requested = values[1].Equals("on", StringComparison.OrdinalIgnoreCase);
         string connectionId = reader.ConnectionId;
         bool? before = GetState(await ReadAsync(reader, token), port);
-        var expected = ReaderConfigurationWorkflow.Confirmation(connectionId, "gpo.set", values,
-            JsonSerializer.SerializeToElement(before), JsonSerializer.SerializeToElement(requested));
+        var binding = new { before, requested };
         GpioMutation Result(string outcome, string message, string? confirm = null, bool? readback = null) =>
             new(outcome, port, requested, before, readback, confirm, message);
 
-        if (confirmation is not null && confirmation != expected)
+        if (confirmation is not null && !ledger.Consume(connectionId, "gpo.set", values, OperationRisk.Review, binding, confirmation))
         {
             return Result("stale", "GPO port state, arguments or connection changed. Review a fresh preview.");
         }
         if (before == requested)
         {
+            ledger.Invalidate();
             return Result("unchanged", "Reported GPO already matches; no write sent.", readback: before);
         }
         if (confirmation is null)
         {
             return Result("preview", before.HasValue
                 ? "Review the targeted GPO write; repeat the command with --confirm TOKEN."
-                : "Port state was not reported; hardware availability is unknown. Review the targeted GPO write.", expected);
+                : "Port state was not reported; hardware availability is unknown. Review the targeted GPO write.", ledger.Issue(connectionId, "gpo.set", values, OperationRisk.Review, binding).Token);
         }
 
         token.ThrowIfCancellationRequested();

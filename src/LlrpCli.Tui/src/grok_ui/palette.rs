@@ -1,17 +1,24 @@
 //! Command palette adapter using the extracted Grok PickerState and input handler.
 use std::collections::BTreeMap;
 use crossterm::event::Event;
-use ratatui::{buffer::Buffer, layout::Rect, style::Modifier,text::{Line,Span}};
+use ratatui::{buffer::Buffer, layout::Rect, style::{Modifier,Style},text::{Line,Span}};
 use nucleo_matcher::{Config,Matcher,Utf32String,pattern::{CaseMatching,Normalization}};
 use super::{Theme,truncate_str,history_pattern::MultiPattern,picker_core::*};
 use unicode_width::UnicodeWidthStr;
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub struct Entry {pub command:String,pub description:String}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum TagDraftKind{Read,Write}
+impl TagDraftKind{
+    pub fn draft(self,epc:&str)->String{
+        format!("tag {} epc:{epc} ",match self{Self::Read=>"read",Self::Write=>"write"})
+    }
+}
 pub struct Palette{
     pub state:PickerState,
     entries:Vec<Entry>,
     filtered:Vec<usize>,
-    theme_mode:bool,
+    tag_mode:Option<TagDraftKind>,
 }
 pub enum Outcome{Stay,Close,Choose(String)}
 fn config()->PickerConfig<'static>{
@@ -27,27 +34,36 @@ impl Palette{
                 entries.push(Entry{command:command.into(),description:format!("{} ({})",action.description,action.keys())});
             }
         }
-        entries.push(Entry{command:"/theme".into(),description:"List or switch session theme".into()});
+        entries.push(Entry{command:"/tags".into(),description:"Choose observed EPC for a read draft".into()});
+        entries.push(Entry{command:"/tags write".into(),description:"Choose observed EPC for a write draft (review required)".into()});
+        entries.push(Entry{command:"/tree".into(),description:"Browse latest typed parameter tree snapshot".into()});
+        entries.push(Entry{command:"/confirm".into(),description:"Prepare current confirmation draft; does not execute".into()});
+        entries.push(Entry{command:"/dismiss-confirmation".into(),description:"Hide current confirmation helper".into()});
         let filtered=(0..entries.len()).collect();
-        Self{state:PickerState::input_active(),entries,filtered,theme_mode:false}
+        Self{state:PickerState::input_active(),entries,filtered,tag_mode:None}
     }
-    pub fn themes(manager:super::theme_manager::ThemeManager)->Self{
-        use super::theme_manager::{ThemeKind,ColorLevel};
-        let entries:Vec<Entry>=std::iter::once(&ThemeKind::Auto).chain(ThemeKind::ALL.iter())
-            .filter(|k|!k.requires_truecolor()||manager.level==ColorLevel::TrueColor)
-            .map(|k|Entry{command:k.display_name().into(),description:format!("{}{}",if *k==ThemeKind::Auto{"Follow system appearance".into()}else{k.aliases().join(", ")},if *k==manager.kind{" (active)"}else{""})}).collect();
+    pub fn tags(entries:Vec<Entry>,kind:TagDraftKind)->Self{
         let filtered=(0..entries.len()).collect();
-        let mut state=PickerState::input_active();
-        state.selected=entries.iter().position(|e|e.command==manager.kind.display_name()).unwrap_or(0);
-        Self{state,entries,filtered,theme_mode:true}
+        Self{state:PickerState::input_active(),entries,filtered,tag_mode:Some(kind)}
     }
-    pub fn is_theme(&self)->bool{self.theme_mode}
-    pub fn selected_theme(&self)->Option<super::theme_manager::ThemeKind>{
-        if !self.theme_mode{return None;}
-        self.filtered.get(self.state.selected).and_then(|&i|self.entries.get(i)).and_then(|e|super::theme_manager::ThemeKind::from_name(&e.command))
+    pub fn tag_kind(&self)->Option<TagDraftKind>{self.tag_mode}
+    fn selected_command(&self)->Option<&str>{
+        self.filtered.get(self.state.selected).and_then(|&i|self.entries.get(i)).map(|e|e.command.as_str())
     }
-    pub fn sync_catalog(&mut self,commands:&[String],hints:&BTreeMap<String,String>){if self.theme_mode{return;}self.entries=Self::new(commands,hints).entries;self.state.selected=0;self.state.scroll_offset=None;self.state.hit_areas=None;self.refresh();}
+    pub fn sync_catalog(&mut self,commands:&[String],hints:&BTreeMap<String,String>){
+        if self.tag_mode.is_some(){return;}
+        let selected=self.selected_command().map(str::to_owned);
+        self.entries=Self::new(commands,hints).entries;
+        self.refresh();
+        if let Some(command)=selected{
+            if let Some(i)=self.filtered.iter().position(|&i|self.entries[i].command==command){self.state.selected=i;}
+        }
+    }
     fn refresh(&mut self){
+        self.state.selected=0;
+        self.state.scroll_offset=None;
+        self.state.hovered=None;
+        self.state.hit_areas=None;
         let query=self.state.query();
         if query.is_empty(){self.filtered=(0..self.entries.len()).collect();return;}
         let mut matcher=Matcher::new(Config::DEFAULT);
@@ -63,6 +79,15 @@ impl Palette{
         clamp_picker_selection(&mut self.state,self.filtered.len(),&[]);
     }
     pub fn handle(&mut self,event:&Event)->Outcome{
+        use crossterm::event::{KeyCode,KeyEventKind,KeyModifiers};
+        // A wheel-scrolled or newly filtered list must not accept a row that
+        // has not actually been painted. First Enter reveals, never dispatches.
+        if matches!(event,Event::Key(k) if k.code==KeyCode::Enter&&k.modifiers==KeyModifiers::NONE&&k.kind!=KeyEventKind::Release)
+            && !self.state.hit_areas.as_ref().is_some_and(|h|h.entry_indices.contains(&self.state.selected)){
+            self.state.scroll_offset=None;
+            self.state.hovered=None;
+            return Outcome::Stay;
+        }
         match handle_picker_input(event,&mut self.state,self.filtered.len(),&config()){
             PickerOutcome::Closed=>Outcome::Close,
             PickerOutcome::Selected(i)=>self.filtered.get(i).and_then(|&i|self.entries.get(i)).map_or(Outcome::Stay,|e|Outcome::Choose(e.command.clone())),
@@ -73,43 +98,70 @@ impl Palette{
     pub fn draw(&mut self,buf:&mut Buffer,area:Rect,theme:&Theme)->Option<(u16,u16)>{
         self.state.hit_areas=None;
         let frame=render_bordered_frame(buf,area,theme.prompt_border_active,theme.bg_base)?;
-        let title=if self.theme_mode{" Theme picker "}else{" Command palette "};
-        buf.set_string(frame.title_row.x,frame.title_row.y,title,theme.primary().add_modifier(Modifier::BOLD));
+        let title=if let Some(kind)=self.tag_mode{
+            match kind{TagDraftKind::Read=>" Tag sample snapshot | Read draft ",TagDraftKind::Write=>" Tag sample snapshot | Write draft "}
+        }else{" Command palette "};
         let close=Rect::new(frame.title_row.right().saturating_sub(3),frame.title_row.y,3,1);
-        buf.set_string(close.x,close.y,"[x]",theme.muted());
+        let title=truncate_str(title,frame.title_row.width.saturating_sub(3) as usize);
+        buf.set_string(frame.title_row.x,frame.title_row.y,title,theme.primary().add_modifier(Modifier::BOLD));
+        buf.set_string(close.x,close.y,"[x]",if self.state.close_hovered{theme.primary().add_modifier(Modifier::BOLD)}else{theme.muted()});
         let content=frame.content;
         let search=Rect::new(content.x,content.y,content.width,1);
-        let query_width=content.width.saturating_sub(10) as usize;
-        // PickerState keeps canonical edit buffer; render its visible query with the original single-line viewport.
+        let total=self.filtered.len();
+        let counter=format!("{}/{}",total,self.entries.len());
+        let reserve=if content.width>=32{counter.width() as u16+2}else{0};
+        let query_width=content.width.saturating_sub(10+reserve) as usize;
+        // Same canonical query editor and viewport as upstream Grok.
         let view=self.state.query_viewport(query_width);
         let visible=self.state.query().get(view.visible_byte_range).unwrap_or("");
         buf.set_string(content.x,content.y," search: ",theme.muted());
         buf.set_string(content.x+9,content.y,visible,theme.primary());
-        let rows=content.height.saturating_sub(2) as usize;
-        let total=self.filtered.len();
+        if reserve>0{buf.set_string(content.right()-reserve+1,content.y,&counter,theme.muted());}
+        // Optional divider, reclaim its row at minimal usable height.
+        let divider=u16::from(content.height>=5);
+        if divider>0{
+            let glyph=if super::terminal_caps::TerminalCaps::detect().ascii{"-"}else{"\u{2500}"};
+            buf.set_string(content.x,content.y+1,glyph.repeat(content.width as usize),theme.muted());
+        }
+        let rows=content.height.saturating_sub(2+divider) as usize;
         let start=self.state.scroll_offset.unwrap_or_else(||compute_scroll_offset(self.state.selected,total,rows,0)).min(total.saturating_sub(rows));
+        // Anchor subsequent wheel events to the viewport that was painted.
+        self.state.scroll_offset=Some(start);
+        let scrollbar=total>rows&&rows>0;
+        let row_width=content.width.saturating_sub(if scrollbar{2}else{0});
+        let longest=self.filtered.iter().map(|&i|self.entries[i].command.width()).max().unwrap_or(0)+2;
+        let label_w=if row_width<34{row_width as usize}else if self.tag_mode.is_some(){(row_width as usize*2/3).min(longest.max(12))}else{(row_width as usize*3/5).min(42).min(longest.max(12))};
         let mut item_rects=Vec::new();let mut entry_indices=Vec::new();
         for (row,&index) in self.filtered.iter().skip(start).take(rows).enumerate(){
             let idx=start+row;
             let item=&self.entries[index];
-            let y=content.y+1+row as u16;
-            let rect=Rect::new(content.x,y,content.width,1);
+            let y=content.y+1+divider+row as u16;
+            let rect=Rect::new(content.x,y,row_width,1);
             let selected=idx==self.state.selected;
-            let bg=if selected{theme.bg_visual}else{theme.bg_base};
+            let hovered=self.state.hovered==Some(idx)&&!selected;
+            let bg=if selected{theme.bg_visual}else if hovered{theme.bg_hover}else{theme.bg_base};
             let style=theme.primary().bg(bg);
             buf.set_style(rect,style);
-            let label_w=(content.width/2).min(32).max(4) as usize;
-            let label=truncate_str(&item.command,label_w.saturating_sub(2));
-            let description=truncate_str(&item.description,(content.width as usize).saturating_sub(label_w));
+            let budget=label_w.saturating_sub(2);
+            let label=if self.tag_mode.is_some()&&item.command.is_ascii()&&item.command.len()>budget&&budget>=9{
+                // EPC is validated ASCII hex. Preserve both ends to distinguish similar identifiers.
+                let first=(budget-1)/2;let last=budget-1-first;
+                format!("{}\u{2026}{}",&item.command[..first],&item.command[item.command.len()-last..])
+            }else{truncate_str(&item.command,budget)};
+            let description=truncate_str(&item.description,(row_width as usize).saturating_sub(label_w+2));
             let prefix=if selected{super::prompt_arrow()}else{"  "};
             let label=format!("{prefix}{label}");
-            let gap=" ".repeat(label_w.saturating_sub(label.width()));
-            buf.set_line(content.x,y,&Line::from(vec![Span::styled(label,style.add_modifier(if selected{Modifier::BOLD}else{Modifier::empty()})),Span::styled(gap,style),Span::styled(description,theme.muted().bg(bg))]),content.width);
+            let gap=" ".repeat(label_w.saturating_sub(label.width())+if description.is_empty(){0}else{2});
+            buf.set_line(content.x,y,&Line::from(vec![Span::styled(label,style.add_modifier(if selected{Modifier::BOLD}else{Modifier::empty()})),Span::styled(gap,style),Span::styled(description,theme.muted().bg(bg))]),row_width);
+            if selected{buf.set_style(rect,theme.selection_overlay());}else if hovered{buf.set_style(rect,theme.hover_overlay());}
             item_rects.push(rect);entry_indices.push(idx);
         }
-        if total==0&&rows>0{buf.set_string(content.x,content.y+1,if self.theme_mode{" No matching themes"}else{" No matching commands"},theme.muted());}
+        if scrollbar{
+            super::render_scrollbar_styled(buf,Some(Rect::new(content.right()-1,content.y+1+divider,1,rows as u16)),total.min(u16::MAX as usize) as u16,rows as u16,start.min(u16::MAX as usize) as u16,Style::default().bg(theme.bg_dark),Style::default().fg(theme.gray_dim).bg(theme.bg_dark));
+        }
+        if total==0&&rows>0{buf.set_string(content.x,content.y+1+divider,if self.tag_mode.is_some(){" No matching sampled EPCs"}else{" No matching commands"},theme.muted());}
         let footer=content.bottom().saturating_sub(1);
-        buf.set_string(content.x,footer,truncate_str(if self.theme_mode{" Enter apply | Esc restore | Up/Down preview"}else{" Enter select | Esc close | Up/Down nav"},content.width as usize),theme.muted());
+        buf.set_string(content.x,footer,truncate_str(if self.tag_mode.is_some(){" Enter prepare draft | Esc close | EPC match not proof of uniqueness"}else{" Enter select | Esc close | Up/Down nav"},content.width as usize),theme.muted());
         self.state.hit_areas=Some(PickerHitAreas{close_button:close,search_bar:search,item_rects,entry_indices,tab_rects:vec![],filter_rect:None});
         Some((content.x+9+view.cursor_display_column.min(query_width.saturating_sub(1)) as u16,content.y))
     }
@@ -119,9 +171,45 @@ mod tests{
     use super::*;
     use crossterm::event::{KeyCode,KeyEvent,KeyModifiers};
     fn key(c:KeyCode)->Event{Event::Key(KeyEvent::new(c,KeyModifiers::NONE))}
+    fn paint(p:&mut Palette,area:Rect){
+        let mut b=Buffer::empty(area);
+        p.draw(&mut b,area,&Theme::groknight());
+    }
+    #[test]fn wheel_scrolled_hidden_selection_requires_reveal_before_accept(){
+        use crossterm::event::{MouseEvent,MouseEventKind};
+        let cmds=(0..30).map(|i|format!("command {i:02}")).collect::<Vec<_>>();
+        let mut p=Palette::new(&cmds,&BTreeMap::new());
+        let a=Rect::new(0,0,80,14);
+        paint(&mut p,a);
+        let wheel=Event::Mouse(MouseEvent{kind:MouseEventKind::ScrollDown,column:4,row:6,modifiers:KeyModifiers::NONE});
+        for _ in 0..3{p.handle(&wheel);paint(&mut p,a);}
+        assert!(!p.state.hit_areas.as_ref().unwrap().entry_indices.contains(&0));
+        assert!(matches!(p.handle(&key(KeyCode::Enter)),Outcome::Stay));
+        paint(&mut p,a);
+        assert!(matches!(p.handle(&key(KeyCode::Enter)),Outcome::Choose(ref c) if c=="command 00"));
+    }
+    #[test]fn catalog_refresh_preserves_identity_but_requires_repaint(){
+        let mut p=Palette::new(&["status".into(),"inventory start".into()],&BTreeMap::new());
+        p.handle(&key(KeyCode::Down));
+        paint(&mut p,Rect::new(0,0,80,14));
+        p.sync_catalog(&["connect".into(),"status".into(),"inventory start".into()],&BTreeMap::new());
+        assert_eq!(p.selected_command(),Some("inventory start"));
+        assert!(matches!(p.handle(&key(KeyCode::Enter)),Outcome::Stay));
+        paint(&mut p,Rect::new(0,0,80,14));
+        assert!(matches!(p.handle(&key(KeyCode::Enter)),Outcome::Choose(ref c) if c=="inventory start"));
+    }
+    #[test]fn minimal_visible_picker_has_one_row_and_clipped_picker_none(){
+        let mut p=Palette::new(&["status".into()],&BTreeMap::new());
+        paint(&mut p,Rect::new(0,0,24,6));
+        assert!(matches!(p.handle(&key(KeyCode::Enter)),Outcome::Stay));
+        paint(&mut p,Rect::new(0,0,24,7));
+        assert_eq!(p.state.hit_areas.as_ref().unwrap().item_rects.len(),1);
+        assert!(matches!(p.handle(&key(KeyCode::Enter)),Outcome::Choose(ref c) if c=="status"));
+    }
     #[test]fn fuzzy_command_and_select(){
         let mut p=Palette::new(&["inventory start".into(),"status".into()],&BTreeMap::new());
         for c in "invstr".chars(){p.handle(&key(KeyCode::Char(c)));}
+        paint(&mut p,Rect::new(0,0,80,14));
         assert!(matches!(p.handle(&key(KeyCode::Enter)),Outcome::Choose(ref c) if c=="inventory start"));
     }
     #[test]fn catalog_arrives_after_open(){
@@ -129,16 +217,21 @@ mod tests{
         for c in "status".chars(){p.handle(&key(KeyCode::Char(c)));}
         p.sync_catalog(&["status".into()],&BTreeMap::new());
         assert_eq!(p.state.query(),"status");
+        paint(&mut p,Rect::new(0,0,80,14));
         assert!(matches!(p.handle(&key(KeyCode::Enter)),Outcome::Choose(ref c) if c=="status"));
     }
-    #[test]fn theme_selection_starts_at_current_and_filters_aliases(){
-        use super::super::theme_manager::{ThemeManager,ThemeKind,ColorLevel};
-        let mut p=Palette::themes(ThemeManager{kind:ThemeKind::GrokNight,level:ColorLevel::TrueColor});
-        assert_eq!(p.selected_theme(),Some(ThemeKind::GrokNight));
-        p.handle(&key(KeyCode::Down));assert_eq!(p.selected_theme(),Some(ThemeKind::GrokDay));
-        for c in "rosepine".chars(){p.handle(&key(KeyCode::Char(c)));}
-        assert_eq!(p.selected_theme(),Some(ThemeKind::RosePineMoon));
-        assert!(matches!(p.handle(&key(KeyCode::Esc)),Outcome::Close));
+    #[test]fn command_palette_excludes_interactive_theme_switching(){
+        let p=Palette::new(&["status".into()],&BTreeMap::new());
+        assert!(!p.entries.iter().any(|e|e.command=="/theme"||e.command=="/t"));
+    }
+    #[test]fn tag_picker_preserves_snapshot_and_prepares_only_explicit_target(){
+        let mut p=Palette::tags(vec![Entry{command:"AABB".into(),description:"Ant 1 | 5 reads".into()},Entry{command:"CCDD".into(),description:"Ant 2 | 9 reads".into()}],TagDraftKind::Write);
+        p.handle(&key(KeyCode::Down));
+        p.sync_catalog(&["status".into()],&BTreeMap::new());
+        paint(&mut p,Rect::new(0,0,80,14));
+        assert!(matches!(p.handle(&key(KeyCode::Enter)),Outcome::Choose(ref c) if c=="CCDD"));
+        assert_eq!(p.tag_kind().unwrap().draft("CCDD"),"tag write epc:CCDD ");
+        assert_eq!(TagDraftKind::Read.draft("AABB"),"tag read epc:AABB ");
     }
     #[test]fn empty_match_never_submits_query(){
         let mut p=Palette::new(&["status".into()],&BTreeMap::new());

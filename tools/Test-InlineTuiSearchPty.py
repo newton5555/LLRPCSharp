@@ -66,7 +66,7 @@ try:
     pty.write("\t")
     checkpoint=len(transcript())
     pty.write("exit\r")
-    expect("LLRP prototype exited.",after=checkpoint)
+    expect("LLRP console exited.",after=checkpoint)
     assert "\x1b[3J" not in transcript() and "\x1b[?1049h" not in transcript()
     print("PASS: native scrollback retained",flush=True)
 finally:

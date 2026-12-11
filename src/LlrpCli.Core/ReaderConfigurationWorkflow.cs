@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -75,17 +74,17 @@ internal static class ReaderConfigurationWorkflow
     public static Task<SettingsValidationResult> ValidateFileAsync(LlrpReader reader, string path, CancellationToken token) =>
         reader.ValidateConfigurationAsync(Load(reader, path), token);
 
-    public static Task<ConfigurationMutation> SetAsync(LlrpReader reader, string[] args, CancellationToken token)
+    public static Task<ConfigurationMutation> SetAsync(LlrpReader reader, string[] args, CancellationToken token, OperationConfirmation? ledger = null)
     {
         var (values, confirmation) = ParseConfirmation(args);
         // Reuse the legacy patch parser, without changing its public grammar.
         var patch = VendorConfigurationParameters.IsVendor(values.FirstOrDefault())
             ? VendorConfigurationParameters.ParseSet(reader, values)
             : ConfigurationPatch.ParseSet([.. values, "--yes"]);
-        return MutateAsync(reader, "configuration.set", values, patch, confirmation, token);
+        return MutateAsync(reader, "configuration.set", values, patch, confirmation, token, ledger ?? OperationConfirmation.For(reader));
     }
 
-    public static Task<ConfigurationMutation> ApplyFileAsync(LlrpReader reader, string[] args, CancellationToken token)
+    public static Task<ConfigurationMutation> ApplyFileAsync(LlrpReader reader, string[] args, CancellationToken token, OperationConfirmation? ledger = null)
     {
         var (values, confirmation) = ParseConfirmation(args);
         if (values.Length != 1)
@@ -93,7 +92,7 @@ internal static class ReaderConfigurationWorkflow
             throw new CliUsageException("configuration apply <file> [--confirm TOKEN]");
         }
         var candidate = Load(reader, values[0]);
-        return MutateAsync(reader, "configuration.apply", values, _ => candidate, confirmation, token);
+        return MutateAsync(reader, "configuration.apply", values, _ => candidate, confirmation, token, ledger ?? OperationConfirmation.For(reader));
     }
 
     internal static (string[] Values, string? Confirmation) ParseConfirmation(string[] args)
@@ -105,12 +104,6 @@ internal static class ReaderConfigurationWorkflow
             throw new CliUsageException("Review the preview first, then repeat the exact operation with --confirm TOKEN.");
         }
         return index < 0 ? (args, null) : (args[..index], args[^1].ToUpperInvariant());
-    }
-
-    internal static string Confirmation(string connectionId, string action, string[] args, JsonElement before, JsonElement candidate)
-    {
-        var data = JsonSerializer.SerializeToUtf8Bytes(new { connectionId, action, args, before, candidate }, WebJson);
-        return Convert.ToHexString(SHA256.HashData(data));
     }
 
     private static ConfigurationChange[] Diff(JsonElement before, JsonElement after)
@@ -144,7 +137,7 @@ internal static class ReaderConfigurationWorkflow
 
     private static async Task<ConfigurationMutation> MutateAsync(
         LlrpReader reader, string action, string[] args,
-        Func<ReaderConfiguration, ReaderConfiguration> patch, string? confirmation, CancellationToken token)
+        Func<ReaderConfiguration, ReaderConfiguration> patch, string? confirmation, CancellationToken token, OperationConfirmation ledger)
     {
         string connectionId = reader.ConnectionId;
         var source = await ReadAsync(reader, token);
@@ -155,20 +148,22 @@ internal static class ReaderConfigurationWorkflow
         var candidate = ProjectSettings(reader, desired);
         var diagnostics = validation.Diagnostics.Select(SettingsDiagnosticSnapshot.Capture).ToArray();
         var changes = Diff(before, candidate);
-        var expected = Confirmation(connectionId, action, args, before, candidate);
+        var binding = new { before, candidate };
         ConfigurationMutation Result(string outcome, string message, string? confirm = null, JsonElement? readback = null) =>
             new(outcome, confirm, before, candidate, changes, diagnostics, readback, message);
-        if (confirmation is not null && confirmation != expected)
+        if (confirmation is not null && !ledger.Consume(connectionId, action, args, OperationRisk.Review, binding, confirmation))
         {
             return Result("stale", "Configuration, connection, or arguments changed. Review a fresh preview.");
         }
         if (changes.Length == 0)
         {
+            ledger.Invalidate();
             return Result("unchanged", "Configuration already matches; no write sent.");
         }
         if (confirmation is null)
         {
-            return Result("preview", "Review the full supported configuration write; repeat the command with --confirm TOKEN.", expected);
+            return Result("preview", "Review the full supported configuration write; repeat the command with --confirm TOKEN.",
+                ledger.Issue(connectionId, action, args, OperationRisk.Review, binding).Token);
         }
 
         // Confirmed command performs a fresh read above. A further change between that read

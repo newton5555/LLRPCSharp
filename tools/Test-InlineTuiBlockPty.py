@@ -62,7 +62,7 @@ try:
     pty.write("status\r")
     expect("SIMULATED host; inventory=False; frames=False",after=checkpoint)
     pty.write("exit\r")
-    expect("LLRP prototype exited.")
+    expect("LLRP console exited.")
     assert "\x1b[3J" not in transcript() and "\x1b[?1049h" not in transcript()
     print("PASS: viewer closes without modifying native scrollback or dispatching keys",flush=True)
 finally:
