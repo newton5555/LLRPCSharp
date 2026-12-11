@@ -108,6 +108,7 @@ impl LiveMonitor{
         Self{tab:if tags_first{DashboardTab::Tags}else{DashboardTab::Overview},..Self::default()}
     }
     pub fn new_diagnostics()->Self{Self{diagnostics:true,diagnostic_direct:true,..Self::default()}}
+    pub fn is_diagnostics(&self)->bool{self.diagnostics}
     pub fn diagnostic_scroll(&mut self,delta:isize){if self.diagnostics{self.diagnostic_view.scroll(delta);}}
     pub fn dashboard_key(&mut self,key:crossterm::event::KeyEvent,tags:&[TagRow],usable:bool)->MonitorAction{
         use crossterm::event::{KeyCode,KeyModifiers,KeyEventKind};

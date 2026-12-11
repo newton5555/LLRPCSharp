@@ -1,5 +1,6 @@
 //! Shared output layout: deterministic, plain-text, searchable, copyable.
 use unicode_width::UnicodeWidthStr;
+use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
 pub enum Role{#[default] Plain,Heading,Warning,Error,Before,After,Payload}
@@ -178,8 +179,13 @@ fn console_table(headers:&[String],rows:&[Vec<String>],width:usize)->Vec<DetailR
     let clean_headers:Vec<String>=headers.iter().map(|h|cell(h)).collect();
     let mut sizes:Vec<usize>=clean_headers.iter().map(|h|h.width()).collect();
     for row in &values{for (size,v) in sizes.iter_mut().zip(row){*size=(*size).max(v.width());}}
-    let total=sizes.iter().sum::<usize>()+(n-1)*3;
-    if total>width||sizes.iter().any(|s|*s>96){
+    let numeric:Vec<bool>=clean_headers.iter().map(|h|matches!(h.to_ascii_lowercase().as_str(),
+        "reads"|"count"|"antenna"|"ant"|"rssi"|"rate"|"reads/s"|"length"|"size"|"port"|"words"|"total"|"index"|"frequency (mhz)"|"power (dbm)"|"offset (db)"|"mode id"|"seen")).collect();
+    // Allocate width before rendering. Wrap inside each cell, never across
+    // column boundaries. Extremely narrow views use lossless records.
+    let min:Vec<usize>=sizes.iter().map(|s|(*s).clamp(1,8)).collect();
+    let separators=(n-1)*3;
+    if min.iter().sum::<usize>()+separators>width{
         let mut result=Vec::new();
         for (i,row) in values.iter().enumerate(){
             if i>0{result.push(DetailRow{text:String::new(),role:Role::Plain});}
@@ -189,18 +195,41 @@ fn console_table(headers:&[String],rows:&[Vec<String>],width:usize)->Vec<DetailR
         }
         return result;
     }
-    let numeric:Vec<bool>=clean_headers.iter().map(|h|matches!(h.to_ascii_lowercase().as_str(),
-        "reads"|"count"|"antenna"|"ant"|"rssi"|"rate"|"reads/s"|"length"|"size"|"port"|"words"|"total"|"index")).collect();
-    let format_row=|row:&[String]|row.iter().enumerate().map(|(i,s)|{
-        let pad=" ".repeat(sizes[i].saturating_sub(s.width()));
-        if numeric[i]{format!("{pad}{s}")}else if i+1==n{s.clone()}else{format!("{s}{pad}")}
-    }).collect::<Vec<_>>().join(" | ");
-    let mut out=vec![
-        DetailRow{text:format_row(&clean_headers),role:Role::Heading},
-        DetailRow{text:sizes.iter().map(|s|"-".repeat(*s)).collect::<Vec<_>>().join("-+-"),role:Role::Heading}
-    ];
-    out.extend(values.iter().map(|r|DetailRow{text:format_row(r),role:Role::Plain}));
+    for s in &mut sizes{*s=(*s).clamp(1,96);}
+    let budget=width.saturating_sub(separators);
+    // Reduce the widest excess first. Complexity is bounded by the 96-cell cap.
+    let mut sum=sizes.iter().sum::<usize>();
+    while sum>budget{
+        let Some(i)=(0..n).filter(|i|sizes[*i]>min[*i]).max_by_key(|i|sizes[*i]-min[*i]) else{break;};
+        sizes[i]-=1;sum-=1;
+    }
+    let render_row=|row:&[String],role:Role|{
+        let cells:Vec<Vec<String>>=row.iter().zip(&sizes).map(|(s,&w)|wrap_cell(s,w)).collect();
+        let lines=cells.iter().map(Vec::len).max().unwrap_or(1);
+        (0..lines).map(|line|{
+            let parts=(0..n).map(|i|{
+                let s=cells[i].get(line).map_or("",String::as_str);
+                let pad=" ".repeat(sizes[i].saturating_sub(s.width()));
+                if numeric[i]{format!("{pad}{s}")}else if i+1==n{s.to_owned()}else{format!("{s}{pad}")}
+            }).collect::<Vec<_>>();
+            DetailRow{text:parts.join(" | "),role}
+        }).collect::<Vec<_>>()
+    };
+    let mut out=render_row(&clean_headers,Role::Heading);
+    out.push(DetailRow{text:sizes.iter().map(|s|"-".repeat(*s)).collect::<Vec<_>>().join("-+-"),role:Role::Heading});
+    for row in &values{out.extend(render_row(row,Role::Plain));}
     out
+}
+fn wrap_cell(text:&str,width:usize)->Vec<String>{
+    let mut lines=vec![];
+    let mut current=String::new();
+    let mut used=0;
+    for g in text.graphemes(true){
+        let w=g.width();
+        if used+w>width&&!current.is_empty(){lines.push(std::mem::take(&mut current));used=0;}
+        current.push_str(g);used+=w;
+    }
+    lines.push(current);lines
 }
 fn table(headers:&[String],rows:&[Vec<String>],width:usize)->Vec<String>{
     let n=headers.len();
@@ -239,6 +268,14 @@ mod tests{
         assert!(narrow.iter().any(|r|r.text=="EPC: 001234567890"));
         assert!(narrow.iter().any(|r|r.text=="Reads: 100"));
         assert_eq!(original,b.render(80));
+    }
+    #[test]fn console_multiline_cells_keep_columns_and_full_values(){
+        let mut b=OutputBlock::default();
+        b.table(&["Property","Value"],vec![vec!["endpoint".into(),"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".into()]]);
+        let rows=b.console_rows(30);
+        assert!(rows.iter().all(|r|r.text.width()<=30));
+        let values=rows.iter().filter(|r|r.role==Role::Plain).map(|r|r.text.split_once(" | ").unwrap().1).collect::<Vec<_>>().concat();
+        assert_eq!(values,"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
     }
     #[test]fn inline_roles_preserve_exact_transcript_and_blank_lines(){
         let mut b=OutputBlock::default();

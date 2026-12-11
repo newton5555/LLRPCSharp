@@ -74,7 +74,7 @@ try:
     print("PASS: incomplete candidate accepted without dispatch",flush=True)
     pty.write("caps\r")
     expect("Reader capabilities")
-    expect("Max antennas:")
+    expect("Max antennas")
     pty.write("configuration get keepalive\r")
     expect("Configuration: keepalive")
     pty.write("configuration set keepalive 5000\r")

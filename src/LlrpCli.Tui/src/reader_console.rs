@@ -317,7 +317,10 @@ impl ReaderConsole {
         self.open_observation(t,LiveMonitor::new_dashboard(tags_first))
     }
     fn open_observation(&mut self,t:&mut Term,view:LiveMonitor)->Result<()>{
-        if !self.can_enter_monitor(){
+        let active_diagnostic=view.is_diagnostics()&&self.alternate_supported()&&self.ready
+            &&self.diagnostic.is_some_and(|id|self.pending.len()==1&&self.pending.contains(&id))
+            &&self.confirmation_card.is_none()&&self.exiting.is_none()&&!self.modal.active()&&!self.composer.history.is_active();
+        if !self.can_enter_monitor()&&!active_diagnostic{
             self.fullscreen_notice=Some("Dashboard unavailable during active command, review or unsupported terminal");
             self.dirty=true;return Ok(());
         }
@@ -777,13 +780,16 @@ impl ReaderConsole {
                             if let Some(a)=self.activity.as_mut().filter(|a|a.id==id){a.host_started(cancellable);}
                         }else{
                             self.diagnostic=Some(id);
+                            self.diagnostic_log.push(&clean_history(&text));
                             let mut a=Activity::new(id,"diagnostic".into(),false);a.host_started(cancellable);self.activity=Some(a);
                             self.record(t,&text,Color::Cyan)?;
                         }
                     }
                     HostEvent::Result{id,code,text,data}=>{
                         if !self.pending.remove(&id){return Err("Unmatched or duplicate host result".into());}
-                        if self.diagnostic==Some(id){self.diagnostic=None;}
+                        if self.diagnostic==Some(id){
+                            self.diagnostic_log.push(&clean_history(&text));self.diagnostic=None;
+                        }
                         let finished=if self.activity.as_ref().is_some_and(|a|a.id==id){self.cancel_hint=None;self.activity.take()}else{None};
                         let ok=code==ResultCode::Ok;
                         // Historical and latest tree are observations, never
