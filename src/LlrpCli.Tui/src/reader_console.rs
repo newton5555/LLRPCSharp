@@ -430,7 +430,7 @@ impl ReaderConsole {
             return None;
         }
         let area=grok_ui::console_layout::content_area(screen);
-        let prompt_h=3+self.editor_extra(area.width).min(4);
+        let prompt_h=3+self.editor_extra(area.width.saturating_sub(u16::from(area.width>=40)*2)).min(4);
         let plan=self.frame_plan(screen.height);
         let frame=grok_ui::console_layout::agent_frame(area,prompt_h,self.activity.is_some());
         let ordinary=self.confirmation_card.as_ref().is_some_and(|c|c.ordinary());

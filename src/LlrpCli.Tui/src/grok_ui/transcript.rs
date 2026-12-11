@@ -31,24 +31,49 @@ impl Transcript{
         self.rows.clear();
         self.width=width;
         self.generation=Some(log.content_generation());
-        for (id,text,role,color,command,clipped) in log.presented_entries(){
-            let available=usize::from(width.saturating_sub(2)).max(1);
-            let mut row=String::new();
-            let mut used=0;
-            let mut byte=0;
-            for (i,g) in text.grapheme_indices(true){
-                let w=g.width();
-                if used+w>available&&!row.is_empty(){
-                    self.rows.push(VisualRow{id,byte,text:std::mem::take(&mut row),role,color,command});
-                    used=0;byte=i;
-                }
-                row.push_str(g);used+=w;
+        let mut semantic_block=None;
+        let mut previous_block=None;
+        for (id,block,text,role,color,command,clipped,semantic) in log.presentation_blocks(){
+            if semantic_block==Some(block){continue;}
+            // Separation is presentation-only: no extra searchable/copyable
+            // log entries. It belongs to the new command's stable ID.
+            if command&&previous_block.is_some_and(|b|b!=block){
+                self.rows.push(VisualRow{id,byte:0,text:String::new(),role:Role::Plain,color:Color::Reset,command:false});
             }
-            self.rows.push(VisualRow{id,byte,text:row,role,color,command});
+            previous_block=Some(block);
+            if let Some(snapshot)=semantic{
+                let available=usize::from(width.saturating_sub(2)).max(1);
+                let rows=snapshot.console_rows(available);
+                if !rows.is_empty(){
+                    for (index,row) in rows.iter().enumerate(){
+                        // Anchor semantic rows by block ID and presentation
+                        // ordinal; text fallback uses the original line IDs.
+                        self.append_row(id,index.saturating_mul(1<<20),&row.text,row.role,color,false,width);
+                    }
+                    semantic_block=Some(block);
+                    continue;
+                }
+            }
+            self.append_row(id,0,text,role,color,command,width);
             if clipped{
                 self.rows.push(VisualRow{id,byte:text.len(),text:"[retained line truncated]".into(),role:Role::Warning,color:Color::Yellow,command:false});
             }
         }
+    }
+    fn append_row(&mut self,id:EntryId,offset:usize,text:&str,role:Role,color:Color,command:bool,width:u16){
+            let available=usize::from(width.saturating_sub(2)).max(1);
+            let mut row=String::new();
+            let mut used=0;
+            let mut byte=offset;
+            for (i,g) in text.grapheme_indices(true){
+                let w=g.width();
+                if used+w>available&&!row.is_empty(){
+                    self.rows.push(VisualRow{id,byte,text:std::mem::take(&mut row),role,color,command});
+                    used=0;byte=offset.saturating_add(i);
+                }
+                row.push_str(g);used+=w;
+            }
+            self.rows.push(VisualRow{id,byte,text:row,role,color,command});
     }
     fn last_start(&self)->usize{self.rows.len().saturating_sub(self.height)}
     fn locate(&self)->usize{
@@ -66,8 +91,11 @@ impl Transcript{
         self.refresh(log,area.width);
         self.height=area.height as usize;
         self.start=self.locate();
+        // Short command/result histories sit near the composer like Grok.
+        // A user-scrolled viewport remains top-anchored.
+        let top=if self.anchor.is_none(){self.height.saturating_sub(self.rows.len())}else{0};
         for (i,row) in self.rows.iter().skip(self.start).take(self.height).enumerate(){
-            let y=area.y+i as u16;
+            let y=area.y+(top+i) as u16;
             let style=row_style(theme,row.role,row.color,row.command);
             buf.set_style(Rect::new(area.x,y,area.width,1),style);
             // set_stringn is cell-width bounded; original text remains in log.
@@ -115,7 +143,21 @@ mod tests{
         assert!(t.rows.len()>1);
         assert_eq!(t.rows.iter().map(|r|r.text.as_str()).collect::<Vec<_>>().concat(),text);
         assert!(t.rows.iter().all(|r|r.role==Role::Warning));
-        assert_eq!(buf.cell((2,0)).unwrap().fg,theme.warning);
+        assert_eq!(buf.cell((2,area.bottom()-t.rows.len() as u16)).unwrap().fg,theme.warning);
+    }
+    #[test]
+    fn typed_table_reflows_from_snapshot_not_captured_text(){
+        let mut log=OutputLog::default();
+        let mut block=OutputBlock::default();
+        block.table(&["EPC","Reads"],vec![vec!["001234567890".into(),"3".into()]]);
+        let original=block.render(80);
+        log.push_block(&original,Some(block));
+        let mut t=Transcript::default();
+        t.refresh(&log,14);
+        assert!(t.rows.iter().any(|r|r.text.starts_with("EPC:")));
+        t.refresh(&log,80);
+        assert!(t.rows.iter().any(|r|r.text.contains("001234567890 |")));
+        assert_eq!(log.iter_entries().map(|(_,s)|s).collect::<Vec<_>>().join("\n"),original);
     }
     #[test]
     fn scrolling_anchor_survives_appends_and_resize(){

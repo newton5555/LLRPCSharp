@@ -84,6 +84,37 @@ impl OutputBlock{
         }
         out
     }
+    /// Main-console display, independent of the width at which the original
+    /// searchable transcript was captured. Keep the full values and use
+    /// aligned columns when they fit; otherwise render labeled records.
+    pub fn console_rows(&self,width:usize)->Vec<DetailRow>{
+        let mut out=Vec::new();
+        for section in &self.sections{
+            let rows=match section{
+                Section::Text(text)=>text.split('\n').map(|s|DetailRow{text:s.into(),role:Role::Plain}).collect(),
+                Section::Styled{role,text}=>text.split('\n').map(|s|DetailRow{text:s.into(),role:*role}).collect(),
+                Section::Table{headers,rows}=>console_table(headers,rows,width),
+                Section::Diff{rows}=>{
+                    let mut result=Vec::new();
+                    for row in rows{
+                        if row.len()!=3{for value in row{result.push(DetailRow{text:cell(value),role:Role::Plain});}continue;}
+                        result.push(DetailRow{text:format!("Field: {}",cell(&row[0])),role:Role::Heading});
+                        result.push(DetailRow{text:format!("- Before: {}",cell(&row[1])),role:Role::Before});
+                        result.push(DetailRow{text:format!("+ After: {}",cell(&row[2])),role:Role::After});
+                    }
+                    result
+                },
+            };
+            if !rows.is_empty(){
+                if !out.is_empty()&&matches!(section,Section::Table{..}|Section::Diff{..})
+                    && !out.last().is_some_and(|r:&DetailRow|r.text.is_empty()){
+                    out.push(DetailRow{text:String::new(),role:Role::Plain});
+                }
+                out.extend(rows);
+            }
+        }
+        out
+    }
     /// Expanded semantic display, without altering the original transcript.
     /// All color roles come from typed sections, never from guessing text.
     pub fn detail_rows(&self,width:usize)->Vec<DetailRow>{
@@ -123,6 +154,39 @@ fn row_bytes(rows:&Vec<Vec<String>>)->usize{
         .saturating_add(rows.iter().map(|r|r.capacity().saturating_mul(size_of::<String>()).saturating_add(r.iter().map(String::capacity).sum::<usize>())).sum::<usize>())
 }
 fn cell(s:&str)->String{s.chars().map(|c|if c.is_control(){' '}else{c}).collect()}
+/// Width-aware console table. Keep identifiers/text left-aligned, and only
+/// explicitly numeric columns right-aligned (an all-digit EPC is still text).
+fn console_table(headers:&[String],rows:&[Vec<String>],width:usize)->Vec<DetailRow>{
+    let n=headers.len();
+    if n==0{return vec![];}
+    let values:Vec<Vec<String>>=rows.iter().map(|r|(0..n).map(|i|cell(r.get(i).map_or("",String::as_str))).collect()).collect();
+    let clean_headers:Vec<String>=headers.iter().map(|h|cell(h)).collect();
+    let mut sizes:Vec<usize>=clean_headers.iter().map(|h|h.width()).collect();
+    for row in &values{for (size,v) in sizes.iter_mut().zip(row){*size=(*size).max(v.width());}}
+    let total=sizes.iter().sum::<usize>()+(n-1)*3;
+    if total>width||sizes.iter().any(|s|*s>96){
+        let mut result=Vec::new();
+        for (i,row) in values.iter().enumerate(){
+            if i>0{result.push(DetailRow{text:String::new(),role:Role::Plain});}
+            for (h,v) in clean_headers.iter().zip(row){
+                result.push(DetailRow{text:format!("{h}: {v}"),role:Role::Plain});
+            }
+        }
+        return result;
+    }
+    let numeric:Vec<bool>=clean_headers.iter().map(|h|matches!(h.to_ascii_lowercase().as_str(),
+        "reads"|"count"|"antenna"|"ant"|"rssi"|"rate"|"reads/s"|"length"|"size"|"port"|"words"|"total"|"index")).collect();
+    let format_row=|row:&[String]|row.iter().enumerate().map(|(i,s)|{
+        let pad=" ".repeat(sizes[i].saturating_sub(s.width()));
+        if numeric[i]{format!("{pad}{s}")}else if i+1==n{s.clone()}else{format!("{s}{pad}")}
+    }).collect::<Vec<_>>().join(" | ");
+    let mut out=vec![
+        DetailRow{text:format_row(&clean_headers),role:Role::Heading},
+        DetailRow{text:sizes.iter().map(|s|"-".repeat(*s)).collect::<Vec<_>>().join("-+-"),role:Role::Heading}
+    ];
+    out.extend(values.iter().map(|r|DetailRow{text:format_row(r),role:Role::Plain}));
+    out
+}
 fn table(headers:&[String],rows:&[Vec<String>],width:usize)->Vec<String>{
     let n=headers.len();
     if n==0{return vec![];}
@@ -150,6 +214,17 @@ fn table(headers:&[String],rows:&[Vec<String>],width:usize)->Vec<String>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn console_table_adapts_to_width_without_altering_native_transcript(){
+        let mut b=OutputBlock::default();
+        b.table(&["EPC","Reads"],vec![vec!["001234567890".into(),"3".into()],vec!["000000000001".into(),"100".into()]]);
+        let original=b.render(80);
+        let wide=b.console_rows(80);
+        assert!(wide.iter().any(|r|r.text=="001234567890 |     3"));
+        let narrow=b.console_rows(12);
+        assert!(narrow.iter().any(|r|r.text=="EPC: 001234567890"));
+        assert!(narrow.iter().any(|r|r.text=="Reads: 100"));
+        assert_eq!(original,b.render(80));
+    }
     #[test]fn inline_roles_preserve_exact_transcript_and_blank_lines(){
         let mut b=OutputBlock::default();
         b.styled(Role::Heading,"Title");

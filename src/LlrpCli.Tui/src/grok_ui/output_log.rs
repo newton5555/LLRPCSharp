@@ -64,6 +64,12 @@ impl OutputLog {
     pub fn presented_entries(&self)->impl Iterator<Item=(EntryId,&str,Role,Color,bool,bool)> {
         self.rows.iter().map(|e|(e.id,e.text.as_str(),e.role,e.color,e.command,e.clipped))
     }
+    /// Keep block identity available to presentation without changing the
+    /// stable searchable line IDs or copying the semantic snapshots.
+    pub fn presentation_blocks(&self)->impl Iterator<Item=(EntryId,EntryId,&str,Role,Color,bool,bool,Option<&OutputBlock>)>{
+        self.rows.iter().map(|e|(e.id,e.block,e.text.as_str(),e.role,e.color,e.command,e.clipped,
+            if e.id==e.block{self.semantic.get(&e.block).map(Arc::as_ref)}else{None}))
+    }
     pub fn len(&self)->usize{self.rows.len()}
     pub fn index_of(&self,id:EntryId)->Option<usize>{self.rows.iter().position(|e|e.id==id)}
     pub fn row(&self,index:usize)->Option<&str>{self.rows.get(index).map(|e|e.text.as_str())}
