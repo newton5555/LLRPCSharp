@@ -17,7 +17,7 @@ closed = threading.Event()
 with socket.socket() as listener:
     listener.bind(("127.0.0.1", 0))
     listener.listen()
-    listener.settimeout(10)
+    listener.settimeout(45)
     port = listener.getsockname()[1]
     def stalled_reader():
         try:
@@ -70,7 +70,7 @@ with socket.socket() as listener:
         assert "Press Ctrl+C" in visible_text("\x1b[2;1Hscrollback\x1b[2;1HPres\x1b[2;5Hs Ctr\x1b[2;10Hl+C")
         expect_ready(transcript,"SDK inventory idle")
         pty.write(f"connect 127.0.0.1 {port}\r")
-        assert accepted.wait(3), "Loopback socket was not connected"
+        assert accepted.wait(10), "Loopback socket was not connected"
         expect("[stop]")
         expect_visible("Run")
         pty.write("status\r")

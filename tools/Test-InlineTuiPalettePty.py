@@ -24,7 +24,7 @@ def expect(needle,after=0,timeout=8):
         time.sleep(.025)
     raise AssertionError("Missing "+repr(needle)+" tail="+ascii(transcript()[-2000:]))
 try:
-    expect("LLRP reader console")
+    expect_ready(transcript,"LLRPCSharp V3")
     # Idle is emitted only after the Host hello and command catalog are received.
     expect_ready(transcript,"SIM inventory idle")
     pty.write("\x10")

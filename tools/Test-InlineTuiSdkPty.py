@@ -1,6 +1,6 @@
 """End-to-end SDK mode test, exclusively using a disposable loopback virtual reader."""
 from pathlib import Path
-import queue
+import queue, re
 import socket
 import subprocess
 import threading
@@ -45,6 +45,30 @@ def expect(needle,timeout=15,after=0):
             return
         time.sleep(.05)
     raise AssertionError("Missing "+repr(needle)+"; tail="+repr(transcript()[-3000:]))
+def review(resize=False):
+    # Never infer consent from raw output. Only the current painted page counts.
+    expect_ready(transcript,"> Cancel")
+    if resize:
+        pty.setwinsize(20,74)
+        time.sleep(.6)
+        expect_ready(transcript,"Yes (review)",20,74)
+        pty.write("\x1b[D")
+        time.sleep(.25)
+        screen=visible_text(transcript(),20,74)
+        assert "> Cancel" in screen and "> Yes, continue" not in screen, screen
+        pty.setwinsize(32,120)
+        time.sleep(.6)
+        expect_ready(transcript,"> Cancel")
+    for _ in range(32):
+        screen=visible_text(transcript())
+        assert "Review required - not executed" in screen and "> Cancel" in screen, screen
+        if "Yes, continue" in screen and "Yes (review)" not in screen:
+            return
+        assert "PgDn review" in screen, screen
+        pty.write("\x1b[6~")
+        time.sleep(.25)
+    raise AssertionError("Incomplete visible review")
+
 try:
     while True:
         line=lines.get(timeout=15)
@@ -79,8 +103,7 @@ try:
     expect("Configuration: keepalive")
     pty.write("configuration set keepalive 5000\r")
     expect("configuration.set: preview")
-    expect("Yes, continue")
-    expect("> Cancel")
+    review(resize=True)
     pty.write("\r")
     expect("Confirmation cancelled; no request sent.")
     time.sleep(.35)
@@ -103,14 +126,15 @@ try:
     expect("GPIO input ports")
     pty.write("gpo list\r")
     expect("GPIO output ports")
-    expect("Port 1: Off")
+    expect_ready(transcript,"Configured")
+    assert re.search(r"\b1 +Off +",visible_text(transcript()))
     pty.write("gpo set 1 on\r")
     expect("gpo.set: preview")
     expect("Port 1: Off -> On")
-    expect("Review required - not executed")
+    review()
     checkpoint=len(transcript())
     pty.write("\x1b[D")
-    expect("> Yes, continue",after=checkpoint)
+    expect_ready(transcript,"> Yes, continue")
     time.sleep(.25)
     assert not shown(transcript()[checkpoint:], "gpo.set: verified"), "Selection dispatched automatically"
     pty.write("\r")
@@ -186,21 +210,20 @@ try:
     pty.write("inventory prepare\r")
     expect("inventory.prepare takeover: preview",after=checkpoint)
     expect("Remove ROSpec 14150",after=checkpoint)
-    expect("> Cancel",after=checkpoint)
+    review()
     pty.write("\x1b[D")
-    expect("> Yes, continue",after=checkpoint)
+    expect_ready(transcript,"> Yes, continue")
     pty.write("\r")
-    expect("Inventory prepared",after=checkpoint)
-    expect("Pending changes: no")
+    expect_ready(transcript,"Inventory prepared")
+    expect_ready(transcript,"Pending changes: no")
+    assert "Review required - not executed" not in visible_text(transcript())
     pty.write("inventory start\r")
-    expect("SDK inventory started")
+    expect_ready(transcript,"SDK inventory started")
     expect_ready(transcript,"EPCs tracked")
     assert "EPC (sample)" not in visible_text(transcript(),32,120)
     pty.write("\x1bOQ")
-    expect_ready(transcript,"EPC (sample)")
-    expect_ready(transcript,EPC)
-    # Actual SDK monitor uses the same sampled EPC, never dispatches shortcuts.
-    pty.write("\x1b[15~")
+    expect_ready(transcript,"Overview")
+    pty.write("\t")
     expect_ready(transcript,"Tags | live sample")
     expect_ready(transcript,EPC)
     pty.write("/")
