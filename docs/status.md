@@ -638,10 +638,14 @@ Impinj R420 `192.168.40.87` 12/12 通过(证据见
 
 Development preview, not the v2 release contract. InventoryPlan compilation and scoped caller-authored deployment, internal ResourceCoordinator, independent ObserveResourcesAsync, wire-based Typed/Raw resource-effect classification, and confirmed AppliedInventory identity are implemented. See [runtime evidence](agents/v3-runtime-evidence.md). SDK 134, Interop 53 and CLI 37 passed on Windows Release. Full state/lifetime unification, hardware acceptance and release remain open.
 
-### Experimental Rust inline TUI (feature/v3-tui)
+### Experimental Rust TUI (feature/v3-tui)
 
-Separate feature branch; not yet integrated into the V3 CLI. Grok-derived
-interactive framework and a temporary C# NDJSON Host support simulation and
-basic SDK connection/inventory. The existing CLI remains authoritative.
-See [TUI checkpoint](architecture/v3-inline-tui-spike.md) for validation,
-known limitations and integration gates.
+Separate feature branch; not yet integrated into the V3 CLI. Q29 starts in
+a Grok-style fullscreen main view with centered dialogs, and retains the
+inline fallback. The C# NDJSON Host and frozen SDK contracts remain unchanged
+by the Q29 presentation work. The first cloud review slice addresses terminal
+fallback, persistent unknown-outcome warnings, shared dialog close clicks and
+ordinary fullscreen review visibility. Source changes and new tests await
+compilation and Windows regression; Q28's recorded passing counts do not
+validate Q29. See [TUI handoff](agents/v3-tui-handoff.md), [ADR 0010](adr/0010-v3-tui-product-boundary.md)
+and [reference frames](images/tui-q29/README.md).

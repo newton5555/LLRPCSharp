@@ -10,6 +10,7 @@ use unicode_width::UnicodeWidthChar;
 pub struct ConfirmationCard{
     command:String,token:String,phrase:Option<String>,started:Instant,
     approve_selected:bool,summary:String,details:String,expanded:bool,scroll:usize,
+    full_review:bool,reviewed_through:usize,painted_area:Option<Rect>,
 }
 impl ConfirmationCard{
     pub fn new(command:&str,token:&str,phrase:Option<&str>,started:Instant)->Option<Self>{
@@ -21,13 +22,34 @@ impl ConfirmationCard{
            phrase.is_some_and(|p|p.is_empty()||p.len()>512||p.chars().any(char::is_control))||command.encode_utf16().count()+80+phrase.map_or(0,|p|p.encode_utf16().count()+16)>16384{
             return None;
         }
-        let card=Self{command:command.into(),token:token.into(),phrase:phrase.map(str::to_owned),started,approve_selected:false,summary:String::new(),details:String::new(),expanded:false,scroll:0};
+        let card=Self{command:command.into(),token:token.into(),phrase:phrase.map(str::to_owned),started,approve_selected:false,summary:String::new(),details:String::new(),expanded:false,scroll:0,full_review:false,reviewed_through:0,painted_area:None};
         (!card.expired()).then_some(card)
     }
     pub fn ordinary(&self)->bool{self.phrase.is_none()}
     pub fn command(&self)->&str{&self.command}
     pub fn with_summary(mut self,summary:String)->Self{self.summary=summary.chars().map(|c|if c.is_control(){' '}else{c}).collect();self}
+    /// Fullscreen obscures the native preview; require the complete local
+    /// Host preview to have been presented before enabling approval.
+    pub fn with_full_review(mut self,enabled:bool)->Self{
+        self.full_review=enabled&&self.ordinary();
+        if self.full_review{self.expanded=true;}
+        self
+    }
+    pub fn invalidate_review(&mut self){
+        if self.full_review{
+            self.painted_area=None;
+            self.reviewed_through=0;
+            self.scroll=0;
+            self.approve_selected=false;
+        }
+    }
+    fn can_approve(&self,area:Rect)->bool{
+        !self.full_review||(self.expanded&&!self.details.trim().is_empty()
+            &&self.painted_area==Some(area)
+            &&self.reviewed_through>=self.body(Self::content(area).width as usize).len())
+    }
     pub fn set_details(&mut self,details:&str){
+        self.invalidate_review();
         // The original Host preview stays in native history. This is a
         // read-only copy for local browsing, never a new device request.
         self.details=details.replace(&self.token,"[handled by console]").chars()
@@ -79,6 +101,7 @@ impl ConfirmationCard{
                 match k.code{
                     KeyCode::F(2) if k.modifiers.is_empty()=>{
                         self.expanded=!self.expanded;self.scroll=0;self.approve_selected=false;
+                        self.invalidate_review();
                     },
                     KeyCode::PageDown if k.modifiers.is_empty()=>{
                         self.scroll=(self.scroll+self.body_height(area).max(1)).min(self.max_scroll(area));self.approve_selected=false;
@@ -86,17 +109,19 @@ impl ConfirmationCard{
                     KeyCode::PageUp if k.modifiers.is_empty()=>{
                         self.scroll=self.scroll.saturating_sub(self.body_height(area).max(1));self.approve_selected=false;
                     },
-                    KeyCode::Left|KeyCode::Up if k.modifiers.is_empty()=>self.approve_selected=true,
+                    KeyCode::Left|KeyCode::Up if k.modifiers.is_empty()=>self.approve_selected=self.can_approve(area),
                     KeyCode::Right|KeyCode::Down if k.modifiers.is_empty()=>self.approve_selected=false,
-                    KeyCode::Tab|KeyCode::BackTab if k.modifiers.is_empty()||k.modifiers==KeyModifiers::SHIFT=>self.approve_selected=!self.approve_selected,
-                    KeyCode::Enter if k.modifiers.is_empty()=>return if self.approve_selected{Decision::Approve}else{Decision::Cancel},
+                    KeyCode::Tab|KeyCode::BackTab if k.modifiers.is_empty()||k.modifiers==KeyModifiers::SHIFT=>self.approve_selected=!self.approve_selected&&self.can_approve(area),
+                    KeyCode::Enter if k.modifiers.is_empty()=>return if self.approve_selected{
+                        if self.can_approve(area){Decision::Approve}else{Decision::Stay}
+                    }else{Decision::Cancel},
                     _=>{}
                 }
             },
             Event::Mouse(m) if self.usable(area)&&m.kind==MouseEventKind::Down(MouseButton::Left)=>{
                 let (yes,no)=Self::options(area);
                 let pos=(m.column,m.row).into();
-                if yes.contains(pos){self.approve_selected=true;}
+                if yes.contains(pos){self.approve_selected=self.can_approve(area);}
                 else if no.contains(pos){self.approve_selected=false;}
             },
             Event::Mouse(m) if self.usable(area)&&area.contains((m.column,m.row).into())=>{
@@ -116,7 +141,8 @@ impl ConfirmationCard{
         let cursor=if self.phrase.is_some(){prefix.len()}else{text.len()};
         Some((text,cursor))
     }
-    pub fn draw(&self,buf:&mut Buffer,area:Rect,theme:&Theme){
+    pub fn draw(&mut self,buf:&mut Buffer,area:Rect,theme:&Theme){
+        if self.full_review&&self.painted_area!=Some(area){self.invalidate_review();}
         if area.width<20||area.height<2{return;}
         let strong=!self.ordinary();
         let title=if strong{"Strong confirmation required"}else{"Review required - not executed"};
@@ -139,19 +165,32 @@ impl ConfirmationCard{
             buf.set_string(c.x,c.y+1+i as u16,row,base);
         }
         let more=rows.len()>count;
+        if self.full_review{
+            self.painted_area=Some(area);
+            // Count only contiguous rows actually rendered, never a skipped
+            // page. A geometry change restarts the review from the top.
+            if self.expanded&&start<=self.reviewed_through{
+                self.reviewed_through=self.reviewed_through.max((start+count).min(rows.len()));
+            }
+        }
         if strong{
             let hint=if more{"Full phrase in preview above | /confirm; type manually"}else{"/confirm prepares draft | Type exact phrase manually"};
             buf.set_string(c.x,c.bottom()-1,truncate_str(hint,c.width as usize),muted);
             return;
         }
         let (yes,no)=Self::options(area);
-        let yes_text=if self.approve_selected{"> Yes, continue"}else{"  Yes, continue"};
+        let allowed=self.can_approve(area);
+        let yes_text=if !allowed{"  Yes (review)"}else if self.approve_selected{"> Yes, continue"}else{"  Yes, continue"};
         let no_text=if !self.approve_selected{"> Cancel"}else{"  Cancel"};
         let selected=base.bg(theme.bg_visual).add_modifier(Modifier::BOLD);
         buf.set_string(yes.x,yes.y,format!("{yes_text:18}"),if self.approve_selected{selected}else{muted});
         buf.set_string(no.x,no.y,format!("{no_text:12}"),if self.approve_selected{muted}else{selected});
         buf.set_style(if self.approve_selected{yes}else{no},theme.selection_overlay());
-        let hint=if more{format!("PgUp/PgDn {}/{} | F2 {} | Esc cancel",start+1,rows.len(),if self.expanded{"summary"}else{"details"})}
+        let hint=if !allowed{
+                if self.details.trim().is_empty(){"No Host preview | Esc cancel".into()}
+                else if !self.expanded{"F2 full preview | Esc cancel".into()}
+                else{format!("PgDn review {}/{} | Esc cancel",self.reviewed_through,rows.len())}
+            }else if more{format!("PgUp/PgDn {}/{} | F2 {} | Esc cancel",start+1,rows.len(),if self.expanded{"summary"}else{"details"})}
             else{format!("F2 {} | Left/Right | Enter | Esc cancel",if self.expanded{"summary"}else{"details"})};
         buf.set_string(c.x,c.bottom()-1,truncate_str(&hint,c.width as usize),muted);
     }
@@ -216,6 +255,31 @@ mod tests{
         assert_eq!(card.handle(&key(KeyCode::Enter),Rect::new(0,0,80,4)),Decision::Stay);
         assert_eq!(card.handle(&key(KeyCode::Enter),area),Decision::Approve);
         assert_eq!(card.handle(&key(KeyCode::Esc),Rect::default()),Decision::Cancel);
+    }
+    #[test]fn fullscreen_review_requires_contiguous_painted_preview_and_resets_on_resize(){
+        use crossterm::event::KeyEvent;
+        let key=|code|Event::Key(KeyEvent::new(code,KeyModifiers::NONE));
+        let mut card=ConfirmationCard::new("inventory start",&"A".repeat(64),None,Instant::now()).unwrap().with_full_review(true);
+        card.set_details(&(1..=12).map(|n|format!("Risk line {n}")).collect::<Vec<_>>().join("\n"));
+        let area=Rect::new(0,0,50,8);
+        let theme=Theme::groknight();
+        card.draw(&mut Buffer::empty(area),area,&theme);
+        assert!(!card.can_approve(area));
+        card.handle(&key(KeyCode::Left),area);
+        assert!(!card.approve_selected);
+        for _ in 0..16{
+            if card.can_approve(area){break;}
+            card.handle(&key(KeyCode::PageDown),area);
+            card.draw(&mut Buffer::empty(area),area,&theme);
+        }
+        assert!(card.can_approve(area));
+        card.handle(&key(KeyCode::Left),area);
+        assert_eq!(card.handle(&key(KeyCode::Enter),area),Decision::Approve);
+        card.invalidate_review();
+        let narrow=Rect::new(0,0,36,8);
+        card.draw(&mut Buffer::empty(narrow),narrow,&theme);
+        assert!(!card.can_approve(narrow));
+        assert!(!card.approve_selected);
     }
     #[test]fn review_only_prepares_exact_command(){
         let token="A".repeat(64);

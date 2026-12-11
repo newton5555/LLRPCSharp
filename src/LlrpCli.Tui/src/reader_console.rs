@@ -15,6 +15,7 @@ struct FrameHitAreas {
     history: Rect,
     stop: Option<Rect>,
     welcome: Vec<Rect>,
+    dialog_close: Option<Rect>,
 }
 
 /// Like Grok's KeyOwner, this is a ranking derived from current state,
@@ -49,8 +50,16 @@ enum EscStep { Delegate, DismissPreview, CancelHint, CloseHiddenModal }
 
 /// Keep the existing inline terminal parked while a temporary alternate
 /// screen is active. Drop restores the original screen even on an I/O error.
-struct AlternateGuard { active: bool }
+pub(super) struct AlternateGuard { active: bool }
 impl AlternateGuard {
+    pub(super) fn enter()->io::Result<Option<Self>> {
+        let mut guard=Self{active:true};
+        if execute!(io::stdout(),crossterm::terminal::EnterAlternateScreen).is_err(){
+            guard.leave()?;
+            return Ok(None);
+        }
+        Ok(Some(guard))
+    }
     fn leave(&mut self)->io::Result<()> {
         if self.active {
             let sync=execute!(io::stdout(),EndSynchronizedUpdate);
@@ -73,11 +82,7 @@ struct AlternateViewer {
 }
 impl AlternateViewer {
     fn enter()->io::Result<Option<Self>>{
-        let mut guard=AlternateGuard{active:true};
-        if execute!(io::stdout(),crossterm::terminal::EnterAlternateScreen).is_err(){
-            guard.leave()?;
-            return Ok(None);
-        }
+        let Some(mut guard)=AlternateGuard::enter()? else{return Ok(None);};
         match ratatui::Terminal::new(CrosstermBackend::new(io::stdout())){
             Ok(terminal)=>Ok(Some(Self{terminal,guard})),
             Err(_)=>{guard.leave()?;Ok(None)}
@@ -213,6 +218,21 @@ impl ReaderConsole {
         else{KeyOwner::Prompt}
     }
     fn key_owner(&self)->KeyOwner { self.key_owner_at(self.hit.aux) }
+    /// The shared chrome owns its close target. Consume the click before
+    /// any widget or underlying composer sees it. Review close is cancellation.
+    fn close_dialog_click(&mut self,ev:&Event)->Option<bool>{
+        if !self.session_fullscreen||self.viewing(){return None;}
+        let Event::Mouse(m)=ev else{return None;};
+        if m.kind!=MouseEventKind::Down(MouseButton::Left)
+            || !self.hit.dialog_close.is_some_and(|r|r.contains((m.column,m.row).into())){return None;}
+        if self.confirmation_card.as_ref().is_some_and(|card|card.ordinary()){
+            self.confirmation_card=None;
+            Some(true)
+        }else if self.modal.active(){
+            self.modal.close();
+            Some(false)
+        }else{None}
+    }
     fn dialog_spec(&self)->(&'static str,String,grok_ui::modal_window::ModalSizing,bool){
         let nav=if self.caps.ascii{"Up/Down nav"}else{"\u{2191}/\u{2193} nav"};
         if let Some(p)=self.modal.palette(){
@@ -446,7 +466,7 @@ impl ReaderConsole {
         draw_telemetry(buf,frame.status_bar,tags_area,&theme,&self.stats,self.sdk,self.telemetry_status,&self.endpoint,self.running_monitor,self.diagnostic.is_some(),self.inventory_running,&self.tags,self.show_tags);
         self.paint_transcript(buf,log_area,&theme);
         self.hit.output=log_area;
-        if strong_h>0{if let Some(card)=&self.confirmation_card{card.draw(buf,strong_area,&theme);}}
+        if strong_h>0{if let Some(card)=&mut self.confirmation_card{card.draw(buf,strong_area,&theme);}}
         if let Some(a)=self.activity.as_ref(){self.hit.stop=activity::draw(buf,frame.turn_status,a,&theme,self.caps.mouse);}
         let ta=prompt::text_area(frame.prompt);
         self.hit.editor=ta;
@@ -504,7 +524,8 @@ impl ReaderConsole {
         if let Some((title,hint,sizing,close_hovered))=dialog_spec{
             if let Some(frame)=grok_ui::modal_window::render(buf,screen,&theme,title,&hint,sizing,close_hovered){
                 self.hit.aux=frame.content;
-                if ordinary{if let Some(card)=&self.confirmation_card{card.draw(buf,frame.content,&theme);}}
+                self.hit.dialog_close=Some(frame.close);
+                if ordinary{if let Some(card)=&mut self.confirmation_card{card.draw(buf,frame.content,&theme);}}
                 if self.modal.usable(frame.content){
                     output_cursor=if let Some(p)=self.modal.palette_mut(){p.draw_in_modal(buf,frame.content,frame.close,&theme)}
                     else if let Some(q)=self.modal.question_mut(){q.draw(buf,frame.content,&theme)}
@@ -611,7 +632,7 @@ impl ReaderConsole {
         let dropdown=&self.composer.suggestions.dropdown;
         let cursor = {
             if plan.show_welcome{self.hit.welcome=welcome::draw(buf,regions.panel,&self.theme,self.sdk,self.welcome_hovered,self.caps.ascii);}
-            if plan.show_confirmation{if let Some(card)=&self.confirmation_card{card.draw(buf,regions.panel,&self.theme);}}
+            if plan.show_confirmation{if let Some(card)=&mut self.confirmation_card{card.draw(buf,regions.panel,&self.theme);}}
             let output_cursor=if !self.modal.usable(regions.panel){None}else if let Some(q)=self.modal.question_mut(){q.draw(buf,regions.panel,&self.theme)}else if let Some(p)=self.modal.palette_mut(){p.draw(buf,regions.panel,&self.theme)}else if let Some(offset)=self.modal.help(){shortcuts::draw_help(buf,regions.panel,offset,&self.theme,true);None}else{self.modal.output_mut().and_then(|p|p.draw(buf,regions.panel,&self.theme))};
             history_panel::render(buf,regions.history,&self.composer.history,&self.theme);
             if let Some(a)=self.activity.as_ref(){self.hit.stop=activity::draw(buf,regions.activity,a,&self.theme,self.caps.mouse);}
@@ -756,7 +777,8 @@ impl ReaderConsole {
                         if self.sdk&&ok{
                             if let (Some(a),Some((token,phrase)))=(finished.as_ref(),data.as_ref().and_then(|d|d.confirmation())){
                                 self.confirmation_card=grok_ui::confirmation::ConfirmationCard::new(&a.command,token,phrase,a.started)
-                                    .map(|card|card.with_summary(data.as_ref().map_or(String::new(),|d|d.confirmation_summary())));
+                                    .map(|card|card.with_summary(data.as_ref().map_or(String::new(),|d|d.confirmation_summary()))
+                                        .with_full_review(self.session_fullscreen));
                                 if self.confirmation_card.as_ref().is_some_and(|c|c.ordinary()){
                                     self.modal.close();if self.composer.history.is_active(){self.composer.close_history(true);}
                                     self.composer.suggestions.invalidate_draft();
@@ -864,7 +886,12 @@ impl ReaderConsole {
         self.dirty=true;Ok(())
     }
     fn handle_input(&mut self,ev:Event,t:&mut Term,input:&mut impl Write)->Result<bool> {
-        if matches!(ev,Event::Resize(..)){self.hit.welcome.clear();if let Some(m)=self.live_monitor.as_mut(){m.invalidate();self.hit.output=Rect::default();}self.dirty=true;return Ok(false);}
+        if matches!(ev,Event::Resize(..)){
+            self.hit=FrameHitAreas::default();
+            if let Some(card)=self.confirmation_card.as_mut(){card.invalidate_review();}
+            if let Some(m)=self.live_monitor.as_mut(){m.invalidate();}
+            self.dirty=true;return Ok(false);
+        }
         if matches!(&ev,Event::Key(k) if k.kind==KeyEventKind::Release){return Ok(false);}
         if !self.caps.mouse&&matches!(&ev,Event::Mouse(_)){return Ok(false);}
         let mut owner=self.key_owner();
@@ -940,6 +967,10 @@ impl ReaderConsole {
             &&matches!(&ev,Event::Key(k) if grok_ui::action_registry::REGISTRY.lookup(k,grok_ui::action_registry::When::PromptFocused)==Some(grok_ui::action_registry::ActionId::LiveMonitor)){
             self.open_monitor(t)?;
             return Ok(false);
+        }
+        if let Some(cancelled_review)=self.close_dialog_click(&ev){
+            if cancelled_review{self.record(t,"Confirmation cancelled; no request sent.",Color::Cyan)?;}
+            self.dirty=true;return Ok(false);
         }
         // Ordinary confirmations have exclusive focus, including when clipped.
         // No key falls through to the draft editor, history, or another picker.
@@ -1242,14 +1273,23 @@ impl ReaderConsole {
 
 }
 
-pub(super) fn run(t: &mut Term, input: &mut impl Write, rx: &mpsc::Receiver<io::Result<HostEvent>>, sdk: bool, fullscreen: bool) -> Result<Option<String>> {
+pub(super) fn run(t: &mut Term, input: &mut impl Write, rx: &mpsc::Receiver<io::Result<HostEvent>>, sdk: bool, fullscreen: bool, caps: grok_ui::terminal_caps::TerminalCaps) -> Result<Option<String>> {
     let mut console=ReaderConsole::new(sdk);
     console.session_fullscreen=fullscreen;
+    console.caps=caps;
+    console.mouse_captured=fullscreen&&caps.mouse;
     let result=console.run(t,input,rx);
-    if result.is_err()&&!console.pending.is_empty(){
-        let _=console.leave_fullscreen(t);
-        let message=format!("{}; inspect reader state before retrying.",activity::Outcome::Unknown.label());
-        let _=history(t,&mut console.output_log,&console.theme,&message,Color::Red,!console.session_fullscreen);
+    if let Err(error)=&result{
+        if !console.pending.is_empty(){
+            let _=console.leave_fullscreen(t);
+            let message=format!("{}; inspect reader state before retrying.",activity::Outcome::Unknown.label());
+            if console.session_fullscreen{
+                // Return the warning with the error. main restores the terminal
+                // before returning it; the warning must survive the alternate screen.
+                return Err(format!("{message} Host/session error: {error}").into());
+            }
+            let _=history(t,&mut console.output_log,&console.theme,&message,Color::Red,true);
+        }
     }
     result.map(|()| console.exit_notice)
 }
@@ -1454,6 +1494,29 @@ mod tests {
         assert_eq!(console.hit.editor,Rect::default());
         assert_eq!(console.hit.aux,Rect::default());
         assert!(console.hit.welcome.is_empty());
+    }
+    #[test]
+    fn fullscreen_close_target_consumes_click_and_preserves_draft(){
+        use crossterm::event::{MouseEvent,KeyModifiers};
+        let mut c=ReaderConsole::new(true);
+        c.session_fullscreen=true;
+        c.welcome_visible=false;
+        c.composer.put("unfinished draft");
+        c.modal=Modal::Help(0);
+        let area=Rect::new(0,0,100,32);
+        c.render_agent(&mut ratatui::buffer::Buffer::empty(area),area);
+        let close=c.hit.dialog_close.unwrap();
+        let click=Event::Mouse(MouseEvent{kind:MouseEventKind::Down(MouseButton::Left),column:close.x,row:close.y,modifiers:KeyModifiers::NONE});
+        assert_eq!(c.close_dialog_click(&click),Some(false));
+        assert!(!c.modal.active());
+        assert_eq!(c.composer.editor.text(),"unfinished draft");
+        c.confirmation_card=grok_ui::confirmation::ConfirmationCard::new("inventory start",&"A".repeat(64),None,Instant::now());
+        c.render_agent(&mut ratatui::buffer::Buffer::empty(area),area);
+        let close=c.hit.dialog_close.unwrap();
+        let click=Event::Mouse(MouseEvent{kind:MouseEventKind::Down(MouseButton::Left),column:close.x,row:close.y,modifiers:KeyModifiers::NONE});
+        assert_eq!(c.close_dialog_click(&click),Some(true));
+        assert!(c.confirmation_card.is_none());
+        assert_eq!(c.composer.editor.text(),"unfinished draft");
     }
     #[test]
     fn fullscreen_prompt_stays_when_a_dialog_opens(){

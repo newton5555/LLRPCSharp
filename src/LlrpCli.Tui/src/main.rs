@@ -10,7 +10,7 @@ use std::{
 use crossterm::{
     event::{self, DisableBracketedPaste, EnableBracketedPaste, Event, KeyEventKind, EnableMouseCapture, DisableMouseCapture, MouseEventKind, MouseButton},
     execute,
-    terminal::{disable_raw_mode, enable_raw_mode, EndSynchronizedUpdate, EnterAlternateScreen, LeaveAlternateScreen},
+    terminal::{disable_raw_mode, enable_raw_mode, EndSynchronizedUpdate},
 };
 use ratatui::{
     backend::CrosstermBackend,
@@ -28,7 +28,7 @@ mod result_layout;
 mod parameter_completion;
 mod launcher;
 mod reader_console;
-use reader_console::run;
+use reader_console::{run, AlternateGuard};
 use protocol::{HostEvent,ResultCode};
 use grok_ui::{Theme, completion, prompt, history_panel, output_log::OutputLog, output_pane::{OutputPane,Route}, shortcuts::{self,Global}, palette::{Palette,Outcome as PaletteOutcome,TagDraftKind}, modal::Modal, welcome, activity::{self,Activity}, composer::{Composer,Outcome}};
 #[cfg(feature = "grok-inline")]
@@ -91,12 +91,6 @@ impl Drop for ChildGuard {
         if matches!(self.0.try_wait(),Ok(None)){
             let _=self.finish(Duration::from_secs(30));
         }
-    }
-}
-struct AltGuard(bool);
-impl Drop for AltGuard {
-    fn drop(&mut self) {
-        if self.0 { let _ = execute!(io::stdout(), LeaveAlternateScreen); }
     }
 }
 struct RawGuard;
@@ -245,29 +239,35 @@ fn main() -> Result<()> {
             }
         }
     });
-    let caps=grok_ui::terminal_caps::TerminalCaps::detect();
-    // Grok `init_terminal`: raw mode first, then the alternate screen and session mouse capture.
+    let mut caps=grok_ui::terminal_caps::TerminalCaps::detect();
+    // Share the alternate-screen guard with temporary viewers. Failed entry
+    // must be rolled back before treating the terminal as inline-only.
     enable_raw_mode()?;
     let raw = RawGuard;
-    let fullscreen=caps.alternate && execute!(io::stdout(), EnterAlternateScreen).is_ok();
-    let _alt = AltGuard(fullscreen);
+    let alt = if caps.alternate { AlternateGuard::enter()? } else { None };
+    let fullscreen=alt.is_some();
+    if !fullscreen { caps.alternate=false; }
     println!("LLRPCSharp V3 / Reader Console ({}) [{}]", if sdk {"SDK, connect explicitly"} else {"simulated, no device access"}, if fullscreen { "Grok fullscreen" } else if cfg!(feature = "grok-inline") { "Grok inline" } else { "Ratatui inline" });
     execute!(io::stdout(), EnableBracketedPaste)?;
-    if fullscreen && caps.mouse { execute!(io::stdout(), EnableMouseCapture)?; }
+    if fullscreen && caps.mouse && execute!(io::stdout(), EnableMouseCapture).is_err() {
+        // A partial enable must be undone before using keyboard-only input.
+        execute!(io::stdout(), DisableMouseCapture)?;
+        caps.mouse=false;
+    }
     #[cfg(feature = "grok-inline")]
     let initial_height = crossterm::terminal::size()?.1.max(1).min(5);
     #[cfg(not(feature = "grok-inline"))]
     let initial_height = crossterm::terminal::size()?.1.max(1).min(12);
     let viewport=if fullscreen { Viewport::Fullscreen } else { Viewport::Inline(initial_height) };
     let mut terminal = Terminal::with_options(CrosstermBackend::new(io::stdout()), TerminalOptions { viewport })?;
-    let result = run(&mut terminal, &mut input, &rx, sdk, fullscreen);
+    let result = run(&mut terminal, &mut input, &rx, sdk, fullscreen, caps);
     let farewell=result.as_ref().ok().and_then(|line|line.clone());
     drop(input);
     drop(rx);
     let _ = terminal.clear();
     let _ = terminal.show_cursor();
     drop(terminal);
-    drop(_alt);
+    drop(alt);
     drop(raw);
     let cleanup=child.finish(Duration::from_secs(30));
     // The alternate screen is gone. Inline left this line in native scrollback; print the same sentence here.
