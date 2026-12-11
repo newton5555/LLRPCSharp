@@ -368,7 +368,7 @@ impl ThemeManager{
         let env=|k:&str|std::env::var(k).ok();
         let level=detect(|k|env(k),cfg!(windows));
         let kind=if std::env::var_os("LLRP_TUI_TERMINAL_THEME").is_some(){ThemeKind::Terminal}
-        else{env("LLRP_TUI_THEME").as_deref().and_then(ThemeKind::from_name).unwrap_or(ThemeKind::Auto)};
+        else{env("LLRP_TUI_THEME").as_deref().and_then(ThemeKind::from_name).unwrap_or(ThemeKind::GrokNight)};
         let kind=if kind.requires_truecolor()&&level<ColorLevel::TrueColor{ThemeKind::Terminal}else{kind};
         Self{kind,level}
     }
@@ -450,6 +450,7 @@ mod tests{
         let m=ThemeManager{kind:ThemeKind::GrokDay,level:ColorLevel::Basic};
         assert!(!matches!(m.theme().bg_base,Color::Rgb(..)|Color::Indexed(_)));
         assert_eq!(ThemeKind::Auto.resolve(ColorLevel::TrueColor),Theme::terminal());
+        assert_eq!(Theme::groknight().bg_base, ratatui::style::Color::Rgb(10, 10, 10));
         assert_eq!(ThemeKind::GrokNight.resolve(ColorLevel::None).text_primary,Color::Reset);
     }
 }

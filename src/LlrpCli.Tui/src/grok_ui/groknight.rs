@@ -1,5 +1,5 @@
 // Copyright 2023-2026 xAI; Apache-2.0; extracted from Grok pager render.
-//! GrokNight theme: neutral gray base with TokyoNight accent colors.
+//! GrokNight theme: black base (`#0a0a0a`) with TokyoNight accent colors.
 //!
 //! The canonical palette is defined in RGB (`Color::Rgb`).
 //! At startup [`Theme::quantized`] downgrades every color to the terminal's detected capability level (256-color, 16-color, etc.).
@@ -55,7 +55,7 @@ use palette::*;
 impl Theme {
     pub const fn groknight() -> Self {
         Self {
-            bg_base: BG_STORM,
+            bg_base: BG,
             bg_light: BG_HIGHLIGHT,
             bg_dark: rgb(28, 28, 28), // lighter than bg_base for visible code blocks
             bg_highlight: BG_HIGHLIGHT,
