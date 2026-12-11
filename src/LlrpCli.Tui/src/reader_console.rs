@@ -308,7 +308,7 @@ impl ReaderConsole {
     fn can_enter_monitor(&self)->bool{
         self.alternate_supported()&&self.ready&&self.pending.is_empty()
             &&self.activity.is_none()&&self.confirmation_card.is_none()
-            &&!self.running_monitor&&self.exiting.is_none()
+            &&self.exiting.is_none()
             &&!self.modal.active()&&!self.composer.history.is_active()
     }
     fn open_monitor(&mut self,t:&mut Term,tags_first:bool)->Result<()>{
@@ -425,7 +425,7 @@ impl ReaderConsole {
         self.hit=FrameHitAreas::default();
         let theme=self.theme;
         buf.set_style(screen,theme.primary().bg(theme.bg_base));
-        if screen.height<5||screen.width<12{
+        if screen.height<8||screen.width<12{
             Paragraph::new("Resize terminal").render(screen,buf);
             return None;
         }
@@ -433,6 +433,9 @@ impl ReaderConsole {
         let prompt_h=3+self.editor_extra(area.width.saturating_sub(u16::from(area.width>=40)*2)).min(4);
         let plan=self.frame_plan(screen.height);
         let frame=grok_ui::console_layout::agent_frame(area,prompt_h,self.activity.is_some());
+        if frame.prompt.height<3||frame.prompt.width<6{
+            Paragraph::new("Resize terminal").render(screen,buf);return None;
+        }
         let ordinary=self.confirmation_card.as_ref().is_some_and(|c|c.ordinary());
         let dialog=self.modal.active()||(plan.show_confirmation&&ordinary);
         let mut log_area=frame.scrollback;
@@ -512,7 +515,9 @@ impl ReaderConsole {
         // Active/confirmation/dirty context notices retain their full text.
         if owner==KeyOwner::Prompt&&self.activity.is_none()&&self.cancel_hint.is_none()
             && !self.draft_context_changed&&!plan.show_confirmation&&self.fullscreen_notice.is_none(){
-            footer=if self.composer.editor.text().is_empty(){"Ctrl+P commands | F1 shortcuts | Tab scrollback".into()}else{"Enter submit | Tab complete | F1 shortcuts".into()};
+            footer=if self.composer.editor.text().is_empty(){
+                self.transcript.position_hint().unwrap_or_else(||"Ctrl+P commands | F1 shortcuts | PgUp history".into())
+            }else{"Enter submit | Tab complete | F1 shortcuts".into()};
             if self.can_enter_monitor(){footer=format!("F2 dashboard | {footer}");}
         }
         // The modal owns its own shortcut line. Do not repeat it beneath
@@ -735,7 +740,11 @@ impl ReaderConsole {
                         if catalog.len()>1024 || catalog.iter().any(|c|c.is_empty()||c.len()>1024||c.chars().any(char::is_control)){
                             return Err("Invalid host command catalog".into());
                         }
-                        self.commands=catalog;self.base_hints=descriptions;self.ready=true;
+                        self.commands=catalog;self.base_hints=descriptions;
+                        // Local UI command; handled before any Host dispatch.
+                        if !self.commands.iter().any(|s|s=="/dashboard"){self.commands.push("/dashboard".into());}
+                        self.base_hints.insert("/dashboard".into(),"View current reader Dashboard".into());
+                        self.ready=true;
                         self.composer.parameters.operations=operations.unwrap_or_default();
                         self.hints=self.composer.parameters.annotate_hints(&self.base_hints);
                         self.stats=if self.sdk {"SDK inventory idle"} else {"SIM inventory idle"}.to_string();
@@ -938,6 +947,23 @@ impl ReaderConsole {
             return Ok(false);
         }
         self.fullscreen_notice=None;
+        if self.session_fullscreen&&owner==KeyOwner::Prompt&&self.composer.editor.text().is_empty(){
+            if let Event::Key(k)=&ev{
+                use crossterm::event::{KeyCode,KeyModifiers};
+                if k.modifiers.is_empty(){
+                    match k.code{
+                        KeyCode::PageUp|KeyCode::PageDown=>{
+                            self.transcript.page(k.code==KeyCode::PageUp);
+                            self.dirty=true;return Ok(false);
+                        },
+                        KeyCode::End if !self.transcript.following()=>{
+                            self.transcript.follow();self.dirty=true;return Ok(false);
+                        },
+                        _=>{},
+                    }
+                }
+            }
+        }
         if owner==KeyOwner::BlockViewer
             && !self.modal.output().is_some_and(|p|p.search_composing())
             && matches!(&ev,Event::Key(k) if grok_ui::action_registry::REGISTRY.lookup(k,grok_ui::action_registry::When::BlockViewer)==Some(grok_ui::action_registry::ActionId::Fullscreen)){
@@ -1244,6 +1270,7 @@ impl ReaderConsole {
                     },
                     Outcome::Changed|Outcome::Ignored=>{},
                 }
+                if !self.composer.editor.text().is_empty(){self.welcome_visible=false;}
                 self.dirty=true;
             }
             _ => {}
@@ -1286,7 +1313,7 @@ mod tests {
         c.composer.put("status");
         assert!(c.can_enter_monitor());
         c.pending.insert(1);assert!(!c.can_enter_monitor());c.pending.clear();
-        c.running_monitor=true;assert!(!c.can_enter_monitor());c.running_monitor=false;
+        c.running_monitor=true;assert!(c.can_enter_monitor());c.running_monitor=false; // passive frame observation is independent
         c.confirmation_card=grok_ui::confirmation::ConfirmationCard::new("inventory start",&"A".repeat(64),None,Instant::now());
         assert!(!c.can_enter_monitor());c.confirmation_card=None;
         c.modal=Modal::Help(Default::default());assert!(!c.can_enter_monitor());c.modal.close();

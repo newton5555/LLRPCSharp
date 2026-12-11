@@ -152,7 +152,6 @@ pub mod shortcuts;
 pub mod picker_core;
 pub mod palette;
 
-mod welcome_menu;
 pub mod welcome;
 
 #[allow(dead_code)]

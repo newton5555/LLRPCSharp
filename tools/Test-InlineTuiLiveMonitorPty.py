@@ -43,7 +43,7 @@ def run(disabled):
         if disabled:
             expect_ready(transcript,"Dashboard unavailable")
         else:
-            expect("RFID Monitor | live sample",n)
+            expect("Tags | live sample",n)
             expect_ready(transcript,"retained sample only")
             expect_ready(transcript,"300833B2DDD9014000000000")
             time.sleep(1.2)

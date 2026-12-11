@@ -268,14 +268,14 @@ impl LiveMonitor{
     pub fn draw(&mut self,buf:&mut Buffer,area:Rect,theme:&Theme,sdk:bool,endpoint:&str,status:Option<TelemetryStatus>,tags:&[TagRow],trend:&RateTrend,ascii:bool){
         self.visible=0;self.invalidate();
         if area.width<24||area.height<8{
-            Paragraph::new("Resize terminal | F5/Esc inline").style(theme.muted()).render(area,buf);
+            Paragraph::new("Resize terminal | F2/Esc close").style(theme.muted()).render(area,buf);
             return;
         }
         let width=area.width as usize;
         let put=|buf:&mut Buffer,y:u16,text:&str,style:Style|{
             buf.set_string(area.x,y,super::truncate_str(text,width),style);
         };
-        put(buf,area.y,if status.is_some_and(|t|t.running){"RFID Monitor | live sample"}else{"RFID Monitor | last sample"},theme.primary().add_modifier(Modifier::BOLD));
+        put(buf,area.y,if status.is_some_and(|t|t.running){"Tags | live sample"}else{"Tags | last sample"},theme.primary().add_modifier(Modifier::BOLD));
         let summary=status_text(if sdk{"SDK inventory idle"}else{"SIM inventory idle"},sdk,status,endpoint,false,false,width);
         let style=if status.is_some_and(TelemetryStatus::warning){theme.primary().fg(theme.warning)}else if status.is_some_and(|t|t.running){theme.primary().fg(theme.accent_success)}else{theme.muted()};
         put(buf,area.y+1,&summary,style);
@@ -316,10 +316,10 @@ impl LiveMonitor{
             self.full_epc_visible=rows[i].epc.width()<=epc_width;
         }
         if rows.is_empty(){put(buf,area.y+5,if tags.is_empty(){"No sampled EPCs"}else{"No matching EPCs"},theme.muted());}
-        let hint=if self.editing.is_some(){"Hex filter | Ctrl+U clear | Enter apply | Esc restore | F5 inline"}
-            else if sdk{"F5/Esc inline | Up/Down select | / filter | s sort | y copy | r read | t TID | w write"}
-            else{"F5/Esc inline | Up/Down select | / filter | s sort | y copy"};
-        let hint=if self.painted.is_some()&&!self.full_epc_visible&&self.editing.is_none(){"EPC clipped; widen for draft | y full copy | F5/Esc inline"}else{hint};
+        let hint=if self.editing.is_some(){"Hex filter | Ctrl+U clear | Enter apply | Esc restore | F2 close"}
+            else if sdk{"F2/Esc close | Up/Down select | / filter | s sort | y copy | r read | t TID | w write"}
+            else{"F2/Esc close | Up/Down select | / filter | s sort | y copy"};
+        let hint=if self.painted.is_some()&&!self.full_epc_visible&&self.editing.is_none(){"EPC clipped; widen for draft | y full copy | F2/Esc close"}else{hint};
         put(buf,area.bottom()-1,self.notice.unwrap_or(hint),theme.muted());
     }
 }

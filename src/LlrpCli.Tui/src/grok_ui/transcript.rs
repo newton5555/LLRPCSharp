@@ -86,6 +86,16 @@ impl Transcript{
         self.anchor=if start==self.last_start(){None}else{self.rows.get(start).map(|r|(r.id,r.byte))};
         self.start=start;
     }
+    pub fn page(&mut self,back:bool){
+        let rows=self.height.saturating_sub(1).max(1) as isize;
+        self.scroll(if back{-rows}else{rows});
+    }
+    pub fn following(&self)->bool{self.anchor.is_none()}
+    pub fn follow(&mut self){self.anchor=None;self.start=self.last_start();}
+    pub fn position_hint(&self)->Option<String>{
+        (!self.following()).then(||format!("History {}-{}/{} | PgUp/PgDn | End latest",
+            self.start+1,self.start.saturating_add(self.height).min(self.rows.len()),self.rows.len()))
+    }
     pub fn draw(&mut self,log:&OutputLog,buf:&mut Buffer,area:Rect,theme:&Theme){
         if area.width<3||area.height==0{return;}
         self.refresh(log,area.width);
@@ -173,7 +183,11 @@ mod tests{
         let b=Rect::new(0,0,18,8);
         t.draw(&log,&mut Buffer::empty(b),b,&theme);
         assert_eq!(t.rows[t.start].id,anchor.0);
-        t.scroll(1000);
-        assert!(t.anchor.is_none());
+        assert!(t.position_hint().is_some());
+        t.page(true);
+        assert!(!t.following());
+        t.follow();
+        assert!(t.following());
+        assert!(t.position_hint().is_none());
     }
 }
