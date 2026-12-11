@@ -6,7 +6,10 @@ use unicode_width::UnicodeWidthStr;
 use crate::result_layout::Role;
 use super::{Theme,output_log::{OutputLog,EntryId}};
 
+#[derive(Default)]
 struct VisualRow{
+    table:Option<super::cell_table::Line>,
+    stamp:Option<String>,
     id:EntryId,
     byte:usize,
     text:String,
@@ -32,48 +35,68 @@ impl Transcript{
         self.width=width;
         self.generation=Some(log.content_generation());
         let mut semantic_block=None;
-        let mut previous_block=None;
-        for (id,block,text,role,color,command,clipped,semantic) in log.presentation_blocks(){
+        let ascii=super::terminal_caps::TerminalCaps::detect().ascii;
+        let mut entries=log.presentation_blocks().peekable();
+        while let Some((id,block,text,role,color,command,clipped,recorded,semantic))=entries.next(){
             if semantic_block==Some(block){continue;}
-            // Separation is presentation-only: no extra searchable/copyable
-            // log entries. It belongs to the new command's stable ID.
-            if command&&previous_block.is_some_and(|b|b!=block){
-                self.rows.push(VisualRow{id,byte:0,text:String::new(),role:Role::Plain,color:Color::Reset,command:false});
-            }
-            previous_block=Some(block);
-            if let Some(snapshot)=semantic{
-                let available=usize::from(width.saturating_sub(2)).max(1);
-                let rows=snapshot.console_rows(available);
-                if !rows.is_empty(){
-                    for (index,row) in rows.iter().enumerate(){
-                        // Anchor semantic rows by block ID and presentation
-                        // ordinal; text fallback uses the original line IDs.
-                        self.append_row(id,index.saturating_mul(1<<20),&row.text,row.role,color,false,width);
+            let available=usize::from(width.saturating_sub(4)).max(1);
+            if let Some(snapshot)=semantic.filter(|s|!s.sections.is_empty()){
+                let mut ordinal=0usize;
+                for section in &snapshot.sections{
+                    if let crate::result_layout::Section::Table{headers,rows}=section{
+                        let preview=rows.len().min(12);
+                        let mut sub=0;
+                        let mut last=None;
+                        for line in super::cell_table::layout(headers,&rows[..preview],available,ascii){
+                            if last!=Some(line.record){sub=0;last=Some(line.record);}
+                            self.rows.push(VisualRow{id,byte:((ordinal+line.record)<<20)+sub,
+                                role:if line.heading{Role::Heading}else{Role::Plain},table:Some(line),..Default::default()});
+                            sub+=1;
+                        }
+                        ordinal+=preview+2;
+                        if preview<rows.len(){
+                            self.append_row(id,ordinal<<20,&format!("12 of {} records | Tab then Enter for full block",rows.len()),Role::Warning,color,false,width);
+                            ordinal+=1;
+                        }
+                    }else{
+                        for row in crate::result_layout::OutputBlock::prose(section){
+                            self.append_row(id,ordinal<<20,&row.text,row.role,color,false,width);
+                            ordinal+=1;
+                        }
                     }
-                    semantic_block=Some(block);
-                    continue;
                 }
+                semantic_block=Some(block);
+                continue;
             }
-            self.append_row(id,0,text,role,color,command,width);
+            if command&&id==block{
+                self.rows.push(VisualRow{id,command:true,..Default::default()});
+            }
+            let first=self.rows.len();
+            let stamp=recorded.filter(|_|width>=36).map(|t|format!("{:02}:{:02} UTC",t/3600%24,t/60%60));
+            self.append_row(id,usize::from(command),text,role,color,command,if stamp.is_some(){width-11}else{width});
+            self.rows[first].stamp=stamp;
+            if command&&entries.peek().is_none_or(|e|e.1!=block){
+                self.rows.push(VisualRow{id,byte:text.len()+2,command:true,..Default::default()});
+            }
             if clipped{
-                self.rows.push(VisualRow{id,byte:text.len(),text:"[retained line truncated]".into(),role:Role::Warning,color:Color::Yellow,command:false});
+                self.rows.push(VisualRow{table:None,stamp:None,id,byte:text.len(),text:"[retained line truncated]".into(),role:Role::Warning,color:Color::Yellow,command:false});
             }
         }
     }
     fn append_row(&mut self,id:EntryId,offset:usize,text:&str,role:Role,color:Color,command:bool,width:u16){
-            let available=usize::from(width.saturating_sub(2)).max(1);
+            let available=usize::from(width.saturating_sub(4)).max(1);
             let mut row=String::new();
             let mut used=0;
             let mut byte=offset;
             for (i,g) in text.grapheme_indices(true){
                 let w=g.width();
                 if used+w>available&&!row.is_empty(){
-                    self.rows.push(VisualRow{id,byte,text:std::mem::take(&mut row),role,color,command});
+                    self.rows.push(VisualRow{table:None,stamp:None,id,byte,text:std::mem::take(&mut row),role,color,command});
                     used=0;byte=offset.saturating_add(i);
                 }
                 row.push_str(g);used+=w;
             }
-            self.rows.push(VisualRow{id,byte,text:row,role,color,command});
+            self.rows.push(VisualRow{table:None,stamp:None,id,byte,text:row,role,color,command});
     }
     fn last_start(&self)->usize{self.rows.len().saturating_sub(self.height)}
     fn locate(&self)->usize{
@@ -101,15 +124,19 @@ impl Transcript{
         self.refresh(log,area.width);
         self.height=area.height as usize;
         self.start=self.locate();
-        // Short command/result histories sit near the composer like Grok.
-        // A user-scrolled viewport remains top-anchored.
-        let top=if self.anchor.is_none(){self.height.saturating_sub(self.rows.len())}else{0};
         for (i,row) in self.rows.iter().skip(self.start).take(self.height).enumerate(){
-            let y=area.y+(top+i) as u16;
+            let y=area.y+i as u16;
             let style=row_style(theme,row.role,row.color,row.command);
             buf.set_style(Rect::new(area.x,y,area.width,1),style);
             // set_stringn is cell-width bounded; original text remains in log.
-            let x=area.x+if row.command{1}else{2};
+            let x=area.x+2;
+            if let Some(stamp)=&row.stamp{
+                buf.set_string(area.right()-11,y,stamp,theme.muted().bg(theme.bg_light));
+            }
+            if let Some(line)=&row.table{
+                line.paint(buf,Rect::new(x,y,area.width.saturating_sub(4),1),style);
+                continue;
+            }
             buf.set_stringn(x,y,&row.text,area.right().saturating_sub(x) as usize,style);
         }
     }
@@ -153,7 +180,7 @@ mod tests{
         assert!(t.rows.len()>1);
         assert_eq!(t.rows.iter().map(|r|r.text.as_str()).collect::<Vec<_>>().concat(),text);
         assert!(t.rows.iter().all(|r|r.role==Role::Warning));
-        assert_eq!(buf.cell((2,area.bottom()-t.rows.len() as u16)).unwrap().fg,theme.warning);
+        assert_eq!(buf.cell((2,area.y)).unwrap().fg,theme.warning);
     }
     #[test]
     fn typed_table_reflows_from_snapshot_not_captured_text(){
@@ -164,9 +191,9 @@ mod tests{
         log.push_block(&original,Some(block));
         let mut t=Transcript::default();
         t.refresh(&log,14);
-        assert!(t.rows.iter().any(|r|r.text.starts_with("EPC:")));
+        assert!(t.rows.iter().any(|r|r.table.as_ref().is_some_and(|l|l.cells[0].1.starts_with("EPC:"))));
         t.refresh(&log,80);
-        assert!(t.rows.iter().any(|r|r.text.contains("001234567890 |")));
+        assert!(t.rows.iter().any(|r|r.table.as_ref().is_some_and(|l|l.cells[0].1=="001234567890"&&l.cells.len()==2)));
         assert_eq!(log.iter_entries().map(|(_,s)|s).collect::<Vec<_>>().join("\n"),original);
     }
     #[test]

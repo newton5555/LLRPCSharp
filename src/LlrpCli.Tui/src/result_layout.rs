@@ -14,7 +14,7 @@ pub enum Section{
     Table{headers:Vec<String>,rows:Vec<Vec<String>>},
 }
 #[derive(Clone,Debug,Default,PartialEq,Eq)]
-pub struct OutputBlock{sections:Vec<Section>,tree:Option<crate::protocol::TreeSnapshot>,original:Option<String>}
+pub struct OutputBlock{pub(crate) sections:Vec<Section>,tree:Option<crate::protocol::TreeSnapshot>,original:Option<String>}
 impl OutputBlock{
     pub fn attach_tree(&mut self,mut tree:crate::protocol::TreeSnapshot){
         tree.sanitize();
@@ -100,16 +100,11 @@ impl OutputBlock{
         }
         out
     }
-    /// Main-console display, independent of the width at which the original
-    /// searchable transcript was captured. Keep the full values and use
-    /// aligned columns when they fit; otherwise render labeled records.
-    pub fn console_rows(&self,width:usize)->Vec<DetailRow>{
-        let mut out=Vec::new();
-        for section in &self.sections{
-            let rows=match section{
+    pub fn prose(section:&Section)->Vec<DetailRow>{
+        match section{
+            Section::Table{..}=>Vec::new(),
                 Section::Text(text)=>text.split('\n').map(|s|DetailRow{text:s.into(),role:Role::Plain}).collect(),
                 Section::Styled{role,text}=>text.split('\n').map(|s|DetailRow{text:s.into(),role:*role}).collect(),
-                Section::Table{headers,rows}=>console_table(headers,rows,width),
                 Section::Diff{rows}=>{
                     let mut result=Vec::new();
                     for row in rows{
@@ -120,16 +115,7 @@ impl OutputBlock{
                     }
                     result
                 },
-            };
-            if !rows.is_empty(){
-                if !out.is_empty()&&matches!(section,Section::Table{..}|Section::Diff{..})
-                    && !out.last().is_some_and(|r:&DetailRow|r.text.is_empty()){
-                    out.push(DetailRow{text:String::new(),role:Role::Plain});
-                }
-                out.extend(rows);
-            }
         }
-        out
     }
     /// Expanded semantic display, without altering the original transcript.
     /// All color roles come from typed sections, never from guessing text.
@@ -170,67 +156,6 @@ fn row_bytes(rows:&Vec<Vec<String>>)->usize{
         .saturating_add(rows.iter().map(|r|r.capacity().saturating_mul(size_of::<String>()).saturating_add(r.iter().map(String::capacity).sum::<usize>())).sum::<usize>())
 }
 fn cell(s:&str)->String{s.chars().map(|c|if c.is_control(){' '}else{c}).collect()}
-/// Width-aware console table. Keep identifiers/text left-aligned, and only
-/// explicitly numeric columns right-aligned (an all-digit EPC is still text).
-fn console_table(headers:&[String],rows:&[Vec<String>],width:usize)->Vec<DetailRow>{
-    let n=headers.len();
-    if n==0{return vec![];}
-    let values:Vec<Vec<String>>=rows.iter().map(|r|(0..n).map(|i|cell(r.get(i).map_or("",String::as_str))).collect()).collect();
-    let clean_headers:Vec<String>=headers.iter().map(|h|cell(h)).collect();
-    let mut sizes:Vec<usize>=clean_headers.iter().map(|h|h.width()).collect();
-    for row in &values{for (size,v) in sizes.iter_mut().zip(row){*size=(*size).max(v.width());}}
-    let numeric:Vec<bool>=clean_headers.iter().map(|h|matches!(h.to_ascii_lowercase().as_str(),
-        "reads"|"count"|"antenna"|"ant"|"rssi"|"rate"|"reads/s"|"length"|"size"|"port"|"words"|"total"|"index"|"frequency (mhz)"|"power (dbm)"|"offset (db)"|"mode id"|"seen")).collect();
-    // Allocate width before rendering. Wrap inside each cell, never across
-    // column boundaries. Extremely narrow views use lossless records.
-    let min:Vec<usize>=sizes.iter().map(|s|(*s).clamp(1,8)).collect();
-    let separators=(n-1)*3;
-    if min.iter().sum::<usize>()+separators>width{
-        let mut result=Vec::new();
-        for (i,row) in values.iter().enumerate(){
-            if i>0{result.push(DetailRow{text:String::new(),role:Role::Plain});}
-            for (h,v) in clean_headers.iter().zip(row){
-                result.push(DetailRow{text:format!("{h}: {v}"),role:Role::Plain});
-            }
-        }
-        return result;
-    }
-    for s in &mut sizes{*s=(*s).clamp(1,96);}
-    let budget=width.saturating_sub(separators);
-    // Reduce the widest excess first. Complexity is bounded by the 96-cell cap.
-    let mut sum=sizes.iter().sum::<usize>();
-    while sum>budget{
-        let Some(i)=(0..n).filter(|i|sizes[*i]>min[*i]).max_by_key(|i|sizes[*i]-min[*i]) else{break;};
-        sizes[i]-=1;sum-=1;
-    }
-    let render_row=|row:&[String],role:Role|{
-        let cells:Vec<Vec<String>>=row.iter().zip(&sizes).map(|(s,&w)|wrap_cell(s,w)).collect();
-        let lines=cells.iter().map(Vec::len).max().unwrap_or(1);
-        (0..lines).map(|line|{
-            let parts=(0..n).map(|i|{
-                let s=cells[i].get(line).map_or("",String::as_str);
-                let pad=" ".repeat(sizes[i].saturating_sub(s.width()));
-                if numeric[i]{format!("{pad}{s}")}else if i+1==n{s.to_owned()}else{format!("{s}{pad}")}
-            }).collect::<Vec<_>>();
-            DetailRow{text:parts.join(" | "),role}
-        }).collect::<Vec<_>>()
-    };
-    let mut out=render_row(&clean_headers,Role::Heading);
-    out.push(DetailRow{text:sizes.iter().map(|s|"-".repeat(*s)).collect::<Vec<_>>().join("-+-"),role:Role::Heading});
-    for row in &values{out.extend(render_row(row,Role::Plain));}
-    out
-}
-fn wrap_cell(text:&str,width:usize)->Vec<String>{
-    let mut lines=vec![];
-    let mut current=String::new();
-    let mut used=0;
-    for g in text.graphemes(true){
-        let w=g.width();
-        if used+w>width&&!current.is_empty(){lines.push(std::mem::take(&mut current));used=0;}
-        current.push_str(g);used+=w;
-    }
-    lines.push(current);lines
-}
 fn table(headers:&[String],rows:&[Vec<String>],width:usize)->Vec<String>{
     let n=headers.len();
     if n==0{return vec![];}
@@ -258,23 +183,13 @@ fn table(headers:&[String],rows:&[Vec<String>],width:usize)->Vec<String>{
 #[cfg(test)]
 mod tests{
     use super::*;
-    #[test]fn console_table_adapts_to_width_without_altering_native_transcript(){
-        let mut b=OutputBlock::default();
-        b.table(&["EPC","Reads"],vec![vec!["001234567890".into(),"3".into()],vec!["000000000001".into(),"100".into()]]);
-        let original=b.render(80);
-        let wide=b.console_rows(80);
-        assert!(wide.iter().any(|r|r.text=="001234567890 |     3"));
-        let narrow=b.console_rows(12);
-        assert!(narrow.iter().any(|r|r.text=="EPC: 001234567890"));
-        assert!(narrow.iter().any(|r|r.text=="Reads: 100"));
-        assert_eq!(original,b.render(80));
-    }
     #[test]fn console_multiline_cells_keep_columns_and_full_values(){
         let mut b=OutputBlock::default();
         b.table(&["Property","Value"],vec![vec!["endpoint".into(),"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".into()]]);
-        let rows=b.console_rows(30);
-        assert!(rows.iter().all(|r|r.text.width()<=30));
-        let values=rows.iter().filter(|r|r.role==Role::Plain).map(|r|r.text.split_once(" | ").unwrap().1).collect::<Vec<_>>().concat();
+        let Section::Table{headers,rows}=&b.sections[0] else{panic!()};
+        let lines=crate::grok_ui::cell_table::layout(headers,rows,30,true);
+        assert!(lines.iter().all(|l|l.cells.iter().all(|(x,v)|x+v.width()<=30)));
+        let values=lines.iter().skip(2).flat_map(|l|&l.cells).filter(|(x,_)|*x>0).map(|(_,v)|v.as_str()).collect::<String>();
         assert_eq!(values,"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
     }
     #[test]fn inline_roles_preserve_exact_transcript_and_blank_lines(){

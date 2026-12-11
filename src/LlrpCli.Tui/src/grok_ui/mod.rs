@@ -171,3 +171,4 @@ mod oscura;
 pub mod theme_manager;
 
 pub mod modal;
+pub mod cell_table;

@@ -261,6 +261,7 @@ fn main() -> Result<()> {
     let initial_height = crossterm::terminal::size()?.1.max(1).min(12);
     let viewport=if fullscreen { Viewport::Fullscreen } else { Viewport::Inline(initial_height) };
     let mut terminal = Terminal::with_options(CrosstermBackend::new(io::stdout()), TerminalOptions { viewport })?;
+    if fullscreen { terminal.clear()?; }
     let result = run(&mut terminal, &mut input, &rx, sdk, fullscreen, caps);
     let farewell=result.as_ref().ok().and_then(|line|line.clone());
     drop(input);

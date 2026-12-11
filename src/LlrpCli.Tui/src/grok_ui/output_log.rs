@@ -9,7 +9,7 @@ const MAX_BYTES:usize=1024*1024;
 const MAX_SEMANTIC_BYTES:usize=512*1024;
 const MAX_SEMANTIC_BLOCKS:usize=128;
 #[derive(Clone,Debug)]
-struct Entry { id:EntryId, block:EntryId, text:String, clipped:bool, role:Role, color:Color, command:bool }
+struct Entry { recorded:Option<u64>, id:EntryId, block:EntryId, text:String, clipped:bool, role:Role, color:Color, command:bool }
 #[derive(Clone,Debug,Default)]
 pub struct OutputLog {
     rows:VecDeque<Entry>,
@@ -31,7 +31,7 @@ impl OutputLog {
             while !line.is_char_boundary(end){end-=1;}
             self.next+=1;
             self.bytes+=end;
-            self.rows.push_back(Entry{id:self.next,block,text:line[..end].to_owned(),clipped:end<line.len(),
+            self.rows.push_back(Entry{recorded:if command&&i==0{std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok().map(|d|d.as_secs())}else{None},id:self.next,block,text:line[..end].to_owned(),clipped:end<line.len(),
                 role:roles.and_then(|r|r.get(i)).map_or(Role::Plain,|r|r.role),color,command});
             while self.rows.len()>MAX_LINES||self.bytes>MAX_BYTES{
                 if let Some(e)=self.rows.pop_front(){self.bytes-=e.text.len();}
@@ -66,8 +66,8 @@ impl OutputLog {
     }
     /// Keep block identity available to presentation without changing the
     /// stable searchable line IDs or copying the semantic snapshots.
-    pub fn presentation_blocks(&self)->impl Iterator<Item=(EntryId,EntryId,&str,Role,Color,bool,bool,Option<&OutputBlock>)>{
-        self.rows.iter().map(|e|(e.id,e.block,e.text.as_str(),e.role,e.color,e.command,e.clipped,
+    pub fn presentation_blocks(&self)->impl Iterator<Item=(EntryId,EntryId,&str,Role,Color,bool,bool,Option<u64>,Option<&OutputBlock>)>{
+        self.rows.iter().map(|e|(e.id,e.block,e.text.as_str(),e.role,e.color,e.command,e.clipped,e.recorded,
             if e.id==e.block{self.semantic.get(&e.block).map(Arc::as_ref)}else{None}))
     }
     pub fn len(&self)->usize{self.rows.len()}
