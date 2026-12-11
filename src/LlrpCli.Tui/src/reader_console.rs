@@ -248,7 +248,11 @@ impl ReaderConsole {
         }else if let Some(help)=self.modal.help(){
             ("Keyboard shortcuts",help.footer().into(),grok_ui::modal_window::ModalSizing::shortcuts(),hovered)
         }else{
-            ("scrollback (snapshot)","Esc close".to_owned(),grok_ui::modal_window::ModalSizing::wide(),hovered)
+            let owner=if self.modal.output().is_some_and(|p|p.viewing_block()){KeyOwner::BlockViewer}
+                else if self.modal.output().is_some_and(|p|p.search_composing()){KeyOwner::OutputSearch}else{KeyOwner::Output};
+            let mut hint=self.footer(owner,false);
+            if owner==KeyOwner::BlockViewer&&self.can_enter_fullscreen()&&self.fullscreen_notice.is_none(){hint=format!("F3 fullscreen | {hint}");}
+            ("scrollback (snapshot)",hint,grok_ui::modal_window::ModalSizing::wide(),hovered)
         }
     }
     fn esc_step(&self,owner:KeyOwner)->EscStep {
@@ -497,11 +501,10 @@ impl ReaderConsole {
                 self.hit.history=history_panel::items_area(overlay);
             }
         }else if self.composer.suggestions.dropdown.open{
-            let overlay=above(completion::dropdown_height(&self.composer.suggestions.dropdown));
+            let overlay=above(completion::fullscreen_height(&self.composer.suggestions.dropdown));
             if overlay.height>0{
                 ratatui::widgets::Clear.render(overlay,buf);
-                completion::render_dropdown(buf,overlay,&self.composer.suggestions.dropdown,&theme);
-                self.hit.menu=completion::item_area(overlay,&self.composer.suggestions.dropdown);
+                self.hit.menu=completion::render_fullscreen(buf,overlay,&self.composer.suggestions.dropdown,&theme);
             }
         }
         let mut footer=self.footer(owner,plan.show_confirmation);
@@ -509,6 +512,13 @@ impl ReaderConsole {
         if matches!(owner,KeyOwner::Prompt|KeyOwner::Completion){
             if let Some(notice)=self.fullscreen_notice{footer=notice.into();}
             else if self.can_enter_monitor(){footer=format!("F5 monitor | {footer}");}
+        }
+        // The normal idle dock has a small set of discoverable entry points.
+        // Active/confirmation/dirty context notices retain their full text.
+        if owner==KeyOwner::Prompt&&self.activity.is_none()&&self.cancel_hint.is_none()
+            && !self.draft_context_changed&&!plan.show_confirmation&&self.fullscreen_notice.is_none(){
+            footer=if self.composer.editor.text().is_empty(){"Ctrl+P commands | F1 shortcuts | Tab scrollback".into()}else{"Enter submit | Tab complete | F1 shortcuts".into()};
+            if self.can_enter_monitor(){footer=format!("F5 monitor | {footer}");}
         }
         // The modal owns its own shortcut line. Do not repeat it beneath
         // the composer, except for the hidden-modal resize notice.
@@ -1386,7 +1396,7 @@ mod tests {
         c.hit.aux=Rect::new(0,0,80,16);
         c.cancel_hint=Some(Instant::now());
         c.modal=Modal::Help(Default::default());
-        assert_eq!(c.footer(c.key_owner(),false),"Up/Down scroll | Esc close");
+        assert!(c.footer(c.key_owner(),false).contains("Enter expand/details"));
         c.confirmation_card=grok_ui::confirmation::ConfirmationCard::new("inventory start",&"A".repeat(64),None,Instant::now());
         assert!(c.footer(c.key_owner(),true).contains("Esc cancel"));
         c.confirmation_card=None;
@@ -1555,7 +1565,6 @@ mod tests {
         for y in area.y..area.bottom(){for x in area.x..area.right(){text.push_str(buf.cell((x,y)).unwrap().symbol());}}
         assert!(text.contains("Keyboard shortcuts"));
         assert_eq!(c.key_owner(),KeyOwner::Help);
-        assert!(text.contains("Up/Down"));
         assert!(text.contains("Esc close"));
         assert!(!text.contains("Resize terminal or press Esc"));
         let tiny=Rect::new(0,0,20,8);

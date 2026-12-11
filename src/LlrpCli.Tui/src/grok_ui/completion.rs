@@ -36,6 +36,28 @@ pub fn dropdown_height(state: &CompletionDropdownState) -> u16 {
     1 + item_rows // separator + items
 }
 
+/// Fullscreen completion includes a separate count/bottom divider, as in
+/// the captured Grok slash menu. It never changes the inline geometry.
+pub fn fullscreen_height(state:&CompletionDropdownState)->u16{
+    let height=dropdown_height(state);
+    if height==0{0}else{height+1}
+}
+pub fn render_fullscreen(buf:&mut Buffer,area:Rect,state:&CompletionDropdownState,theme:&Theme)->Rect{
+    if area.height==0||area.width<4{return Rect::default();}
+    let footer=u16::from(area.height>=3);
+    let inner=Rect::new(area.x,area.y,area.width,area.height-footer);
+    render_dropdown(buf,inner,state,theme);
+    if footer>0{
+        let y=area.bottom()-1;
+        let glyph=if super::terminal_caps::TerminalCaps::detect().ascii{"-"}else{"\u{2500}"};
+        buf.set_string(area.x,y,glyph.repeat(area.width as usize),theme.muted());
+        let count=format!(" {}/{} ",state.selected.min(state.items.len().saturating_sub(1))+1,state.items.len());
+        if count.width()+2<=area.width as usize{
+            buf.set_string(area.right()-count.width() as u16-1,y,count,theme.muted());
+        }
+    }
+    item_area(inner,state)
+}
 /// Actual item rows (a separator is optional on short terminals).
 pub fn item_area(area:Rect,state:&CompletionDropdownState)->Rect {
     let count=state.items.len().min(MAX_VISIBLE_ROWS as usize) as u16;
@@ -230,6 +252,14 @@ mod tests{
         let line=build_item_line(&s.items[0],true,20,22,Theme::groknight().bg_light,&Theme::groknight());
         assert!(line.width()<=22);
         assert!(!line.spans.iter().any(|s|s.content.contains("secondary")));
+    }
+    #[test]fn fullscreen_count_row_is_not_a_candidate(){
+        let s=state();
+        let a=Rect::new(0,0,60,fullscreen_height(&s));
+        let mut b=Buffer::empty(a);
+        let items=render_fullscreen(&mut b,a,&s,&Theme::groknight());
+        assert!(items.bottom()<a.bottom());
+        assert_eq!(hit_index(items,&s,a.x,a.bottom()-1),None);
     }
     #[test]fn shared_item_geometry_excludes_separator_and_scrollbar(){
         let s=state();

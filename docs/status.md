@@ -647,7 +647,10 @@ by the Q29 presentation work. The first cloud review slice addresses terminal
 fallback, persistent unknown-outcome warnings, shared dialog close clicks and
 ordinary fullscreen review visibility. The follow-up fidelity slice aligns the main frame, fullscreen composer,
 welcome geometry and modal widths with the stored reference frames and
-pinned upstream layout. Source changes and new tests await
+pinned upstream layout. The next slices add grouped Commands, searchable
+collapsible Keyboard Shortcuts with detail view, fullscreen completion count,
+a concise idle dock, contextual output modal hints and compact live EPC table.
+Source changes and new tests await
 compilation and Windows regression; Q28's recorded passing counts do not
 validate Q29. See [TUI handoff](agents/v3-tui-handoff.md), [ADR 0010](adr/0010-v3-tui-product-boundary.md)
 and [reference frames](images/tui-q29/README.md).

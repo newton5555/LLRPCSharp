@@ -114,7 +114,8 @@ impl Palette{
         pattern.reparse(0,query,CaseMatching::Smart,Normalization::Smart,false);
         let mut scores=Vec::new();
         for (i,e) in self.entries.iter().enumerate(){
-            let text=Utf32String::from(format!("{} {} {} {}",e.command,e.description,command_label(&e.command),GROUPS[group(&e.command)]).as_str());
+            let hay=if self.tag_mode.is_some(){format!("{} {}",e.command,e.description)}else{format!("{} {} {} {}",e.command,e.description,command_label(&e.command),GROUPS[group(&e.command)])};
+            let text=Utf32String::from(hay.as_str());
             if let Some(score)=pattern.score(std::slice::from_ref(&text),&mut matcher){scores.push((i,score));}
         }
         scores.sort_by(|a,b|b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -140,8 +141,8 @@ impl Palette{
     }
     pub fn modal_title(&self)->&'static str{
         match self.tag_mode{
-            Some(TagDraftKind::Read)=>"Read draft",
-            Some(TagDraftKind::Write)=>"Write draft",
+            Some(TagDraftKind::Read)=>"Tag sample snapshot | Read draft",
+            Some(TagDraftKind::Write)=>"Tag sample snapshot | Write draft",
             None=>"Command palette",
         }
     }

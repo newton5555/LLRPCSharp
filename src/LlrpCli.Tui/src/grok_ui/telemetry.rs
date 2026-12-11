@@ -209,19 +209,22 @@ impl LiveMonitor{
             else{format!("{sample}: {} of {} | retained sample only | sort {} | filter {filter}",rows.len(),tags.len(),self.sort.label())};
         put(buf,area.y+3,&query,theme.muted());
         let narrow=area.width<54;
-        let cols=if narrow{vec![Constraint::Min(12),Constraint::Length(10)]}else{vec![Constraint::Min(12),Constraint::Length(5),Constraint::Length(12),Constraint::Length(8)]};
+        use unicode_width::UnicodeWidthStr;
+        let extras=if narrow{11}else{28};
+        let wanted=rows.iter().skip(self.offset).take(self.visible).map(|r|r.epc.width()).max().unwrap_or(0).saturating_add(2).max(12).min(u16::MAX as usize) as u16;
+        let epc_column=wanted.min(area.width.saturating_sub(extras));
+        let cols=if narrow{vec![Constraint::Length(epc_column),Constraint::Length(10)]}else{vec![Constraint::Length(epc_column),Constraint::Length(5),Constraint::Length(12),Constraint::Length(8)]};
         let header=if narrow{vec!["EPC","Reads"]}else{vec!["EPC","Ant","Reads","RSSI"]};
-        let epc_width=area.width.saturating_sub(if narrow{13}else{30}) as usize;
+        let epc_width=epc_column.saturating_sub(2) as usize;
         let table_rows=rows.iter().enumerate().skip(self.offset).take(self.visible).map(|(i,t)|{
             let active=selected==Some(i);
             let epc=format!("{}{}",if active{"> "}else{"  "},super::truncate_str(&t.epc,epc_width));
             let row=if narrow{Row::new(vec![epc,t.reads.to_string()])}else{Row::new(vec![epc,t.antenna.map_or("-".into(),|a|a.to_string()),t.reads.to_string(),t.rssi.map_or("-".into(),|r|r.to_string())])};
-            if active{row.style(theme.primary().bg(theme.bg_visual).add_modifier(Modifier::BOLD))}else{row}
+            if active{row.style(theme.primary().patch(theme.selection_overlay()).add_modifier(Modifier::BOLD))}else{row}
         });
-        let table_area=Rect::new(area.x,area.y+4,area.width,area.height-5);
+        let table_area=Rect::new(area.x,area.y+4,epc_column.saturating_add(extras).min(area.width),area.height-5);
         Table::new(table_rows,cols).header(Row::new(header).style(theme.primary().add_modifier(Modifier::BOLD))).column_spacing(1).render(table_area,buf);
         if let Some(i)=selected.filter(|i|*i>=self.offset&&*i<end){
-            use unicode_width::UnicodeWidthStr;
             self.painted=Some(rows[i].epc.clone());
             self.full_epc_visible=rows[i].epc.width()<=epc_width;
         }

@@ -236,7 +236,7 @@ mod tests {
         assert!(frame.content.bottom() < frame.outer.bottom());
         let footer_y = frame.content.bottom();
         assert_eq!(buf.cell((frame.content.x, footer_y)).unwrap().symbol(), " ");
-        let key = buf.cell((frame.content.x + 17, footer_y)).unwrap();
+        let key = buf.cell((frame.content.x + (frame.content.width-9)/2, footer_y)).unwrap();
         assert_eq!(key.symbol(), "E");
         assert!(key.style().add_modifier.contains(Modifier::BOLD));
     }
