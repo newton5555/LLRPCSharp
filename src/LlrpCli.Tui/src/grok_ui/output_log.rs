@@ -1,14 +1,15 @@
 //! Bounded plain-text corpus and block adapter for Grok scrollback search.
 //! Each history emission is one block; line IDs remain stable for regex search.
 use std::{collections::{VecDeque,BTreeMap},sync::Arc};
-use crate::result_layout::OutputBlock;
+use crate::result_layout::{OutputBlock,DetailRow,Role};
+use ratatui::style::Color;
 pub type EntryId=u64;
 const MAX_LINES:usize=2000;
 const MAX_BYTES:usize=1024*1024;
 const MAX_SEMANTIC_BYTES:usize=512*1024;
 const MAX_SEMANTIC_BLOCKS:usize=128;
 #[derive(Clone,Debug)]
-struct Entry { id:EntryId, block:EntryId, text:String, clipped:bool }
+struct Entry { id:EntryId, block:EntryId, text:String, clipped:bool, role:Role, color:Color, command:bool }
 #[derive(Clone,Debug,Default)]
 pub struct OutputLog {
     rows:VecDeque<Entry>,
@@ -21,13 +22,17 @@ pub struct OutputLog {
 impl OutputLog {
     pub fn push(&mut self,text:&str){self.push_block(text,None);}
     pub fn push_block(&mut self,text:&str,semantic:Option<OutputBlock>){
+        self.push_presented(text,semantic,None,Color::Reset,false);
+    }
+    pub fn push_presented(&mut self,text:&str,semantic:Option<OutputBlock>,roles:Option<&[DetailRow]>,color:Color,command:bool){
         let block=self.next+1;
-        for line in text.lines(){
+        for (i,line) in text.lines().enumerate(){
             let mut end=line.len().min(16384);
             while !line.is_char_boundary(end){end-=1;}
             self.next+=1;
             self.bytes+=end;
-            self.rows.push_back(Entry{id:self.next,block,text:line[..end].to_owned(),clipped:end<line.len()});
+            self.rows.push_back(Entry{id:self.next,block,text:line[..end].to_owned(),clipped:end<line.len(),
+                role:roles.and_then(|r|r.get(i)).map_or(Role::Plain,|r|r.role),color,command});
             while self.rows.len()>MAX_LINES||self.bytes>MAX_BYTES{
                 if let Some(e)=self.rows.pop_front(){self.bytes-=e.text.len();}
             }
@@ -55,6 +60,9 @@ impl OutputLog {
     pub fn content_generation(&self)->u64{self.generation}
     pub fn iter_entries(&self)->impl Iterator<Item=(EntryId,&str)> {
         self.rows.iter().map(|e|(e.id,e.text.as_str()))
+    }
+    pub fn presented_entries(&self)->impl Iterator<Item=(EntryId,&str,Role,Color,bool,bool)> {
+        self.rows.iter().map(|e|(e.id,e.text.as_str(),e.role,e.color,e.command,e.clipped))
     }
     pub fn len(&self)->usize{self.rows.len()}
     pub fn index_of(&self,id:EntryId)->Option<usize>{self.rows.iter().position(|e|e.id==id)}

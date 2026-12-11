@@ -79,6 +79,9 @@ impl BlockViewer{
             self.rows.first().map(|r|r.id)
         };
         self.column=0;
+        // Saved original rows may have been horizontally panned. Restore the
+        // canonical text rather than retaining a sliced Line at column zero.
+        for row in &mut self.rows{row.line=Line::from(row.text.clone());}
         self.state=ListPaneState::new_with_config(WrapMode::NoWrap,false,ListPaneConfig{
             search_enabled:true,filter_enabled:true,visual_select_enabled:true,copy_enabled:true,goto_line_enabled:true,..ListPaneConfig::default()
         });

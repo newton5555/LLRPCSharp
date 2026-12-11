@@ -137,7 +137,8 @@ fn history_block(t:&mut Term,log:&mut OutputLog,theme:&Theme,text:&str,color:Col
     let rows=block.as_ref().map(|b|b.inline_rows(t.size().map_or(80,|s|s.width as usize)));
     // Fail closed to the exact original text if width changed between renders.
     let rows=rows.filter(|rows|rows.iter().map(|r|r.text.as_str()).collect::<Vec<_>>().join("\n")==clean);
-    log.push_block(&clean,block);
+    let command=color==Color::White && (clean.starts_with(grok_ui::prompt_arrow())||clean.starts_with("> "));
+    log.push_presented(&clean,block,rows.as_deref(),color,command);
     if native { emit_history(t,theme,&clean,color,rows.as_deref()) } else { Ok(()) }
 }
 /// Native scrollback uses the terminal's own background and palette, not

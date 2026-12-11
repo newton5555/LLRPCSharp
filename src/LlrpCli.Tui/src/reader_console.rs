@@ -111,8 +111,8 @@ struct ReaderConsole {
     session_fullscreen: bool,
     /// Block viewer or monitor drawn in the same screen. Not a second alternate screen.
     owned_screen: bool,
-    /// Lines kept above the tail of the app-owned scrollback. Zero follows the newest row.
-    transcript_from_bottom: usize,
+    /// Cached, wrapped presentation of the bounded output log.
+    transcript: grok_ui::transcript::Transcript,
     fullscreen: Option<AlternateViewer>,
     fullscreen_notice: Option<&'static str>,
     live_monitor: Option<LiveMonitor>,
@@ -162,7 +162,7 @@ impl ReaderConsole {
             caps:grok_ui::terminal_caps::TerminalCaps::detect(),
             session_fullscreen: false,
             owned_screen: false,
-            transcript_from_bottom: 0,
+            transcript: grok_ui::transcript::Transcript::default(),
             fullscreen: None,
             fullscreen_notice: None,
             live_monitor: None,
@@ -408,24 +408,8 @@ impl ReaderConsole {
         Paragraph::new(grok_ui::truncate_str(&hints,footer.width as usize)).style(self.theme.muted()).render(footer,buf);
         cursor
     }
-    /// App-owned scrollback. Command rows keep the prompt background; results sit two columns in.
     fn paint_transcript(&mut self,buf:&mut ratatui::buffer::Buffer,area:Rect,theme:&Theme){
-        if area.height==0||area.width==0{return;}
-        let n=self.output_log.len();
-        let height=area.height as usize;
-        self.transcript_from_bottom=self.transcript_from_bottom.min(n.saturating_sub(height));
-        let end=n-self.transcript_from_bottom;
-        let start=end.saturating_sub(height);
-        let arrow=grok_ui::prompt_arrow();
-        for (i,idx) in (start..end).enumerate(){
-            let text=self.output_log.row(idx).unwrap_or("").to_owned();
-            let command=text.starts_with(arrow)||text.starts_with("> ");
-            let style=if command{theme.primary().bg(theme.bg_light)}else{theme.primary().bg(theme.bg_base)};
-            let shown=if command{text}else{format!("  {text}")};
-            let y=area.y+i as u16;
-            buf.set_style(Rect::new(area.x,y,area.width,1),style);
-            buf.set_string(area.x,y,grok_ui::truncate_str(&shown,area.width as usize),style);
-        }
+        self.transcript.draw(&self.output_log,buf,area,theme);
     }
     /// Grok `AgentView::draw` subset: status, scrollback, turn status, prompt, shortcuts, then a centered popup.
     /// Dialogs do not take a layout row. The prompt rect stays where `agent_frame` put it.
@@ -1067,8 +1051,8 @@ impl ReaderConsole {
                 }else{self.welcome_hovered=None;}
                 if self.session_fullscreen && !self.modal.active() && self.confirmation_card.is_none() && inside(self.hit.output){
                     match m.kind{
-                        MouseEventKind::ScrollUp=>{self.transcript_from_bottom=self.transcript_from_bottom.saturating_add(3);self.dirty=true;return Ok(false);},
-                        MouseEventKind::ScrollDown=>{self.transcript_from_bottom=self.transcript_from_bottom.saturating_sub(3);self.dirty=true;return Ok(false);},
+                        MouseEventKind::ScrollUp=>{self.transcript.scroll(-3);self.dirty=true;return Ok(false);},
+                        MouseEventKind::ScrollDown=>{self.transcript.scroll(3);self.dirty=true;return Ok(false);},
                         _=>{},
                     }
                 }

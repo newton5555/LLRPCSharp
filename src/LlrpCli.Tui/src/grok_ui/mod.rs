@@ -144,6 +144,7 @@ mod line_editor;
 #[allow(dead_code)]
 pub mod scrollback_search;
 pub mod output_log;
+pub mod transcript;
 pub mod output_pane;
 
 pub mod shortcuts;
