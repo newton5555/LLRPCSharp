@@ -44,6 +44,7 @@ fn command_label(command:&str)->String{
         "status"|"reader status"=>"Reader status".into(),
         "/commands"=>"Commands".into(),
         "/dashboard"=>"Dashboard".into(),
+        "/diagnostics"=>"Diagnostics".into(),
         "/keys"=>"Keyboard shortcuts".into(),
         "/history"=>"Command history".into(),
         "/find"=>"Search output".into(),

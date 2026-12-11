@@ -69,7 +69,11 @@ try:
     time.sleep(.3)
     pty.write("monitor frames\r")
     expect("SIM frame stream enabled")
+    pty.write("/diagnostics\r")
+    expect_ready(transcript,"Diagnostics",30,100)
     expect("SIM RX KEEPALIVE")
+    pty.write("\x1b")
+    time.sleep(.3)
     # Leave a draft in the editor while the backend emits frame events.
     pty.write("sta")
     time.sleep(1.2)
@@ -78,8 +82,10 @@ try:
     # Dashboard can observe frame streaming independently; close restores prompt.
     pty.write("\x1bOQ")
     expect_ready(transcript,"Dashboard",30,100)
-    pty.write("\t\t")
+    pty.write("d")
     expect_ready(transcript,"Frame observation",30,100)
+    pty.write("\x1b")
+    time.sleep(.3)
     pty.write("\x1b")
     time.sleep(.3)
     checkpoint = len(transcript())

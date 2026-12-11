@@ -118,6 +118,7 @@ struct ReaderConsole {
     live_monitor: Option<LiveMonitor>,
     rate_trend: RateTrend,
     output_log: OutputLog,
+    diagnostic_log: OutputLog,
     last_tree: Option<protocol::TreeSnapshot>,
     modal: Modal,
     dialog_close_hovered: bool,
@@ -168,6 +169,7 @@ impl ReaderConsole {
             live_monitor: None,
             rate_trend: RateTrend::default(),
             output_log: OutputLog::default(),
+            diagnostic_log: OutputLog::default(),
             last_tree: None,
             modal: Modal::default(),
             dialog_close_hovered: false,
@@ -312,6 +314,9 @@ impl ReaderConsole {
             &&!self.modal.active()&&!self.composer.history.is_active()
     }
     fn open_monitor(&mut self,t:&mut Term,tags_first:bool)->Result<()>{
+        self.open_observation(t,LiveMonitor::new_dashboard(tags_first))
+    }
+    fn open_observation(&mut self,t:&mut Term,view:LiveMonitor)->Result<()>{
         if !self.can_enter_monitor(){
             self.fullscreen_notice=Some("Dashboard unavailable during active command, review or unsupported terminal");
             self.dirty=true;return Ok(());
@@ -323,7 +328,7 @@ impl ReaderConsole {
         }
         if self.session_fullscreen {
             self.owned_screen=true;
-            self.live_monitor=Some(LiveMonitor::new_dashboard(tags_first));
+            self.live_monitor=Some(view);
             self.fullscreen_notice=None;
             self.hit=FrameHitAreas::default();self.dirty=true;
             return Ok(());
@@ -334,7 +339,7 @@ impl ReaderConsole {
             self.fullscreen_notice=Some("Fullscreen unavailable; continuing inline");
             t.autoresize()?;t.clear()?;
         }else{
-            self.live_monitor=Some(LiveMonitor::new_dashboard(tags_first));
+            self.live_monitor=Some(view);
             self.fullscreen_notice=None;
         }
         self.hit=FrameHitAreas::default();self.dirty=true;
@@ -396,6 +401,7 @@ impl ReaderConsole {
                 sdk:self.sdk,ready:self.ready,endpoint:&self.endpoint,status:self.telemetry_status,
                 inventory_running:self.inventory_running,pending:self.pending.len(),frames:self.running_monitor,
                 diagnostic:self.diagnostic.is_some(),tags:&self.tags,trend:&self.rate_trend,ascii:self.caps.ascii,
+                diagnostic_log:&self.diagnostic_log,
             });
             self.hit.output=area;
             return None;
@@ -744,6 +750,8 @@ impl ReaderConsole {
                         // Local UI command; handled before any Host dispatch.
                         if !self.commands.iter().any(|s|s=="/dashboard"){self.commands.push("/dashboard".into());}
                         self.base_hints.insert("/dashboard".into(),"View current reader Dashboard".into());
+                        if !self.commands.iter().any(|s|s=="/diagnostics"){self.commands.push("/diagnostics".into());}
+                        self.base_hints.insert("/diagnostics".into(),"Open independent diagnostic event viewer".into());
                         self.ready=true;
                         self.composer.parameters.operations=operations.unwrap_or_default();
                         self.hints=self.composer.parameters.annotate_hints(&self.base_hints);
@@ -848,7 +856,16 @@ impl ReaderConsole {
                             self.exiting=None;
                         }
                     }
-                    HostEvent::Notice{text}|HostEvent::Frame{text}=>{self.record(t,&text,Color::Cyan)?;}
+                    HostEvent::Notice{text}=>{
+                        // Keep notices in the normal command log as before.
+                        self.record(t,&text,Color::Cyan)?;
+                    }
+                    HostEvent::Frame{text}=>{
+                        let clean=clean_history(&text);
+                        self.diagnostic_log.push(&clean);
+                        // Native fallback cannot open a fullscreen view.
+                        if !self.session_fullscreen{self.record(t,&clean,Color::Cyan)?;}
+                    }
                     HostEvent::Error{text}=>{self.record(t,&text,Color::Red)?;}
                     HostEvent::ProtocolError{text}=>{return Err(format!("Host protocol error: {}",clean_history(&text)).into());}
                 }
@@ -898,6 +915,14 @@ impl ReaderConsole {
             let action=match ev{
                 Event::Key(k)=>self.live_monitor.as_mut().unwrap().dashboard_key(k,&self.tags,usable),
                 Event::Paste(text)=>{self.live_monitor.as_mut().unwrap().dashboard_paste(&text,usable);MonitorAction::Stay},
+                Event::Mouse(m) if usable=>{
+                    match m.kind{
+                        MouseEventKind::ScrollUp=>self.live_monitor.as_mut().unwrap().diagnostic_scroll(-3),
+                        MouseEventKind::ScrollDown=>self.live_monitor.as_mut().unwrap().diagnostic_scroll(3),
+                        _=>{},
+                    }
+                    MonitorAction::Stay
+                },
                 _=>MonitorAction::Stay,
             };
             match action{
@@ -1203,6 +1228,7 @@ impl ReaderConsole {
                         }
                         if text=="/commands"{self.modal.open(Modal::Palette(Palette::new(&self.commands,&self.hints)),&mut self.composer);self.dirty=true;return Ok(false);}
                         if text=="/dashboard"{self.open_monitor(t,false)?;return Ok(false);}
+                        if text=="/diagnostics"{self.open_observation(t,LiveMonitor::new_diagnostics())?;return Ok(false);}
                         if text=="/confirm"{
                             if let Some((draft,cursor))=self.confirmation_card.as_ref().and_then(|card|card.prepare()){
                                 self.composer.put(&draft);self.composer.editor.set_cursor(cursor);
