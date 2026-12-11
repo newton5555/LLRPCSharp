@@ -1,0 +1,156 @@
+Test-InlineTui.ps1
+    0 个警告
+    0 个错误
+test result: ok. 399 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.32s
+test result: ok. 399 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.88s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 12.96s
+cargo build --no-default-features
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 9.49s
+ConPTY script exit codes
+Test-InlineTuiBlockPty.py 0
+Test-InlineTuiCancellationPty.py 0
+Test-InlineTuiFullscreenPty.py 0
+Test-InlineTuiLiveMonitorPty.py 0
+Test-InlineTuiModalPty.py 0
+Test-InlineTuiPalettePty.py 0
+Test-InlineTuiPty.py 0
+Test-InlineTuiQuestionPty.py 0
+Test-InlineTuiSdkPty.py 0
+Test-InlineTuiSearchPty.py 0
+Test-InlineTuiThemePty.py 0
+Test-InlineTuiWelcomePty.py 0
+Test-InlineTuiPackagePty.py
+PASS: help and actionable missing-Host error
+PASS: SDK inventory idle
+PASS: automatic packaged Host, no dotnet in PATH, SDK
+PASS: status, exit acknowledgement, exact Host process exited
+PASS: SIM inventory idle
+PASS: automatic packaged Host, no dotnet in PATH, sim
+PASS: status, exit acknowledgement, exact Host process exited
+PASS: SIM inventory idle
+PASS: automatic packaged Host, no dotnet in PATH, sim
+PASS: Host exits when frontend terminal closes
+Test-InlineTuiProtocol.py
+PASS: SIM typed status and hello
+PASS: malformed and repeated IDs rejected; next valid request succeeds
+PASS: busy, mismatched cancel, matching cancel, continued session
+PASS: correlated exit and clean shutdown
+PASS: SDK typed status and hello
+PASS: malformed and repeated IDs rejected; next valid request succeeds
+PASS: correlated exit and clean shutdown
+Test-InlineTuiConnection.py
+PASS: 1.0.1 connection options, status and disconnect
+PASS: 1.0.1 isolated Plan lifecycle
+PASS: 1.0.1 tag mutation confirmation and readback
+PASS: 1.1 connection options, status and disconnect
+PASS: 1.1 isolated Plan lifecycle
+PASS: 1.1 tag mutation confirmation and readback
+PASS: 2.0 connection options, status and disconnect
+PASS: 2.0 isolated Plan lifecycle
+PASS: 2.0 tag mutation confirmation and readback
+SDK loopback checkpoints
+PASS: SDK, connect explicitly
+PASS: SDK inventory idle
+PASS: Protocol encode
+PASS: ID 42
+PASS: Exact roundtrip: yes
+PASS: SDK disconnected
+PASS: Connect a reader first.
+PASS: SDK connected:
+PASS: incomplete candidate accepted without dispatch
+PASS: Reader capabilities
+PASS: Max antennas
+PASS: Configuration: keepalive
+PASS: configuration.set: preview
+PASS: > Cancel
+PASS: Yes (review)
+PASS: > Cancel
+PASS: Confirmation cancelled; no request sent.
+PASS: scrollback (snapshot)
+PASS: Block viewer | r reflow
+PASS: reflowed (r original)
+PASS: - Before:
+PASS: + After:
+PASS: cancelled configuration preview opens typed diff without dispatch
+PASS: GPIO input ports
+PASS: GPIO output ports
+PASS: Configured
+PASS: gpo.set: preview
+PASS: Port 1: Off -> On
+PASS: > Cancel
+PASS: > Yes, continue
+PASS: gpo.set: verified
+PASS: ROSpec: 0 item(s)
+PASS: AccessSpec: 0 item(s)
+PASS: Resource definition compiled locally
+PASS: local rospec parameter tree
+PASS: Local resource definition discarded
+PASS: plan.compile: Plan compiled locally
+PASS: plan.show: Plan definition
+PASS: Local Plan:
+PASS: Local Plan parameter tree
+PASS: rospec.Priority
+PASS: scrollback (snapshot)
+PASS: Block viewer | t tree
+PASS: Parameter tree snapshot: Local Plan
+PASS: Block viewer | t tree
+PASS: historical tree returns to original result and prompt
+PASS: Parameter tree snapshot: Local Plan
+PASS: Plan field updated locally
+PASS: Plan transaction applied locally
+PASS: Local structure and codec roundtrip valid
+PASS: plan.clear: Plan cleared
+PASS: Current intent:
+PASS: Inventory intent updated
+PASS: Pending changes: yes
+PASS: SET-INV-009
+PASS: SET-INV-033
+PASS: ROSpec 14150: add acknowledged
+PASS: inventory.prepare takeover: preview
+PASS: Remove ROSpec 14150
+PASS: > Cancel
+PASS: > Yes, continue
+PASS: Inventory prepared
+PASS: Pending changes: no
+PASS: SDK inventory started
+PASS: EPCs tracked
+PASS: Overview
+PASS: Tags | live sample
+PASS: 300833B2DDD901400000CAFE
+PASS: filter CAFE
+PASS: Sampled EPC selected
+PASS: tag read-tid epc:300833B2DDD901400000CAFE
+PASS: Tags | live sample
+PASS: Existing draft preserved
+PASS: tag read-tid epc:300833B2DDD901400000CAFE
+PASS: Tags | live sample
+PASS: Sampled EPC selected
+PASS: tag write epc:300833B2DDD901400000CAFE
+PASS: Tags | live sample
+PASS: EPC clipped
+PASS: EPC clipped
+PASS: Sampled EPC selected
+PASS: tag read epc:300833B2DDD901400000CAFE
+PASS: monitor Read/TID/write drafts only, clipped target blocked, existing draft preserved
+PASS: Observed tag candidates:
+PASS: Selector
+PASS: Tag sample snapshot | Read draft
+PASS: Sampled EPC selected
+PASS: Tag read: SUCCESS
+PASS: Data: 3008
+PASS: Tag write: dry_run
+PASS: Tag write: preview
+PASS: User word 0, data CAFE
+PASS: Confirmation cancelled; no request sent.
+PASS: inventory=Inventorying
+PASS: Observation: Synchronized
+PASS: Local session: Running
+PASS: Reader reports:
+PASS: Pending changes: yes
+PASS: SDK inventory restarted
+PASS: SDK inventory stopped
+PASS: inventory=Idle
+PASS: SDK disconnected
+PASS: SDK session closed
+PASS: LLRP console exited.
+PASS: balanced alternate screen and no scrollback erase

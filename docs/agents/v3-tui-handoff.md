@@ -1,5 +1,11 @@
 # V3 TUI development handoff — 2026-12-10
 
+## V3 TUI — Q30 local rendering checkpoint (2026-12-12)
+
+Fast-forwarded feature/v3-tui to fa93a40. Verified implementation HEAD 18b0dc483805dcd167b894aa904855a61ad90326 after 33523ac, 3e12059 and b8b6720. This pass supersedes earlier presentation checkpoints. Fullscreen history uses command bands and typed cell tables. Dashboard overlays the console. Diagnostics retains a separate event stream and passive updates preserve focus. SDK and Host business sources unchanged.
+
+Host and both Rust builds passed, 399 tests per feature configuration, all 13 ConPTY scripts including self-contained packaging, 7 IPC checks and 9 loopback checks. [Layout](../agents/v3-tui-q30.md) · [32 Windows Terminal captures, commands and differences](../images/tui-q30/README.md) · [Verification output](../images/tui-q30/verification.txt). Local candidate under artifacts/llrp-tui/q30-18b0dc4. No hardware acceptance, release or visual freeze.
+
 ## Latest checkpoint: Windows x64 acceptance candidate (2026-12-11)
 
 Published and verified artifacts/llrp-tui/win-x64-candidate-20261211-091059/llrp.exe, self-contained .NET 10.0.12, 90425632 bytes total. Release frontend SHA256 CF2F128DB48120C7900D62E8A42C7BDEF17FD92C13D63F3DAFDC4255729E1261. PID 36456 exit 0: package relocation, no dotnet in PATH, SDK/SIM automatic Host launch and normal exit, abrupt frontend close cleanup, help/missing Host, packaged protocol v2 catalog 81 including caps and resources delete-all. User explicitly authorized deleting the two obsolete local test packages; only new candidate retained. Two nonfatal unused-code Rust release warnings. Physical reader acceptance pending. No Git commit/push or public release.

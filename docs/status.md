@@ -1,5 +1,11 @@
 # 当前状态
 
+## V3 TUI — Q30 local rendering checkpoint (2026-12-12)
+
+Fast-forwarded feature/v3-tui to fa93a40. Verified implementation HEAD 18b0dc483805dcd167b894aa904855a61ad90326 after 33523ac, 3e12059 and b8b6720. This pass supersedes earlier presentation checkpoints. Fullscreen history uses command bands and typed cell tables. Dashboard overlays the console. Diagnostics retains a separate event stream and passive updates preserve focus. SDK and Host business sources unchanged.
+
+Host and both Rust builds passed, 399 tests per feature configuration, all 13 ConPTY scripts including self-contained packaging, 7 IPC checks and 9 loopback checks. [Layout](agents/v3-tui-q30.md) · [32 Windows Terminal captures, commands and differences](images/tui-q30/README.md) · [Verification output](images/tui-q30/verification.txt). Local candidate under artifacts/llrp-tui/q30-18b0dc4. No hardware acceptance, release or visual freeze.
+
 ## V3 TUI formal development: Q27 final automated acceptance (2026-12-11)
 
 Production console wording, invisible selection protection, long EPC display and confirmation-length boundary; visible picker text snapshot. CLI 201/201, Rust 324/324 both, nine protocol-version loopbacks, IPC and all eight SDK/SIM/focus/cancel/palette/search/block/theme PTY suites passed. Physical reader, visual screenshot and package acceptance pending. SDK frozen; no commit/release.
