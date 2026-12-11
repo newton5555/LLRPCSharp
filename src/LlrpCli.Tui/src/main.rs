@@ -14,10 +14,10 @@ use crossterm::{
 };
 use ratatui::{
     backend::CrosstermBackend,
-    layout::{Constraint, Rect},
-    style::{Color, Modifier, Style},
+    layout::Rect,
+    style::{Color, Style},
     
-    widgets::{Paragraph, Row, Table, StatefulWidgetRef},
+    widgets::{Paragraph, StatefulWidgetRef},
     TerminalOptions, Viewport,
 };
 use serde_json::{json, Value};
@@ -38,7 +38,7 @@ use ratatui::{widgets::Widget, Terminal};
 
 type Term = Terminal<CrosstermBackend<io::Stdout>>;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-use grok_ui::console_layout::{TelemetryStatus,status_text};
+use grok_ui::console_layout::TelemetryStatus;
 #[cfg(test)]
 use grok_ui::console_layout::ConsoleLayout;
 const MAX_COMMAND_CHARS: usize = 16384;

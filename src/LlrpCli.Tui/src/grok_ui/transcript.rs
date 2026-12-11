@@ -41,6 +41,7 @@ impl Transcript{
             if semantic_block==Some(block){continue;}
             let available=usize::from(width.saturating_sub(4)).max(1);
             if let Some(snapshot)=semantic.filter(|s|!s.sections.is_empty()){
+                let begin=self.rows.len();
                 let mut ordinal=0usize;
                 for section in &snapshot.sections{
                     if let crate::result_layout::Section::Table{headers,rows}=section{
@@ -65,6 +66,11 @@ impl Transcript{
                         }
                     }
                 }
+                // Bound the whole preview too: caps can contain dozens of small tables.
+                if self.rows.len()-begin>18 && snapshot.sections.iter().any(|s|matches!(s,crate::result_layout::Section::Table{..})){
+                    self.rows.truncate(begin+17);
+                    self.append_row(id,ordinal<<20,"More rows | Tab then Enter for full block",Role::Warning,color,false,width);
+                }
                 semantic_block=Some(block);
                 continue;
             }
@@ -75,11 +81,11 @@ impl Transcript{
             let stamp=recorded.filter(|_|width>=36).map(|t|format!("{:02}:{:02} UTC",t/3600%24,t/60%60));
             self.append_row(id,usize::from(command),text,role,color,command,if stamp.is_some(){width-11}else{width});
             self.rows[first].stamp=stamp;
+            if clipped{
+                self.rows.push(VisualRow{id,byte:text.len()+1,text:"[retained line truncated]".into(),role:Role::Warning,color:Color::Yellow,..Default::default()});
+            }
             if command&&entries.peek().is_none_or(|e|e.1!=block){
                 self.rows.push(VisualRow{id,byte:text.len()+2,command:true,..Default::default()});
-            }
-            if clipped{
-                self.rows.push(VisualRow{table:None,stamp:None,id,byte:text.len(),text:"[retained line truncated]".into(),role:Role::Warning,color:Color::Yellow,command:false});
             }
         }
     }
@@ -113,6 +119,7 @@ impl Transcript{
         let rows=self.height.saturating_sub(1).max(1) as isize;
         self.scroll(if back{-rows}else{rows});
     }
+    pub fn first_visible(&self)->Option<EntryId>{self.rows.get(self.start).map(|row|row.id)}
     pub fn following(&self)->bool{self.anchor.is_none()}
     pub fn follow(&mut self){self.anchor=None;self.start=self.last_start();}
     pub fn position_hint(&self)->Option<String>{
@@ -164,6 +171,22 @@ fn row_style(theme:&Theme,role:Role,color:Color,command:bool)->Style{
 mod tests{
     use super::*;
     use crate::result_layout::OutputBlock;
+    #[test]
+    fn shaded_command_has_padding_and_top_alignment(){
+        let mut log=OutputLog::default();
+        log.push_presented("> status",None,None,Color::White,true);
+        log.push("Result");
+        let mut t=Transcript::default();
+        let area=Rect::new(1,1,60,14);
+        let theme=Theme::groknight();
+        let mut buf=Buffer::empty(area);
+        t.draw(&log,&mut buf,area,&theme);
+        for y in 1..4{assert_eq!(buf[(60,y)].bg,theme.bg_light);}
+        assert_eq!(buf[(3,2)].symbol(),">");
+        assert_eq!(buf[(3,4)].symbol(),"R");
+        assert!(t.rows[1].stamp.as_ref().unwrap().ends_with(" UTC"));
+        assert_eq!(log.len(),2);
+    }
     #[test]
     fn wraps_without_losing_unicode_and_retains_roles(){
         let mut log=OutputLog::default();

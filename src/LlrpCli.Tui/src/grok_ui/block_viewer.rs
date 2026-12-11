@@ -59,7 +59,8 @@ impl BlockViewer{
         viewer.rebuild_tree(Some(1));
         viewer
     }
-    fn toggle_semantic(&mut self){
+    fn toggle_semantic(&mut self){self.project(false);}
+    fn project(&mut self,sort:bool){
         if self.state.matcher().is_some()||self.state.visual_mode{
             self.status=Some("Clear search/selection before reflow".into());return;
         }
@@ -68,6 +69,8 @@ impl BlockViewer{
             self.rows=rows;self.clipped=clipped;selected
         }else{
             // Keep role metadata alongside the bounded rendered rows.
+            let sorted;
+            let block=if sort{sorted=block.sorted();&sorted}else{block.as_ref()};
             let detail=block.detail_rows(self.area.width.saturating_sub(4) as usize);
             let text=detail.iter().map(|r|r.text.as_str()).collect::<Vec<_>>().join("\n");
             let mut log=OutputLog::default();log.push(&text);
@@ -156,6 +159,11 @@ impl BlockViewer{
         self.prepare();
         if !self.composing() && REGISTRY.matches_id(ActionId::CloseBlock,&k) && k.code!=KeyCode::Esc{return false;}
         if !self.composing() && k.modifiers.is_empty(){
+            if k.code==KeyCode::Char('s')&&self.semantic.as_ref().is_some_and(|b|b.sortable()){
+                self.project(true);
+                if self.original.is_some()&&self.status.is_none(){self.status=Some("Sorted by reads / ID / EPC | r original".into());}
+                return true;
+            }
             if k.code==KeyCode::Char('r')&&self.semantic.is_some(){self.toggle_semantic();return true;}
             if self.tree.is_some()&&k.code==KeyCode::Char(' '){self.toggle_branch();return true;}
             if self.tree.is_some()&&k.code==KeyCode::Char('p'){
@@ -216,7 +224,7 @@ impl BlockViewer{
     pub fn draw(&mut self,buf:&mut Buffer,area:Rect,theme:&Theme)->Option<(u16,u16)>{
         if area.width<12||area.height<2{return None;}
         self.area=Rect::new(area.x,area.y+1,area.width,area.height-1);self.apply_roles(theme);self.prepare();
-        let head=format!(" {} | line {} / {} | col {}{}{} ",self.tree.as_ref().map_or_else(||if self.original.is_some(){"Block viewer | reflowed (r original)".into()}else if self.has_historical_tree(){"Block viewer | t tree | r reflow".into()}else if self.semantic.is_some(){"Block viewer | r reflow".into()}else{"Block viewer".into()},|t|format!("Parameter tree snapshot: {}",t.title)),self.state.selected_id().and_then(|id|self.rows.iter().position(|r|r.id==id)).map_or(0,|i|i+1),self.rows.len(),self.column+1,if self.clipped{" | truncated index"}else{""},self.status.as_ref().map(|s|format!(" | {s}")).unwrap_or_default());
+        let head=format!(" {} | line {} / {} | col {}{}{} ",self.tree.as_ref().map_or_else(||if self.original.is_some(){"Block viewer | reflowed (r original)".into()}else if self.has_historical_tree(){"Block viewer | t tree | r reflow".into()}else if self.semantic.as_ref().is_some_and(|b|b.sortable()){"Block viewer | r reflow | s sort".into()}else if self.semantic.is_some(){"Block viewer | r reflow".into()}else{"Block viewer".into()},|t|format!("Parameter tree snapshot: {}",t.title)),self.state.selected_id().and_then(|id|self.rows.iter().position(|r|r.id==id)).map_or(0,|i|i+1),self.rows.len(),self.column+1,if self.clipped{" | truncated index"}else{""},self.status.as_ref().map(|s|format!(" | {s}")).unwrap_or_default());
         buf.set_style(area,theme.primary().bg(theme.bg_light));
         buf.set_string(area.x,area.y,truncate_str(&head,area.width as usize),theme.muted().bg(theme.bg_base));
         let style=ListPaneStyle{selection_bg:theme.bg_highlight,visual_select_bg:theme.bg_visual,input_bar_bg:theme.bg_base,input_bar_prompt_fg:theme.command,input_bar_text_fg:theme.text_secondary,scrollbar_bg:theme.bg_base,scrollbar_fg:theme.scrollbar_fg,indicator_fg:theme.gray,follow_indicator_fg:theme.command,toast_fg:theme.accent_user,uniform_visual_bg:false,show_corner_indicators:true};
@@ -259,6 +267,19 @@ mod tests{
         assert_eq!(after.line.style.fg,Some(theme.accent_success));
         v.set_column(8);v.apply_roles(&theme);
         assert_eq!(v.rows.iter().find(|r|r.role==Role::Before).unwrap().copy_text(),"- Before: before");
+    }
+    #[test]fn sorted_resource_view_restores_original_order(){
+        let mut block=crate::result_layout::OutputBlock::default();
+        block.table(&["Resource","ID"],vec![vec!["first".into(),"10".into()],vec!["second".into(),"2".into()]]);
+        let mut log=OutputLog::default();
+        log.push_block(&block.render(80),Some(block));
+        let mut v=BlockViewer::new(log,0,false);
+        let first=|v:&BlockViewer|v.rows.iter().find(|r|r.text.contains("first")||r.text.contains("second")).unwrap().text.clone();
+        assert!(first(&v).contains("first"));
+        v.key(key(KeyCode::Char('s')));
+        assert!(first(&v).contains("second"));
+        v.key(key(KeyCode::Char('r')));
+        assert!(first(&v).contains("first"));
     }
     #[test]fn semantic_reflow_preserves_original_rows_and_selection(){
         let mut b=crate::result_layout::OutputBlock::default();

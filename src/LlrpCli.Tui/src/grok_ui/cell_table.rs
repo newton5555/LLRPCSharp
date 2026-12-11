@@ -10,6 +10,19 @@ pub struct Line {
     pub heading: bool,
 }
 impl Line {
+    /// Interactive lists keep one painted line per selectable record.
+    /// The caller owns full values and checks the displayed identifier width.
+    pub fn fixed(widths:&[usize],values:&[String])->Self{
+        let mut x=0;
+        let mut line=Self::default();
+        for (i,(&width,value)) in widths.iter().zip(values).enumerate(){
+            let text=super::truncate_str(value,width);
+            let inset=if i==0{0}else{width.saturating_sub(text.width())};
+            line.cells.push((x+inset,text));
+            x+=width+1;
+        }
+        line
+    }
     pub fn paint(&self,buf:&mut Buffer,row:Rect,style:Style){
         for (offset,text) in &self.cells {
             if *offset<row.width as usize {

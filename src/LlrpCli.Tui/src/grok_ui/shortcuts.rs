@@ -1,5 +1,5 @@
 //! Hints and help consume the same definitions used for dispatch.
-use crossterm::event::{Event,KeyEvent,KeyCode,KeyEventKind,KeyModifiers};
+use crossterm::event::{Event,KeyEvent,KeyCode,KeyEventKind};
 use ratatui::{buffer::Buffer,layout::Rect,style::{Style,Modifier}};
 use unicode_width::UnicodeWidthStr;
 use super::picker_core::*;
@@ -205,7 +205,7 @@ mod tests{
         let mut help=Help::default();
         let area=Rect::new(0,0,70,24);
         let theme=Theme::groknight();
-        let key=|code|Event::Key(KeyEvent::new(code,KeyModifiers::NONE));
+        let key=|code|Event::Key(KeyEvent::new(code,crossterm::event::KeyModifiers::NONE));
         help.draw(&mut Buffer::empty(area),area,&theme,false);
         assert_eq!(help.rows[0],HelpRow::Section(0));
         assert!(!help.handle(&key(KeyCode::Enter)));

@@ -2,15 +2,11 @@
 use ratatui::{buffer::Buffer,layout::Rect,style::{Modifier,Style}};
 use unicode_width::UnicodeWidthStr;
 use super::{Theme,truncate_str};
-const LETTERS:[[u8;5];4]=[
-    [16,16,16,16,31], [16,16,16,16,31],
-    [30,17,30,20,18], [30,17,30,16,16],
-];
 const WORDMARK:&str="LLRPCSharp V3";
 pub fn draw(buf:&mut Buffer,area:Rect,theme:&Theme,fullscreen:bool)->u16{
     if area.width<14||area.height==0{return 0;}
     let large=area.width>=46&&area.height>=9;
-    let height=if large{8}else{1};
+    let height=if large{4}else{1};
     let top=if fullscreen{area.height.saturating_sub(height)/2}else{0};
     let centered=|buf:&mut Buffer,y:u16,text:&str,style:Style|{
         let text=truncate_str(text,area.width as usize);
@@ -19,15 +15,8 @@ pub fn draw(buf:&mut Buffer,area:Rect,theme:&Theme,fullscreen:bool)->u16{
     };
     if large{
         let ascii=super::terminal_caps::TerminalCaps::detect().ascii;
-        let pixel=if ascii{"##"}else{"\u{2588}\u{2588}"};
-        for row in 0..5{
-            let mut line=String::new();
-            for (i,letter) in LETTERS.iter().enumerate(){
-                if i>0{line.push_str("  ");}
-                for col in (0..5).rev(){line.push_str(if letter[row]&(1<<col)!=0{pixel}else{"  "});}
-            }
-            centered(buf,area.y+top+row as u16,&line,theme.primary().add_modifier(Modifier::BOLD));
-        }
+        let mark=if ascii{"((( [o] )))"}else{"❨ ( [◉] ) ❩"};
+        centered(buf,area.y+top+1,mark,theme.primary().fg(theme.accent_tool));
     }
     centered(buf,area.y+top+height-1,WORDMARK,theme.primary().add_modifier(Modifier::BOLD));
     top+height

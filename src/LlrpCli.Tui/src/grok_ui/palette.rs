@@ -100,7 +100,7 @@ impl Palette{
         let selected=self.selected_command().map(str::to_owned);
         self.entries=Self::new(commands,hints).entries;
         self.refresh();
-        if let Some(command)=selected{
+        if let Some(command)=selected.filter(|_|!self.entries.iter().any(|e|e.command==self.state.query())){
             if let Some(i)=self.filtered.iter().position(|&i|self.entries[i].command==command){self.state.selected=i;}
         }
     }
@@ -120,7 +120,10 @@ impl Palette{
             let text=Utf32String::from(hay.as_str());
             if let Some(score)=pattern.score(std::slice::from_ref(&text),&mut matcher){scores.push((i,score));}
         }
-        scores.sort_by(|a,b|b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        scores.sort_by(|a,b|{
+            let exact=|i:usize|self.entries[i].command.eq_ignore_ascii_case(query);
+            exact(b.0).cmp(&exact(a.0)).then(b.1.cmp(&a.1)).then(a.0.cmp(&b.0))
+        });
         self.filtered=scores.into_iter().map(|(i,_)|i).collect();
         clamp_picker_selection(&mut self.state,self.filtered.len(),&[]);
     }

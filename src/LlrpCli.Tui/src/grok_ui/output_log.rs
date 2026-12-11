@@ -57,6 +57,14 @@ impl OutputLog {
     pub fn semantic_at(&self,index:usize)->Option<Arc<OutputBlock>>{
         self.semantic.get(&self.rows.get(index)?.block).cloned()
     }
+    /// Diagnostics keeps stable source IDs when the visible subset changes.
+    pub fn matching(&self,query:&str)->Self{
+        let mut view=self.clone();
+        let query=query.to_lowercase();
+        view.rows.retain(|e|e.text.to_lowercase().contains(&query));
+        view.bytes=view.rows.iter().map(|e|e.text.len()).sum();
+        view
+    }
     pub fn content_generation(&self)->u64{self.generation}
     pub fn iter_entries(&self)->impl Iterator<Item=(EntryId,&str)> {
         self.rows.iter().map(|e|(e.id,e.text.as_str()))

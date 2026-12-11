@@ -521,6 +521,29 @@ impl ResultData{
                     r.selector.clone(),r.epc.clone(),value(r.antenna.map(|n|n.to_string())),r.reads.to_string(),value(r.rssi.map(|n|n.to_string()))]).collect());
                 if candidates.len()<*total{b.styled(Role::Warning,"Candidate list truncated.");}
             },
+            Self::InventoryIntent{intent,applied,pending,is_valid,diagnostics,..}=>{
+                let original=self.status_text();
+                b.styled(Role::Heading,original.lines().next().unwrap_or("Inventory intent"));
+                b.text(format!("Pending changes: {}",if *pending{"yes"}else{"no"}));
+                if let Some(valid)=is_valid{b.text(format!("Valid: {}",if *valid{"yes"}else{"no"}));}
+                if let Some(diagnostics)=diagnostics{
+                    for item in diagnostics{b.styled(Role::Warning,item.render());}
+                }
+                b.text("Current intent: summary | Tab then Enter for all settings");
+                let row=|name:&str,i:&InventoryIntent|vec![name.to_owned(),i.session.to_string(),
+                    i.tag_population_estimate.to_string(),i.mode_index.to_string(),i.tari.to_string(),
+                    i.report_every_n_tags.to_string(),i.priority.to_string()];
+                let mut rows=vec![row("Current",intent)];
+                if let Some(i)=applied{rows.push(row("Applied",i));}else{b.text("Applied intent: none");}
+                b.table(&["Intent","Session","Population","Mode ID","Tari","Report every","Priority"],rows);
+                b.preserve_original(original);
+            },
+            Self::InventoryStatus{pending,..}=>{
+                let original=self.status_text();
+                for line in original.lines().take(6){b.text(line);}
+                b.text(format!("Pending changes: {} | Tab then Enter for full intent",if *pending{"yes"}else{"no"}));
+                b.preserve_original(original);
+            },
             Self::InventoryReports{total,reports}=>{
                 b.styled(Role::Heading,format!("Reader reports: {total} returned; showing {} (separate from live telemetry)",reports.len()));
                 b.table(&["EPC","TID","Ant","RSSI","Seen"],reports.iter().map(|r|vec![

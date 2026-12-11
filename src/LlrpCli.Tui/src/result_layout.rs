@@ -1,6 +1,6 @@
 //! Shared output layout: deterministic, plain-text, searchable, copyable.
 use unicode_width::UnicodeWidthStr;
-use unicode_segmentation::UnicodeSegmentation;
+
 
 #[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
 pub enum Role{#[default] Plain,Heading,Warning,Error,Before,After,Payload}
@@ -99,6 +99,25 @@ impl OutputBlock{
             }
         }
         out
+    }
+    pub fn sortable(&self)->bool{
+        self.sections.iter().any(|section|matches!(section,Section::Table{headers,rows}
+            if rows.len()>1&&headers.iter().any(|h|matches!(h.as_str(),"EPC"|"ID"|"Reads"))))
+    }
+    /// Sort a temporary viewer projection. Never reorder the canonical corpus.
+    pub fn sorted(&self)->Self{
+        let mut view=self.clone();
+        for section in &mut view.sections{
+            let Section::Table{headers,rows}=section else{continue};
+            let Some(i)=["Reads","ID","EPC"].iter().find_map(|key|headers.iter().position(|h|h==key)) else{continue};
+            rows.sort_by(|a,b|{
+                let (Some(x),Some(y))=(a.get(i),b.get(i)) else{return a.len().cmp(&b.len())};
+                if headers[i]=="EPC"{return x.cmp(y);}
+                let order=x.parse::<u64>().ok().cmp(&y.parse::<u64>().ok());
+                if headers[i]=="Reads"{order.reverse()}else{order}
+            });
+        }
+        view
     }
     pub fn prose(section:&Section)->Vec<DetailRow>{
         match section{

@@ -8,6 +8,7 @@ use grok_ui::telemetry::{draw_telemetry,LiveMonitor,RateTrend,MonitorAction};
 /// separately recomputed layout. Clear all targets before each new draw.
 #[derive(Default)]
 struct FrameHitAreas {
+    dashboard: Option<Rect>,
     output: Rect,
     aux: Rect,
     editor: Rect,
@@ -239,7 +240,7 @@ impl ReaderConsole {
         let nav=if self.caps.ascii{"Up/Down nav"}else{"\u{2191}/\u{2193} nav"};
         let hovered=self.dialog_close_hovered;
         if self.confirmation_card.as_ref().is_some_and(|c|c.ordinary()){
-            ("Review required","F2 details | PgDn review | Esc cancel".to_owned(),grok_ui::modal_window::ModalSizing::wide(),hovered)
+            ("Review required",String::new(),grok_ui::modal_window::ModalSizing::wide(),hovered)
         }else if let Some(p)=self.modal.palette(){
             (p.modal_title(),p.modal_footer().to_owned(),grok_ui::modal_window::ModalSizing::commands(),hovered)
         }else if self.modal.question().is_some(){
@@ -398,8 +399,25 @@ impl ReaderConsole {
     fn render_fullscreen(&mut self,buf:&mut ratatui::buffer::Buffer,area:Rect)->Option<(u16,u16)> {
         self.hit=FrameHitAreas::default();
         buf.set_style(area,self.theme.primary().bg(self.theme.bg_base));
-        if let Some(monitor)=self.live_monitor.as_mut(){
-            let area=grok_ui::console_layout::content_area(area);
+        if let Some(diagnostics)=self.live_monitor.as_ref().map(LiveMonitor::is_diagnostics){
+            let mut area=grok_ui::console_layout::content_area(area);
+            if !diagnostics{
+                let screen=*buf.area();
+                self.render_agent(buf,screen);
+                self.hit=FrameHitAreas::default();
+                let sizing=grok_ui::modal_window::ModalSizing{
+                    width_pct:0.64,max_width:120,min_width:area.width.saturating_sub(4).min(64),
+                    v_margin:(area.height/12).min(area.height.saturating_sub(15)/2),
+                    h_pad:if area.width<50{1}else{2},v_pad:0,footer_lines:1,
+                };
+                let Some(frame)=grok_ui::modal_window::render(buf,area,&self.theme,"Dashboard",
+                    "Tab switch | d Diagnostics | Esc close",sizing,false) else{
+                    Paragraph::new("Resize terminal | Esc close").render(area,buf);return None;
+                };
+                self.hit.dialog_close=Some(frame.close);
+                area=frame.content;
+            }
+            let monitor=self.live_monitor.as_mut().unwrap();
             monitor.draw_dashboard(buf,area,&self.theme,grok_ui::telemetry::DashboardContext{
                 sdk:self.sdk,ready:self.ready,endpoint:&self.endpoint,status:self.telemetry_status,
                 inventory_running:self.inventory_running,pending:self.pending.len(),frames:self.running_monitor,
@@ -466,7 +484,14 @@ impl ReaderConsole {
         log_area.height=log_area.height.saturating_sub(strong_h);
         let tags_area=if tag_h==0{Rect::default()}else{Rect::new(log_area.x,log_area.bottom()-tag_h,log_area.width,tag_h)};
         log_area.height=log_area.height.saturating_sub(tag_h);
-        draw_telemetry(buf,frame.status_bar,tags_area,&theme,&self.stats,self.sdk,self.telemetry_status,&self.endpoint,self.running_monitor,self.diagnostic.is_some(),self.inventory_running,&self.tags,self.show_tags);
+        let mut status=frame.status_bar;
+        if self.can_enter_monitor()&&status.width>=42{
+            let target=Rect::new(status.right()-11,status.y,11,1);
+            status.width-=13;
+            buf.set_string(target.x,target.y,"[Dashboard]",theme.primary());
+            self.hit.dashboard=Some(target);
+        }
+        draw_telemetry(buf,status,tags_area,&theme,&self.stats,self.sdk,self.telemetry_status,&self.endpoint,self.running_monitor,self.diagnostic.is_some(),self.inventory_running,&self.tags,self.show_tags);
         self.paint_transcript(buf,log_area,&theme);
         self.hit.output=log_area;
         if strong_h>0{if let Some(card)=&mut self.confirmation_card{card.draw(buf,strong_area,&theme);}}
@@ -741,7 +766,10 @@ impl ReaderConsole {
                     Err(mpsc::TryRecvError::Empty) => break,
                     Err(mpsc::TryRecvError::Disconnected) => return Err("C# host disconnected".into()),
                 };
-                if self.viewing()&&!matches!(&event,HostEvent::Inventory{..}){self.leave_fullscreen(t)?;}
+                // Passive updates must never dismiss an observer and expose the draft to its keys.
+                let passive=matches!(&event,HostEvent::Inventory{..}|HostEvent::Frame{..}|HostEvent::Monitor{..})
+                    ||matches!(&event,HostEvent::Result{id,..} if self.diagnostic==Some(*id));
+                if self.viewing()&&!passive{self.leave_fullscreen(t)?;}
                 if !self.ready && !matches!(event,HostEvent::Hello{..}){return Err("Host event before hello".into());}
                 match event {
                     HostEvent::Hello{protocol,simulated,commands:catalog,hints:descriptions,operations} => {
@@ -868,7 +896,7 @@ impl ReaderConsole {
                     }
                     HostEvent::Frame{text}=>{
                         let clean=clean_history(&text);
-                        self.diagnostic_log.push(&clean);
+                        self.diagnostic_log.push(&format!("[Frame] {clean}"));
                         // Native fallback cannot open a fullscreen view.
                         if !self.session_fullscreen{self.record(t,&clean,Color::Cyan)?;}
                     }
@@ -921,8 +949,11 @@ impl ReaderConsole {
             let action=match ev{
                 Event::Key(k)=>self.live_monitor.as_mut().unwrap().dashboard_key(k,&self.tags,usable),
                 Event::Paste(text)=>{self.live_monitor.as_mut().unwrap().dashboard_paste(&text,usable);MonitorAction::Stay},
+                Event::Mouse(m) if m.kind==MouseEventKind::Down(MouseButton::Left)
+                    &&self.hit.dialog_close.is_some_and(|r|r.contains((m.column,m.row).into()))=>MonitorAction::Close,
                 Event::Mouse(m) if usable=>{
                     match m.kind{
+                        MouseEventKind::Down(MouseButton::Left)=>self.live_monitor.as_mut().unwrap().click_tab(self.hit.output,m.column,m.row),
                         MouseEventKind::ScrollUp=>self.live_monitor.as_mut().unwrap().diagnostic_scroll(-3),
                         MouseEventKind::ScrollDown=>self.live_monitor.as_mut().unwrap().diagnostic_scroll(3),
                         _=>{},
@@ -980,7 +1011,7 @@ impl ReaderConsole {
         self.fullscreen_notice=None;
         if self.session_fullscreen&&owner==KeyOwner::Prompt&&self.composer.editor.text().is_empty(){
             if let Event::Key(k)=&ev{
-                use crossterm::event::{KeyCode,KeyModifiers};
+                use crossterm::event::KeyCode;
                 if k.modifiers.is_empty(){
                     match k.code{
                         KeyCode::PageUp|KeyCode::PageDown=>{
@@ -1000,6 +1031,11 @@ impl ReaderConsole {
             && matches!(&ev,Event::Key(k) if grok_ui::action_registry::REGISTRY.lookup(k,grok_ui::action_registry::When::BlockViewer)==Some(grok_ui::action_registry::ActionId::Fullscreen)){
             self.toggle_fullscreen(t)?;
             return Ok(false);
+        }
+        if matches!(owner,KeyOwner::Prompt|KeyOwner::Completion)&&self.can_enter_monitor()
+            &&matches!(&ev,Event::Mouse(m) if m.kind==MouseEventKind::Down(MouseButton::Left)
+                &&self.hit.dashboard.is_some_and(|r|r.contains((m.column,m.row).into()))){
+            self.open_monitor(t,false)?;return Ok(false);
         }
         if matches!(owner,KeyOwner::Prompt|KeyOwner::Completion)
             &&matches!(&ev,Event::Key(k) if grok_ui::action_registry::REGISTRY.lookup(k,grok_ui::action_registry::When::PromptFocused)==Some(grok_ui::action_registry::ActionId::LiveMonitor)){
@@ -1556,6 +1592,25 @@ mod tests {
         assert_eq!(c.close_dialog_click(&click),Some(true));
         assert!(c.confirmation_card.is_none());
         assert_eq!(c.composer.editor.text(),"unfinished draft");
+    }
+    #[test]
+    fn dashboard_overlays_draft_without_exposing_background_targets(){
+        let mut c=ReaderConsole::new(false);
+        c.session_fullscreen=true;c.ready=true;c.welcome_visible=false;
+        c.composer.put("unfinished draft");
+        let screen=Rect::new(0,0,112,34);
+        let mut buf=ratatui::buffer::Buffer::empty(screen);
+        c.caps.alternate=true;
+        c.render_agent(&mut buf,screen);
+        assert_eq!(c.hit.dashboard.unwrap().width,11);
+        c.live_monitor=Some(LiveMonitor::new_dashboard(false));
+        c.owned_screen=true;
+        c.render_fullscreen(&mut buf,screen);
+        assert!(c.hit.dashboard.is_none()&&c.hit.dialog_close.is_some());
+        assert!(c.hit.output.width<screen.width&&c.hit.output.x>10);
+        assert_eq!(c.hit.editor,Rect::default());
+        assert_eq!(c.composer.editor.text(),"unfinished draft");
+        assert!(c.pending.is_empty());
     }
     #[test]
     fn fullscreen_prompt_stays_when_a_dialog_opens(){
