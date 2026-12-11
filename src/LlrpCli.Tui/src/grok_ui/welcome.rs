@@ -35,6 +35,30 @@ pub fn draw(buf:&mut Buffer,area:Rect,theme:&Theme,sdk:bool,hovered:Option<usize
     let items=[("F6",if sdk{"Connect reader"}else{"Connect (SDK only)"}),("F7","Reader discovery info"),("F8",if sdk{"Simulation info"}else{"Start SIM inventory"}),("Ctrl+P","Command palette"),("Ctrl+R","Command history"),("F1","Keyboard shortcuts")];
     welcome_menu::render_menu(menu,buf,theme,&items,hovered,None,0)
 }
+/// Grok hero_box collapses the logo column to a small inset when hidden.
+/// Use the same full-width menu and a measured one-third top spacer in
+/// fullscreen; the compact inline fallback retains the existing renderer.
+pub fn draw_fullscreen(buf:&mut Buffer,area:Rect,theme:&Theme,sdk:bool,hovered:Option<usize>,ascii:bool)->(Vec<Rect>,u16){
+    if area.width<36||area.height<12{return (vec![],0);}
+    let width=area.width.saturating_sub(6).min(120);
+    let height=12;
+    let top=area.height.saturating_sub(height+1)/3;
+    let hero=Rect::new(area.x+(area.width-width)/2,area.y+top,width,height);
+    let border=theme.primary().fg(theme.prompt_border_active);
+    let b=Block::default().borders(Borders::ALL).border_type(if ascii{BorderType::Plain}else{BorderType::Rounded}).border_style(border).style(theme.primary().bg(theme.bg_base));
+    b.render(hero,buf);
+    if ascii{
+        for x in hero.x..hero.right(){let ch=if x==hero.x||x==hero.right()-1{"+"}else{"-"};
+            for y in [hero.y,hero.bottom()-1]{buf.set_string(x,y,ch,border);}}
+        for y in hero.y+1..hero.bottom()-1{for x in [hero.x,hero.right()-1]{buf.set_string(x,y,"|",border);}}
+    }
+    let inner=Rect::new(hero.x+3,hero.y+2,hero.width-6,hero.height-4);
+    buf.set_string(inner.x,inner.y,"LLRPCSharp V3",theme.primary().add_modifier(Modifier::BOLD));
+    buf.set_string(inner.x,inner.y+1,truncate_str(if sdk{"LLRP reader console / SDK"}else{"LLRP reader console / SIM"},inner.width as usize),theme.primary());
+    let items=[("F6",if sdk{"Connect reader"}else{"Connect (SDK only)"}),("F7","Reader discovery info"),("F8",if sdk{"Simulation info"}else{"Start SIM inventory"}),("Ctrl+P","Command palette"),("Ctrl+R","Command history"),("F1","Keyboard shortcuts")];
+    let menu=Rect::new(inner.x,inner.y+2,inner.width,6);
+    (welcome_menu::render_menu(menu,buf,theme,&items,hovered,None,menu.width),top+height)
+}
 #[cfg(test)]
 mod tests{
     use super::*;

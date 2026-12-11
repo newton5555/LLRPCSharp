@@ -23,13 +23,13 @@ pub struct ModalSizing {
 }
 
 impl ModalSizing {
-    /// Command palette and option pickers: half the screen, at most 80 columns.
+    /// Match the recorded Commands/Pick model frames (about 70%, capped).
     pub const fn commands() -> Self {
-        Self { width_pct: 0.50, max_width: 80, min_width: 44, v_margin: 4, h_pad: 2, v_pad: 0, footer_lines: 1 }
+        Self { width_pct: 0.70, max_width: 104, min_width: 44, v_margin: 4, h_pad: 2, v_pad: 1, footer_lines: 1 }
     }
     /// Shortcuts and parameter questions: about 70% wide, still capped at 80.
     pub const fn shortcuts() -> Self {
-        Self { width_pct: 0.70, max_width: 80, min_width: 44, v_margin: 4, h_pad: 2, v_pad: 0, footer_lines: 1 }
+        Self { width_pct: 0.70, max_width: 80, min_width: 44, v_margin: 4, h_pad: 2, v_pad: 1, footer_lines: 2 }
     }
     /// Review and scrollback: wider, still a centered box that reaches the prompt.
     pub const fn wide() -> Self {
@@ -200,12 +200,12 @@ mod tests {
     use ratatui::style::Color;
 
     #[test]
-    fn commands_box_is_half_width_and_reaches_toward_the_prompt() {
+    fn commands_box_matches_reference_width_and_reaches_toward_the_prompt() {
         let area = Rect::new(0, 0, 120, 32);
         let popup = modal_rect(area, &ModalSizing::commands()).unwrap();
-        assert_eq!(popup.width, 60);
+        assert_eq!(popup.width, 84);
         assert_eq!(popup.height, 24);
-        assert_eq!(popup.x, 30);
+        assert_eq!(popup.x, 18);
         assert_eq!(popup.y, 4);
         assert!(modal_rect(Rect::new(0, 0, 20, 8), &ModalSizing::commands()).is_none());
         assert!(modal_rect(Rect::new(0, 0, 47, 32), &ModalSizing::commands()).is_none());

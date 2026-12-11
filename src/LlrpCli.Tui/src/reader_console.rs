@@ -434,9 +434,13 @@ impl ReaderConsole {
         let mut log_area=frame.scrollback;
         if plan.show_welcome&&log_area.height>=4{
             let reserve=if self.output_log.len()>0{2.min(log_area.height.saturating_sub(4))}else{0};
-            let welcome_h=10.min(log_area.height.saturating_sub(reserve));
-            let welcome=Rect::new(log_area.x,log_area.y,log_area.width,welcome_h);
-            self.hit.welcome=welcome::draw(buf,welcome,&theme,self.sdk,self.welcome_hovered,self.caps.ascii);
+            let available=Rect::new(log_area.x,log_area.y,log_area.width,log_area.height.saturating_sub(reserve));
+            let (hits,used)=welcome::draw_fullscreen(buf,available,&theme,self.sdk,self.welcome_hovered,self.caps.ascii);
+            let welcome_h=if used>0{self.hit.welcome=hits;used}else{
+                let h=10.min(available.height);
+                self.hit.welcome=welcome::draw(buf,Rect::new(available.x,available.y,available.width,h),&theme,self.sdk,self.welcome_hovered,self.caps.ascii);
+                h
+            };
             log_area.y=log_area.y.saturating_add(welcome_h);
             log_area.height=log_area.height.saturating_sub(welcome_h);
         }
@@ -458,8 +462,7 @@ impl ReaderConsole {
         if let Some(a)=self.activity.as_ref(){self.hit.stop=activity::draw(buf,frame.turn_status,a,&theme,self.caps.mouse);}
         let ta=prompt::text_area(frame.prompt);
         self.hit.editor=ta;
-        let info=if self.sdk{"LLRP SDK"}else{"simulation"};
-        let title=if self.endpoint.is_empty(){"LLRPCSharp"}else{self.endpoint.as_str()};
+        let info=if !self.sdk{"SIM | no device access".to_owned()}else if self.endpoint.is_empty(){"SDK | disconnected".to_owned()}else{format!("SDK | {}",self.endpoint)};
         // The shortcut line is painted before the popup. Predict the content rect
         // so a fitted dialog is not announced as "resize" on the same frame.
         let dialog_spec=dialog.then(||self.dialog_spec());
@@ -469,7 +472,7 @@ impl ReaderConsole {
         let owner=self.key_owner();
         let e=&self.composer.editor;
         let cursor={
-            prompt::draw_chrome(buf,frame.prompt,title,info,&theme,owner.composer());
+            prompt::draw_fullscreen_chrome(buf,frame.prompt,&info,&theme,owner.composer(),self.caps.ascii);
             if self.composer.history.is_active()&&!self.composer.history.is_browse(){
                 buf.set_string(frame.prompt.x+2,frame.prompt.y+1,"? ",theme.primary().bg(theme.bg_base));
             }
@@ -1544,7 +1547,7 @@ mod tests {
         assert!(c.render_agent(&mut buf,area).is_some());
         let prompt=c.hit.editor;
         assert!(prompt.height>0);
-        assert!(prompt.y+prompt.height+1>=area.height.saturating_sub(2));
+        assert!(prompt.y+prompt.height+1>=area.height.saturating_sub(4));
         c.output_log.push("command result");
         c.render_agent(&mut buf,area);
         let mut text=String::new();

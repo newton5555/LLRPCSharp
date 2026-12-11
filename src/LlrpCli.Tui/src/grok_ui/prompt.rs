@@ -13,7 +13,15 @@ pub fn draw_chrome(buf: &mut Buffer, area: Rect, title: &str, info: &str, theme:
     if area.width < 6 || area.height < 3 { return; }
     draw_chrome_with_ascii(buf,area,title,info,theme,focused,super::terminal_caps::TerminalCaps::detect().ascii);
 }
+/// The recorded Build 1.0.106 fullscreen prompt has plain corners and
+/// one bottom-right caption. Keep the legacy inline chrome unchanged.
+pub fn draw_fullscreen_chrome(buf:&mut Buffer,area:Rect,info:&str,theme:&Theme,focused:bool,ascii:bool){
+    draw_chrome_impl(buf,area,"",info,theme,focused,ascii,true);
+}
 fn draw_chrome_with_ascii(buf:&mut Buffer,area:Rect,title:&str,info:&str,theme:&Theme,focused:bool,ascii:bool){
+    draw_chrome_impl(buf,area,title,info,theme,focused,ascii,false);
+}
+fn draw_chrome_impl(buf:&mut Buffer,area:Rect,title:&str,info:&str,theme:&Theme,focused:bool,ascii:bool,fullscreen:bool){
     if area.width<6||area.height<3{return;}
     let bg = theme.bg_base;
     let border_color = if focused { theme.prompt_border_active } else { theme.prompt_border };
@@ -23,7 +31,8 @@ fn draw_chrome_with_ascii(buf:&mut Buffer,area:Rect,title:&str,info:&str,theme:&
     let right_x = area.right().saturating_sub(1);
     let bottom = area.bottom().saturating_sub(1);
     for x in area.x..area.right() {
-        for (y, left, right) in [(area.y, '\u{256d}', '\u{256e}'), (bottom, '\u{2570}', '\u{256f}')] {
+        let corners=if fullscreen{['\u{250c}','\u{2510}','\u{2514}','\u{2518}']}else{['\u{256d}','\u{256e}','\u{2570}','\u{256f}']};
+        for (y, left, right) in [(area.y,corners[0],corners[1]),(bottom,corners[2],corners[3])] {
             if let Some(cell) = buf.cell_mut((x, y)) {
                 let ch = if ascii {if x==left_x||x==right_x{'+'}else{'-'}}else if x == left_x { left } else if x == right_x { right } else { '\u{2500}' };
                 cell.set_char(ch);
@@ -47,9 +56,10 @@ fn draw_chrome_with_ascii(buf:&mut Buffer,area:Rect,title:&str,info:&str,theme:&
     }
     if max_w >= 6 && !info.is_empty() {
         let caption = truncate_str(&format!(" {info} "),max_w);
-        buf.set_string(area.x+2,bottom,caption,caption_style);
+        let x=if fullscreen{content_right.saturating_sub(caption.width() as u16+1)}else{area.x+2};
+        buf.set_string(x,bottom,caption,caption_style);
     }
-    buf.set_string(area.x+2,area.y+1,if ascii{"> "}else{"\u{276f} "},Style::default().fg(theme.accent_user).bg(bg));
+    buf.set_string(area.x+2,area.y+1,if ascii||fullscreen{"> "}else{"\u{276f} "},Style::default().fg(theme.accent_user).bg(bg));
 }
 
 pub fn draw_ghost(buf: &mut Buffer, area: Rect, cursor: (u16,u16), suffix: &str, theme: &Theme) {
@@ -71,6 +81,15 @@ mod tests {
         assert_eq!(b.cell((0,1)).unwrap().symbol(),"|");
         assert_eq!(b.cell((2,1)).unwrap().symbol(),">");
         assert_eq!(text_area(a),Rect::new(4,1,45,1));
+    }
+    #[test]
+    fn fullscreen_prompt_has_square_border_and_right_caption(){
+        let a=Rect::new(0,0,60,3);
+        let mut b=Buffer::empty(a);
+        draw_fullscreen_chrome(&mut b,a,"SDK", &Theme::groknight(),true,false);
+        assert_eq!(b.cell((0,0)).unwrap().symbol(),"\u{250c}");
+        assert_eq!(b.cell((59,2)).unwrap().symbol(),"\u{2518}");
+        assert_eq!(b.cell((54,2)).unwrap().symbol(),"S");
     }
     #[test]
     fn grok_prompt_chrome_and_prefix() {

@@ -99,8 +99,14 @@ pub struct AgentFrame {
 }
 pub fn agent_frame(area: Rect, prompt_height: u16, turn_status: bool) -> AgentFrame {
     if area.width < 12 || area.height < 5 { return AgentFrame::default(); }
-    let prompt_gap = u16::from(!turn_status && area.height > SHORT_TERMINAL_ROWS);
-    let status_gap = u16::from(area.height > SHORT_TERMINAL_ROWS);
+    // Adapt the upstream AgentViewLayout outer padding and shortcuts gap.
+    // The caller already owns the first horizontal gutter.
+    let spacious=area.height>SHORT_TERMINAL_ROWS;
+    let hpad=u16::from(area.width>=40);
+    let vpad=u16::from(spacious);
+    let area=Rect::new(area.x+hpad,area.y+vpad,area.width.saturating_sub(2*hpad),area.height.saturating_sub(2*vpad));
+    let prompt_gap = u16::from(!turn_status && spacious);
+    let status_gap = u16::from(spacious);
     let mut constraints = vec![
         Constraint::Length(1),
         Constraint::Length(status_gap),
@@ -112,6 +118,7 @@ pub fn agent_frame(area: Rect, prompt_height: u16, turn_status: bool) -> AgentFr
     }
     if prompt_gap > 0 { constraints.push(Constraint::Length(prompt_gap)); }
     constraints.push(Constraint::Length(prompt_height.max(3)));
+    if spacious{constraints.push(Constraint::Length(1));}
     constraints.push(Constraint::Length(1));
     let chunks = Layout::vertical(constraints).split(area);
     let mut chunks = chunks.iter().copied();
@@ -126,6 +133,7 @@ pub fn agent_frame(area: Rect, prompt_height: u16, turn_status: bool) -> AgentFr
     };
     if prompt_gap > 0 { chunks.next(); }
     let prompt = chunks.next().unwrap_or_default();
+    if spacious{chunks.next();}
     let shortcuts = chunks.next().unwrap_or_default();
     AgentFrame { status_bar, scrollback, turn_status, prompt, shortcuts }
 }
@@ -243,14 +251,14 @@ mod tests{
     #[test]fn agent_frame_pins_the_prompt_above_the_shortcuts(){
         let idle=agent_frame(Rect::new(0,0,80,40),3,false);
         let busy=agent_frame(Rect::new(0,0,80,40),3,true);
-        assert_eq!(idle.status_bar,Rect::new(0,0,80,1));
+        assert_eq!(idle.status_bar,Rect::new(1,1,78,1));
         assert!(idle.scrollback.height>=SCROLLBACK_MIN_ROWS);
         assert_eq!(idle.prompt.height,3);
-        assert_eq!(idle.shortcuts,Rect::new(0,39,80,1));
-        assert_eq!(idle.prompt.bottom(),idle.shortcuts.y);
+        assert_eq!(idle.shortcuts,Rect::new(1,38,78,1));
+        assert_eq!(idle.prompt.bottom()+1,idle.shortcuts.y);
         assert_eq!(idle.prompt.y,idle.scrollback.bottom()+1);
         assert_eq!(busy.prompt.height,3);
-        assert_eq!(busy.shortcuts.y,39);
+        assert_eq!(busy.shortcuts.y,38);
         assert_eq!(busy.turn_status.height,1);
         assert!(busy.turn_status.y<busy.prompt.y);
         assert_eq!(agent_frame(Rect::new(0,0,20,10),3,false).prompt_gap_absent(),true);
