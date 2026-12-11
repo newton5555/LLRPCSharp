@@ -95,6 +95,19 @@ impl Palette{
             _=>Outcome::Stay,
         }
     }
+    pub fn modal_title(&self)->&'static str{
+        match self.tag_mode{
+            Some(TagDraftKind::Read)=>"Read draft",
+            Some(TagDraftKind::Write)=>"Write draft",
+            None=>"Command palette",
+        }
+    }
+    pub fn modal_footer(&self)->&'static str{
+        if self.tag_mode.is_some(){"Enter prepare draft | Esc close"}
+        else if super::terminal_caps::TerminalCaps::detect().ascii{"Up/Down nav | Enter select | Esc close"}
+        else{"\u{2191}/\u{2193} nav | Enter select | Esc close"}
+    }
+    /// Inline panel keeps the split header. Fullscreen dialogs use [`draw_in_modal`].
     pub fn draw(&mut self,buf:&mut Buffer,area:Rect,theme:&Theme)->Option<(u16,u16)>{
         self.state.hit_areas=None;
         let frame=render_bordered_frame(buf,area,theme.prompt_border_active,theme.bg_base)?;
@@ -105,7 +118,14 @@ impl Palette{
         let title=truncate_str(title,frame.title_row.width.saturating_sub(3) as usize);
         buf.set_string(frame.title_row.x,frame.title_row.y,title,theme.primary().add_modifier(Modifier::BOLD));
         buf.set_string(close.x,close.y,"[x]",if self.state.close_hovered{theme.primary().add_modifier(Modifier::BOLD)}else{theme.muted()});
-        let content=frame.content;
+        self.paint_entries(buf,frame.content,close,theme,true)
+    }
+    /// List only. The modal window already drew the border, title, close button, and footer.
+    pub fn draw_in_modal(&mut self,buf:&mut Buffer,content:Rect,close:Rect,theme:&Theme)->Option<(u16,u16)>{
+        self.state.hit_areas=None;
+        self.paint_entries(buf,content,close,theme,false)
+    }
+    fn paint_entries(&mut self,buf:&mut Buffer,content:Rect,close:Rect,theme:&Theme,footer:bool)->Option<(u16,u16)>{
         let search=Rect::new(content.x,content.y,content.width,1);
         let total=self.filtered.len();
         let counter=format!("{}/{}",total,self.entries.len());
@@ -123,7 +143,8 @@ impl Palette{
             let glyph=if super::terminal_caps::TerminalCaps::detect().ascii{"-"}else{"\u{2500}"};
             buf.set_string(content.x,content.y+1,glyph.repeat(content.width as usize),theme.muted());
         }
-        let rows=content.height.saturating_sub(2+divider) as usize;
+        let footer_rows=u16::from(footer);
+        let rows=content.height.saturating_sub(1+divider+footer_rows) as usize;
         let start=self.state.scroll_offset.unwrap_or_else(||compute_scroll_offset(self.state.selected,total,rows,0)).min(total.saturating_sub(rows));
         // Anchor subsequent wheel events to the viewport that was painted.
         self.state.scroll_offset=Some(start);
@@ -160,8 +181,10 @@ impl Palette{
             super::render_scrollbar_styled(buf,Some(Rect::new(content.right()-1,content.y+1+divider,1,rows as u16)),total.min(u16::MAX as usize) as u16,rows as u16,start.min(u16::MAX as usize) as u16,Style::default().bg(theme.bg_dark),Style::default().fg(theme.gray_dim).bg(theme.bg_dark));
         }
         if total==0&&rows>0{buf.set_string(content.x,content.y+1+divider,if self.tag_mode.is_some(){" No matching sampled EPCs"}else{" No matching commands"},theme.muted());}
-        let footer=content.bottom().saturating_sub(1);
-        buf.set_string(content.x,footer,truncate_str(if self.tag_mode.is_some(){" Enter prepare draft | Esc close | EPC match not proof of uniqueness"}else{" Enter select | Esc close | Up/Down nav"},content.width as usize),theme.muted());
+        if footer && content.height>=3{
+            let footer_y=content.bottom().saturating_sub(1);
+            buf.set_string(content.x,footer_y,truncate_str(if self.tag_mode.is_some(){" Enter prepare draft | Esc close | EPC match not proof of uniqueness"}else{" Enter select | Esc close | Up/Down nav"},content.width as usize),theme.muted());
+        }
         self.state.hit_areas=Some(PickerHitAreas{close_button:close,search_bar:search,item_rects,entry_indices,tab_rects:vec![],filter_rect:None});
         Some((content.x+9+view.cursor_display_column.min(query_width.saturating_sub(1)) as u16,content.y))
     }

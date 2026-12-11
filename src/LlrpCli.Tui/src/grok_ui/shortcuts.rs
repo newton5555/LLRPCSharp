@@ -17,11 +17,14 @@ pub fn footer(contexts:&[When])->String{
         .filter(|a|REGISTRY.bubble(&a.default_key.to_key_event(),contexts)==Some(a.id))
         .map(|a|format!("{} {}",a.default_key.display_pretty(),a.label)).collect::<Vec<_>>().join(" | ")
 }
-pub fn draw_help(buf:&mut Buffer,area:Rect,offset:usize,theme:&Theme){
+pub fn draw_help(buf:&mut Buffer,area:Rect,offset:usize,theme:&Theme,heading:bool){
     if area.height==0{return;}
-    buf.set_string(area.x,area.y,truncate_str(" Keyboard shortcuts ",area.width as usize),theme.muted());
-    for (i,a) in REGISTRY.all().iter().skip(offset).take(area.height.saturating_sub(1) as usize).enumerate(){
-        let y=area.y+1+i as u16;let w=area.width.min(35);
+    let skip=if heading{
+        buf.set_string(area.x,area.y,truncate_str(" Keyboard shortcuts ",area.width as usize),theme.muted());
+        1
+    }else{0};
+    for (i,a) in REGISTRY.all().iter().skip(offset).take(area.height.saturating_sub(skip) as usize).enumerate(){
+        let y=area.y+skip+i as u16;let w=area.width.min(35);
         buf.set_string(area.x,y,truncate_str(&a.keys(),w.saturating_sub(1) as usize),theme.primary());
         if area.width>w{buf.set_string(area.x+w,y,truncate_str(a.description,(area.width-w) as usize),theme.muted());}
     }

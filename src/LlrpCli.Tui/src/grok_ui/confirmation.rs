@@ -49,6 +49,13 @@ impl ConfirmationCard{
             text.push_str(&format!("\nRequired phrase: {phrase}"));
         }else{
             text.push('\n');
+            // The centered review covers the log row. Keep the committed headline in the dialog.
+            if !self.expanded{
+                if let Some(headline)=self.details.lines().find(|line|!line.trim().is_empty()){
+                    text.push_str(headline);
+                    text.push('\n');
+                }
+            }
             text.push_str(if self.summary.is_empty(){"Review the proposed changes above before continuing."}else{&self.summary});
             if self.expanded&&!self.details.is_empty(){text.push_str("\n--- Host preview ---\n");text.push_str(&self.details);}
         }

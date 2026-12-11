@@ -10,7 +10,7 @@ use std::{
 use crossterm::{
     event::{self, DisableBracketedPaste, EnableBracketedPaste, Event, KeyEventKind, EnableMouseCapture, DisableMouseCapture, MouseEventKind, MouseButton},
     execute,
-    terminal::{disable_raw_mode, enable_raw_mode, EndSynchronizedUpdate},
+    terminal::{disable_raw_mode, enable_raw_mode, EndSynchronizedUpdate, EnterAlternateScreen, LeaveAlternateScreen},
 };
 use ratatui::{
     backend::CrosstermBackend,
@@ -93,6 +93,12 @@ impl Drop for ChildGuard {
         }
     }
 }
+struct AltGuard(bool);
+impl Drop for AltGuard {
+    fn drop(&mut self) {
+        if self.0 { let _ = execute!(io::stdout(), LeaveAlternateScreen); }
+    }
+}
 struct RawGuard;
 impl Drop for RawGuard {
     fn drop(&mut self) {
@@ -129,16 +135,16 @@ fn clean_history(text: &str) -> String {
 fn clean_paste(text: &str) -> String {
     text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
 }
-fn history(t:&mut Term,log:&mut OutputLog,theme:&Theme,text:&str,color:Color)->io::Result<()>{
-    history_block(t,log,theme,text,color,None)
+fn history(t:&mut Term,log:&mut OutputLog,theme:&Theme,text:&str,color:Color,native:bool)->io::Result<()>{
+    history_block(t,log,theme,text,color,None,native)
 }
-fn history_block(t:&mut Term,log:&mut OutputLog,theme:&Theme,text:&str,color:Color,block:Option<result_layout::OutputBlock>)->io::Result<()>{
+fn history_block(t:&mut Term,log:&mut OutputLog,theme:&Theme,text:&str,color:Color,block:Option<result_layout::OutputBlock>,native:bool)->io::Result<()>{
     let clean=clean_history(text);
     let rows=block.as_ref().map(|b|b.inline_rows(t.size().map_or(80,|s|s.width as usize)));
     // Fail closed to the exact original text if width changed between renders.
     let rows=rows.filter(|rows|rows.iter().map(|r|r.text.as_str()).collect::<Vec<_>>().join("\n")==clean);
     log.push_block(&clean,block);
-    emit_history(t,theme,&clean,color,rows.as_deref())
+    if native { emit_history(t,theme,&clean,color,rows.as_deref()) } else { Ok(()) }
 }
 /// Native scrollback uses the terminal's own background and palette, not
 /// the TUI panel background. Respect NO_COLOR and leave text copyable.
@@ -239,24 +245,37 @@ fn main() -> Result<()> {
             }
         }
     });
-    println!("LLRPCSharp V3 / Reader Console ({}) [{}]", if sdk {"SDK, connect explicitly"} else {"simulated, no device access"}, if cfg!(feature = "grok-inline") { "Grok inline" } else { "Ratatui inline" });
+    let caps=grok_ui::terminal_caps::TerminalCaps::detect();
+    // Grok `init_terminal`: raw mode first, then the alternate screen and session mouse capture.
     enable_raw_mode()?;
     let raw = RawGuard;
+    let fullscreen=caps.alternate && execute!(io::stdout(), EnterAlternateScreen).is_ok();
+    let _alt = AltGuard(fullscreen);
+    println!("LLRPCSharp V3 / Reader Console ({}) [{}]", if sdk {"SDK, connect explicitly"} else {"simulated, no device access"}, if fullscreen { "Grok fullscreen" } else if cfg!(feature = "grok-inline") { "Grok inline" } else { "Ratatui inline" });
     execute!(io::stdout(), EnableBracketedPaste)?;
+    if fullscreen && caps.mouse { execute!(io::stdout(), EnableMouseCapture)?; }
     #[cfg(feature = "grok-inline")]
     let initial_height = crossterm::terminal::size()?.1.max(1).min(5);
     #[cfg(not(feature = "grok-inline"))]
     let initial_height = crossterm::terminal::size()?.1.max(1).min(12);
-    let mut terminal = Terminal::with_options(CrosstermBackend::new(io::stdout()), TerminalOptions { viewport: Viewport::Inline(initial_height) })?;
-    let result = run(&mut terminal, &mut input, &rx, sdk);
+    let viewport=if fullscreen { Viewport::Fullscreen } else { Viewport::Inline(initial_height) };
+    let mut terminal = Terminal::with_options(CrosstermBackend::new(io::stdout()), TerminalOptions { viewport })?;
+    let result = run(&mut terminal, &mut input, &rx, sdk, fullscreen);
+    let farewell=result.as_ref().ok().and_then(|line|line.clone());
     drop(input);
     drop(rx);
     let _ = terminal.clear();
     let _ = terminal.show_cursor();
     drop(terminal);
+    drop(_alt);
     drop(raw);
     let cleanup=child.finish(Duration::from_secs(30));
+    // The alternate screen is gone. Inline left this line in native scrollback; print the same sentence here.
+    if let Some(line)=farewell{
+        for part in line.split('\n'){println!("{}",part.trim_end_matches('\r'));}
+    }
     println!("LLRP console exited.");
+    let result=result.map(|_|());
     if result.is_err()||cleanup.is_err(){
         if let Ok(bytes)=diagnostics.lock(){
             if !bytes.is_empty(){eprintln!("Host diagnostic: {}",clean_history(&String::from_utf8_lossy(&bytes)));}

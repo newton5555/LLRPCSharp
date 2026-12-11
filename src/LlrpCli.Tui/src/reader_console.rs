@@ -102,6 +102,12 @@ struct FramePlan {
 /// remains outside this frontend; terminal/IPC handles are not stored here.
 struct ReaderConsole {
     caps: grok_ui::terminal_caps::TerminalCaps,
+    /// Grok `ScreenMode::Fullscreen`: this session owns the alternate screen.
+    session_fullscreen: bool,
+    /// Block viewer or monitor drawn in the same screen. Not a second alternate screen.
+    owned_screen: bool,
+    /// Lines kept above the tail of the app-owned scrollback. Zero follows the newest row.
+    transcript_from_bottom: usize,
     fullscreen: Option<AlternateViewer>,
     fullscreen_notice: Option<&'static str>,
     live_monitor: Option<LiveMonitor>,
@@ -136,6 +142,8 @@ struct ReaderConsole {
     welcome_hovered: Option<usize>,
     cancel_hint: Option<Instant>,
     exiting: Option<(u64,Instant)>,
+    /// Host exit line. Fullscreen never emits native scrollback, so `main` prints this after leaving the alternate screen.
+    exit_notice: Option<String>,
     dirty: bool,
     mouse_captured: bool,
     sdk: bool,
@@ -147,6 +155,9 @@ impl ReaderConsole {
         let composer=Composer::new(editor("",&theme));
         Self {
             caps:grok_ui::terminal_caps::TerminalCaps::detect(),
+            session_fullscreen: false,
+            owned_screen: false,
+            transcript_from_bottom: 0,
             fullscreen: None,
             fullscreen_notice: None,
             live_monitor: None,
@@ -181,6 +192,7 @@ impl ReaderConsole {
             welcome_hovered: None,
             cancel_hint: None,
             exiting: None,
+            exit_notice: None,
             dirty: true,
             mouse_captured: false,
             sdk: sdk,
@@ -201,6 +213,20 @@ impl ReaderConsole {
         else{KeyOwner::Prompt}
     }
     fn key_owner(&self)->KeyOwner { self.key_owner_at(self.hit.aux) }
+    fn dialog_spec(&self)->(&'static str,String,grok_ui::modal_window::ModalSizing,bool){
+        let nav=if self.caps.ascii{"Up/Down nav"}else{"\u{2191}/\u{2193} nav"};
+        if let Some(p)=self.modal.palette(){
+            (p.modal_title(),p.modal_footer().to_owned(),grok_ui::modal_window::ModalSizing::commands(),p.state.close_hovered)
+        }else if self.modal.question().is_some(){
+            ("Parameter",format!("{nav} | Enter insert | Esc cancel"),grok_ui::modal_window::ModalSizing::shortcuts(),false)
+        }else if self.modal.help().is_some(){
+            ("Keyboard shortcuts",format!("{nav} | Esc close"),grok_ui::modal_window::ModalSizing::shortcuts(),false)
+        }else if self.modal.output().is_some(){
+            ("scrollback (snapshot)","Esc close".to_owned(),grok_ui::modal_window::ModalSizing::wide(),false)
+        }else{
+            ("Review required","Left/Right | Enter | Esc cancel".to_owned(),grok_ui::modal_window::ModalSizing::wide(),false)
+        }
+    }
     fn esc_step(&self,owner:KeyOwner)->EscStep {
         match owner {
             KeyOwner::HiddenModal=>EscStep::CloseHiddenModal,
@@ -235,9 +261,19 @@ impl ReaderConsole {
     fn editor_extra(&self,width:u16)->u16 {
         self.composer.editor.desired_height(width.saturating_sub(5).max(1)).saturating_sub(1)
     }
+    fn record(&mut self,t:&mut Term,text:&str,color:Color)->Result<()> {
+        history(t,&mut self.output_log,&self.theme,text,color,!self.session_fullscreen)?;
+        Ok(())
+    }
+    fn record_block(&mut self,t:&mut Term,text:&str,color:Color,block:Option<result_layout::OutputBlock>)->Result<()> {
+        history_block(t,&mut self.output_log,&self.theme,text,color,block,!self.session_fullscreen)?;
+        Ok(())
+    }
     fn alternate_supported(&self)->bool {
         self.caps.alternate
     }
+    /// Alternate viewer or a layer drawn in the session's own screen.
+    fn viewing(&self)->bool { self.fullscreen.is_some() || self.owned_screen }
     fn can_enter_fullscreen(&self)->bool {
         self.alternate_supported() && self.ready && self.pending.is_empty()
             && self.activity.is_none() && self.confirmation_card.is_none()
@@ -261,6 +297,13 @@ impl ReaderConsole {
             self.fullscreen_notice=Some("Resize terminal for RFID Monitor");
             self.dirty=true;return Ok(());
         }
+        if self.session_fullscreen {
+            self.owned_screen=true;
+            self.live_monitor=Some(LiveMonitor::default());
+            self.fullscreen_notice=None;
+            self.hit=FrameHitAreas::default();self.dirty=true;
+            return Ok(());
+        }
         self.fullscreen=AlternateViewer::enter()?;
         if self.fullscreen.is_none(){
             self.caps.alternate=false;
@@ -274,7 +317,7 @@ impl ReaderConsole {
         Ok(())
     }
     fn toggle_fullscreen(&mut self,t:&mut Term)->Result<()> {
-        if self.fullscreen.is_some(){return self.leave_fullscreen(t);}
+        if self.viewing(){return self.leave_fullscreen(t);}
         if !self.can_enter_fullscreen() {
             self.fullscreen_notice=Some("Fullscreen unavailable during review, activity, frame stream or unsupported terminal");
             self.dirty=true;
@@ -283,6 +326,13 @@ impl ReaderConsole {
         let size=t.size()?;
         if size.width<20||size.height<6{
             self.fullscreen_notice=Some("Resize terminal for fullscreen");
+            self.dirty=true;
+            return Ok(());
+        }
+        if self.session_fullscreen {
+            self.owned_screen=true;
+            self.fullscreen_notice=None;
+            self.hit=FrameHitAreas::default();
             self.dirty=true;
             return Ok(());
         }
@@ -298,12 +348,16 @@ impl ReaderConsole {
         Ok(())
     }
     fn leave_fullscreen(&mut self,t:&mut Term)->Result<()> {
+        let was=self.owned_screen||self.fullscreen.is_some()||self.live_monitor.is_some();
         self.live_monitor=None;
+        self.owned_screen=false;
         if let Some(screen)=self.fullscreen.take() {
             screen.leave()?;
             // Restore the parked inline viewport, not the native scrollback.
             t.autoresize()?;
             t.clear()?;
+        }
+        if was {
             self.hit=FrameHitAreas::default();
             self.dirty=true;
         }
@@ -334,6 +388,137 @@ impl ReaderConsole {
         Paragraph::new(grok_ui::truncate_str(&hints,footer.width as usize)).style(self.theme.muted()).render(footer,buf);
         cursor
     }
+    /// App-owned scrollback. Command rows keep the prompt background; results sit two columns in.
+    fn paint_transcript(&mut self,buf:&mut ratatui::buffer::Buffer,area:Rect,theme:&Theme){
+        if area.height==0||area.width==0{return;}
+        let n=self.output_log.len();
+        let height=area.height as usize;
+        self.transcript_from_bottom=self.transcript_from_bottom.min(n.saturating_sub(height));
+        let end=n-self.transcript_from_bottom;
+        let start=end.saturating_sub(height);
+        let arrow=grok_ui::prompt_arrow();
+        for (i,idx) in (start..end).enumerate(){
+            let text=self.output_log.row(idx).unwrap_or("").to_owned();
+            let command=text.starts_with(arrow)||text.starts_with("> ");
+            let style=if command{theme.primary().bg(theme.bg_light)}else{theme.primary().bg(theme.bg_base)};
+            let shown=if command{text}else{format!("  {text}")};
+            let y=area.y+i as u16;
+            buf.set_style(Rect::new(area.x,y,area.width,1),style);
+            buf.set_string(area.x,y,grok_ui::truncate_str(&shown,area.width as usize),style);
+        }
+    }
+    /// Grok `AgentView::draw` subset: status, scrollback, turn status, prompt, shortcuts, then a centered popup.
+    /// Dialogs do not take a layout row. The prompt rect stays where `agent_frame` put it.
+    fn render_agent(&mut self,buf:&mut ratatui::buffer::Buffer,screen:Rect)->Option<(u16,u16)>{
+        self.hit=FrameHitAreas::default();
+        let theme=self.theme;
+        buf.set_style(screen,theme.primary().bg(theme.bg_base));
+        if screen.height<5||screen.width<12{
+            Paragraph::new("Resize terminal").render(screen,buf);
+            return None;
+        }
+        let area=grok_ui::console_layout::content_area(screen);
+        let prompt_h=3+self.editor_extra(area.width).min(4);
+        let plan=self.frame_plan(screen.height);
+        let frame=grok_ui::console_layout::agent_frame(area,prompt_h,self.activity.is_some());
+        let ordinary=self.confirmation_card.as_ref().is_some_and(|c|c.ordinary());
+        let dialog=self.modal.active()||(plan.show_confirmation&&ordinary);
+        let mut log_area=frame.scrollback;
+        if plan.show_welcome&&log_area.height>=4{
+            let reserve=if self.output_log.len()>0{2.min(log_area.height.saturating_sub(4))}else{0};
+            let welcome_h=10.min(log_area.height.saturating_sub(reserve));
+            let welcome=Rect::new(log_area.x,log_area.y,log_area.width,welcome_h);
+            self.hit.welcome=welcome::draw(buf,welcome,&theme,self.sdk,self.welcome_hovered,self.caps.ascii);
+            log_area.y=log_area.y.saturating_add(welcome_h);
+            log_area.height=log_area.height.saturating_sub(welcome_h);
+        }
+        let strong=plan.show_confirmation&&self.confirmation_card.as_ref().is_some_and(|c|!c.ordinary());
+        let strong_h=if strong{
+            self.confirmation_card.as_ref().map(|c|c.desired_height()).unwrap_or(0).min(log_area.height)
+        }else{0};
+        let tag_h=if self.show_tags&&!self.tags.is_empty()&&!self.modal.active()&&!plan.show_confirmation&&!plan.show_welcome&&log_area.width>=24&&log_area.height>=2{
+            (1+self.tags.len().min(5) as u16).min(log_area.height.saturating_sub(1))
+        }else{0};
+        let strong_area=if strong_h==0{Rect::default()}else{Rect::new(log_area.x,log_area.bottom()-strong_h,log_area.width,strong_h)};
+        log_area.height=log_area.height.saturating_sub(strong_h);
+        let tags_area=if tag_h==0{Rect::default()}else{Rect::new(log_area.x,log_area.bottom()-tag_h,log_area.width,tag_h)};
+        log_area.height=log_area.height.saturating_sub(tag_h);
+        draw_telemetry(buf,frame.status_bar,tags_area,&theme,&self.stats,self.sdk,self.telemetry_status,&self.endpoint,self.running_monitor,self.diagnostic.is_some(),self.inventory_running,&self.tags,self.show_tags);
+        self.paint_transcript(buf,log_area,&theme);
+        self.hit.output=log_area;
+        if strong_h>0{if let Some(card)=&self.confirmation_card{card.draw(buf,strong_area,&theme);}}
+        if let Some(a)=self.activity.as_ref(){self.hit.stop=activity::draw(buf,frame.turn_status,a,&theme,self.caps.mouse);}
+        let ta=prompt::text_area(frame.prompt);
+        self.hit.editor=ta;
+        let info=if self.sdk{"LLRP SDK"}else{"simulation"};
+        let title=if self.endpoint.is_empty(){"LLRPCSharp"}else{self.endpoint.as_str()};
+        // The shortcut line is painted before the popup. Predict the content rect
+        // so a fitted dialog is not announced as "resize" on the same frame.
+        let dialog_spec=dialog.then(||self.dialog_spec());
+        if let Some((_,_,sizing,_))=dialog_spec.as_ref(){
+            self.hit.aux=grok_ui::modal_window::content_rect(screen,sizing).unwrap_or_default();
+        }
+        let owner=self.key_owner();
+        let e=&self.composer.editor;
+        let cursor={
+            prompt::draw_chrome(buf,frame.prompt,title,info,&theme,owner.composer());
+            if self.composer.history.is_active()&&!self.composer.history.is_browse(){
+                buf.set_string(frame.prompt.x+2,frame.prompt.y+1,"? ",theme.primary().bg(theme.bg_base));
+            }
+            e.render_ref(ta,buf,&mut self.editor_state);
+            let cursor=e.cursor_pos_with_state(ta,self.editor_state);
+            if owner.composer()&&!self.selection_hidden(owner)&&!self.composer.history.is_active()&&e.cursor()==e.text().len(){
+                if let (Some(pos),Some(suffix))=(cursor,self.composer.visible_ghost()){
+                    prompt::draw_ghost(buf,ta,pos,&suffix,&theme);
+                }
+            }
+            cursor
+        };
+        let above=|height:u16|->Rect{
+            let h=height.min(frame.prompt.y.saturating_sub(frame.scrollback.y));
+            if h==0{Rect::default()}else{Rect::new(frame.prompt.x,frame.prompt.y-h,frame.prompt.width,h)}
+        };
+        if self.composer.history.is_active(){
+            let overlay=above(history_panel::desired(&self.composer.history));
+            if overlay.height>=3{
+                ratatui::widgets::Clear.render(overlay,buf);
+                history_panel::render(buf,overlay,&self.composer.history,&theme);
+                self.hit.history=history_panel::items_area(overlay);
+            }
+        }else if self.composer.suggestions.dropdown.open{
+            let overlay=above(completion::dropdown_height(&self.composer.suggestions.dropdown));
+            if overlay.height>0{
+                ratatui::widgets::Clear.render(overlay,buf);
+                completion::render_dropdown(buf,overlay,&self.composer.suggestions.dropdown,&theme);
+                self.hit.menu=completion::item_area(overlay,&self.composer.suggestions.dropdown);
+            }
+        }
+        let mut footer=self.footer(owner,plan.show_confirmation);
+        if owner==KeyOwner::BlockViewer&&self.can_enter_fullscreen()&&self.fullscreen_notice.is_none(){footer=format!("F3 fullscreen | {footer}");}
+        if matches!(owner,KeyOwner::Prompt|KeyOwner::Completion){
+            if let Some(notice)=self.fullscreen_notice{footer=notice.into();}
+            else if self.can_enter_monitor(){footer=format!("F5 monitor | {footer}");}
+        }
+        Paragraph::new(grok_ui::truncate_str(&footer,frame.shortcuts.width as usize)).style(theme.muted()).render(frame.shortcuts,buf);
+        let mut output_cursor=None;
+        if let Some((title,hint,sizing,close_hovered))=dialog_spec{
+            if let Some(frame)=grok_ui::modal_window::render(buf,screen,&theme,title,&hint,sizing,close_hovered){
+                self.hit.aux=frame.content;
+                if ordinary{if let Some(card)=&self.confirmation_card{card.draw(buf,frame.content,&theme);}}
+                if self.modal.usable(frame.content){
+                    output_cursor=if let Some(p)=self.modal.palette_mut(){p.draw_in_modal(buf,frame.content,frame.close,&theme)}
+                    else if let Some(q)=self.modal.question_mut(){q.draw(buf,frame.content,&theme)}
+                    else if let Some(offset)=self.modal.help(){shortcuts::draw_help(buf,frame.content,offset,&theme,false);None}
+                    else{
+                        let cursor=self.modal.output_mut().and_then(|p|p.draw(buf,frame.content,&theme));
+                        if self.modal.output().is_some(){self.hit.output=frame.content;}
+                        cursor
+                    };
+                }
+            }
+        }
+        if owner.composer(){cursor}else if matches!(owner,KeyOwner::Picker|KeyOwner::Question|KeyOwner::Output|KeyOwner::OutputSearch|KeyOwner::BlockViewer){output_cursor}else{None}
+    }
     fn draw(&mut self,t:&mut Term)->Result<()> {
         if let Some(mut screen)=self.fullscreen.take(){
             let result=screen.terminal.draw(|f|{
@@ -342,6 +527,22 @@ impl ReaderConsole {
             }).map(|_|());
             self.fullscreen=Some(screen);
             result?;
+            self.dirty=false;
+            return Ok(());
+        }
+        if self.owned_screen{
+            t.draw(|f|{
+                let area=f.area();
+                if let Some((x,y))=self.render_fullscreen(f.buffer_mut(),area){f.set_cursor_position((x,y));}
+            })?;
+            self.dirty=false;
+            return Ok(());
+        }
+        if self.session_fullscreen{
+            t.draw(|f|{
+                let area=f.area();
+                if let Some((x,y))=self.render_agent(f.buffer_mut(),area){f.set_cursor_position((x,y));}
+            })?;
             self.dirty=false;
             return Ok(());
         }
@@ -411,7 +612,7 @@ impl ReaderConsole {
         let cursor = {
             if plan.show_welcome{self.hit.welcome=welcome::draw(buf,regions.panel,&self.theme,self.sdk,self.welcome_hovered,self.caps.ascii);}
             if plan.show_confirmation{if let Some(card)=&self.confirmation_card{card.draw(buf,regions.panel,&self.theme);}}
-            let output_cursor=if !self.modal.usable(regions.panel){None}else if let Some(q)=self.modal.question_mut(){q.draw(buf,regions.panel,&self.theme)}else if let Some(p)=self.modal.palette_mut(){p.draw(buf,regions.panel,&self.theme)}else if let Some(offset)=self.modal.help(){shortcuts::draw_help(buf,regions.panel,offset,&self.theme);None}else{self.modal.output_mut().and_then(|p|p.draw(buf,regions.panel,&self.theme))};
+            let output_cursor=if !self.modal.usable(regions.panel){None}else if let Some(q)=self.modal.question_mut(){q.draw(buf,regions.panel,&self.theme)}else if let Some(p)=self.modal.palette_mut(){p.draw(buf,regions.panel,&self.theme)}else if let Some(offset)=self.modal.help(){shortcuts::draw_help(buf,regions.panel,offset,&self.theme,true);None}else{self.modal.output_mut().and_then(|p|p.draw(buf,regions.panel,&self.theme))};
             history_panel::render(buf,regions.history,&self.composer.history,&self.theme);
             if let Some(a)=self.activity.as_ref(){self.hit.stop=activity::draw(buf,regions.activity,a,&self.theme,self.caps.mouse);}
             prompt::draw_chrome(buf, regions.editor, title, info, &self.theme, owner.composer());
@@ -486,7 +687,7 @@ impl ReaderConsole {
             if self.composer.editor.text().is_empty(){self.draft_context_changed=false;}
             if self.confirmation_card.as_ref().is_some_and(|card|card.expired()){
                 self.leave_fullscreen(t)?;
-                self.confirmation_card=None;history(t,&mut self.output_log,&self.theme,"Confirmation expired; repeat the command for a fresh preview.",Color::Cyan)?;self.dirty=true;
+                self.confirmation_card=None;self.record(t,"Confirmation expired; repeat the command for a fresh preview.",Color::Cyan)?;self.dirty=true;
             }
             if self.composer.poll(){self.dirty=true;}
             if self.composer.parameters.expire(){self.composer.suggestions.invalidate_draft();self.dirty=true;}
@@ -502,7 +703,7 @@ impl ReaderConsole {
                     Err(mpsc::TryRecvError::Empty) => break,
                     Err(mpsc::TryRecvError::Disconnected) => return Err("C# host disconnected".into()),
                 };
-                if self.fullscreen.is_some()&&!matches!(&event,HostEvent::Inventory{..}){self.leave_fullscreen(t)?;}
+                if self.viewing()&&!matches!(&event,HostEvent::Inventory{..}){self.leave_fullscreen(t)?;}
                 if !self.ready && !matches!(event,HostEvent::Hello{..}){return Err("Host event before hello".into());}
                 match event {
                     HostEvent::Hello{protocol,simulated,commands:catalog,hints:descriptions,operations} => {
@@ -536,7 +737,7 @@ impl ReaderConsole {
                         }else{
                             self.diagnostic=Some(id);
                             let mut a=Activity::new(id,"diagnostic".into(),false);a.host_started(cancellable);self.activity=Some(a);
-                            history(t,&mut self.output_log,&self.theme,&text,Color::Cyan)?;
+                            self.record(t,&text,Color::Cyan)?;
                         }
                     }
                     HostEvent::Result{id,code,text,data}=>{
@@ -589,14 +790,32 @@ impl ReaderConsole {
                         }
                         let message=block.as_ref().map_or_else(||clean_history(&text),|b|b.render(width));
                         if let Some(card)=self.confirmation_card.as_mut().filter(|c|c.ordinary()){card.set_details(&message);}
-                        history_block(t,&mut self.output_log,&self.theme,&message,color,if strong{None}else{block})?;
+                        self.record_block(t,&message,color,if strong{None}else{block})?;
+                        // Native scrollback received this preview before the card was drawn.
+                        // Fullscreen has no native scrollback, and the centered review covers the new rows.
+                        // Paint the committed log first, then let the following frame open the review.
+                        if self.session_fullscreen&&self.confirmation_card.as_ref().is_some_and(|c|c.ordinary()){
+                            let card=self.confirmation_card.take();
+                            self.dirty=true;
+                            self.draw(t)?;
+                            self.confirmation_card=card;
+                        }
                         if self.exiting.is_some_and(|(expected,_)|expected==id){
-                            if ok{return Ok(());}
+                            if ok{
+                                // Inline already wrote this line into native scrollback.
+                                // Fullscreen only has the app-owned log, and this return skips the frame after the match.
+                                if self.session_fullscreen{
+                                    self.exit_notice=Some(message.clone());
+                                    self.dirty=true;
+                                    self.draw(t)?;
+                                }
+                                return Ok(());
+                            }
                             self.exiting=None;
                         }
                     }
-                    HostEvent::Notice{text}|HostEvent::Frame{text}=>{history(t,&mut self.output_log,&self.theme,&text,Color::Cyan)?;}
-                    HostEvent::Error{text}=>{history(t,&mut self.output_log,&self.theme,&text,Color::Red)?;}
+                    HostEvent::Notice{text}|HostEvent::Frame{text}=>{self.record(t,&text,Color::Cyan)?;}
+                    HostEvent::Error{text}=>{self.record(t,&text,Color::Red)?;}
                     HostEvent::ProtocolError{text}=>{return Err(format!("Host protocol error: {}",clean_history(&text)).into());}
                 }
                 self.dirty = true;
@@ -630,13 +849,13 @@ impl ReaderConsole {
                 if self.sdk&&self.commands.iter().any(|c|c=="reader connect"||c=="connect"){
                     let command=if self.commands.iter().any(|c|c=="reader connect"){"reader connect "}else{"connect "};
                     self.composer.put(command);self.editor_state=TextAreaState::default();self.welcome_visible=false;
-                }else{history(t,&mut self.output_log,&self.theme,"Reader connection requires SDK mode (llrp --sdk).",Color::Cyan)?;}
+                }else{self.record(t,"Reader connection requires SDK mode (llrp --sdk).",Color::Cyan)?;}
             },
-            W::Discover=>{history(t,&mut self.output_log,&self.theme,"Network reader discovery is not available in this Host session. Enter a known reader address to connect.",Color::Cyan)?;},
+            W::Discover=>{self.record(t,"Network reader discovery is not available in this Host session. Enter a known reader address to connect.",Color::Cyan)?;},
             W::Simulation=>{
                 if !self.sdk&&self.commands.iter().any(|c|c=="inventory start"){
                     self.composer.put("inventory start");self.editor_state=TextAreaState::default();self.welcome_visible=false;
-                }else{history(t,&mut self.output_log,&self.theme,"Start a separate simulation session with llrp --sim; no device access.",Color::Cyan)?;}
+                }else{self.record(t,"Start a separate simulation session with llrp --sim; no device access.",Color::Cyan)?;}
             },
             W::Palette=>self.modal.open(Modal::Palette(Palette::new(&self.commands,&self.hints)),&mut self.composer),
             W::History=>{self.composer.key(crossterm::event::KeyEvent::new(crossterm::event::KeyCode::Char('r'),crossterm::event::KeyModifiers::CONTROL),&self.commands,&self.hints,true);},
@@ -657,7 +876,7 @@ impl ReaderConsole {
             self.cancel_active(input)?;
             self.dirty=true;return Ok(false);
         }
-        if self.fullscreen.is_some()&&self.live_monitor.is_some(){
+        if self.viewing()&&self.live_monitor.is_some(){
             let usable=self.hit.output.width>=24&&self.hit.output.height>=8;
             let action=match ev{
                 Event::Key(k)=>self.live_monitor.as_mut().unwrap().key(k,&self.tags,usable),
@@ -681,13 +900,13 @@ impl ReaderConsole {
                         self.draft_context_changed=false;
                         let note=if self.inventory_running{"Sampled EPC selected; complete parameters and press Enter explicitly. Uniqueness not proven."}
                             else{"Sampled EPC selected from last sample; presence not verified. Complete parameters and press Enter explicitly. Uniqueness not proven."};
-                        history(t,&mut self.output_log,&self.theme,note,Color::Cyan)?;
+                        self.record(t,note,Color::Cyan)?;
                     }
                 }
             }
             self.dirty=true;return Ok(false);
         }
-        if self.fullscreen.is_some(){
+        if self.viewing(){
             use crossterm::event::{KeyCode,KeyModifiers};
             use grok_ui::action_registry::{REGISTRY,ActionId,When};
             let visible=self.hit.output.width>=20&&self.hit.output.height>=4;
@@ -731,7 +950,7 @@ impl ReaderConsole {
                 Decision::Stay=>{},
                 Decision::Cancel=>{
                     self.confirmation_card=None;
-                    history(t,&mut self.output_log,&self.theme,"Confirmation cancelled; no request sent.",Color::Cyan)?;
+                    self.record(t,"Confirmation cancelled; no request sent.",Color::Cyan)?;
                 },
                 Decision::Approve=>{
                     let card=self.confirmation_card.take().unwrap();
@@ -739,18 +958,18 @@ impl ReaderConsole {
                         if let Some((command,_))=card.prepare(){
                             let label=card.command().to_owned();
                             self.composer.parameters.dispatched();self.composer.suggestions.invalidate_draft();
-                            history(t,&mut self.output_log,&self.theme,&format!("Confirmed: {label}"),Color::White)?;
+                            self.record(t,&format!("Confirmed: {label}"),Color::White)?;
                             let id=request(input,&mut self.request_id,&command)?;self.pending.insert(id);
                             // Preserve the unsent draft and do not leak the token into history.
                             self.activity=Some(Activity::new(id,label,false));
                         }
-                    }else{history(t,&mut self.output_log,&self.theme,"Confirmation unavailable; request a fresh preview.",Color::Cyan)?;}
+                    }else{self.record(t,"Confirmation unavailable; request a fresh preview.",Color::Cyan)?;}
                 }
             }
             self.dirty=true;return Ok(false);
         }
         // The explicit stop control must work even while a picker owns input.
-        if matches!(&ev,Event::Mouse(m) if m.kind==MouseEventKind::Down(MouseButton::Left) && self.hit.stop.is_some_and(|a|a.contains((m.column,m.row).into()))){
+        if matches!(&ev,Event::Mouse(m) if m.kind==MouseEventKind::Down(MouseButton::Left) && self.hit.stop.is_some_and(|a|a.contains((m.column,m.row).into())) && !self.hit.aux.contains((m.column,m.row).into())){
             if self.activity.as_ref().is_some_and(|a|a.can_cancel()){
                 self.cancel_active(input)?;self.modal.close();self.dirty=true;return Ok(false);
             }
@@ -772,7 +991,7 @@ impl ReaderConsole {
             self.dirty=true;
             return Ok(false);
         }
-        if owner==KeyOwner::Picker && matches!(&ev,Event::Mouse(m) if m.kind==MouseEventKind::Down(MouseButton::Left) && self.hit.editor.contains((m.column,m.row).into())){
+        if owner==KeyOwner::Picker && matches!(&ev,Event::Mouse(m) if m.kind==MouseEventKind::Down(MouseButton::Left) && self.hit.editor.contains((m.column,m.row).into()) && !self.hit.aux.contains((m.column,m.row).into())){
             self.modal.close();self.dirty=true;return Ok(false);
         }
         if let Some(p)=self.modal.palette_mut(){
@@ -787,7 +1006,7 @@ impl ReaderConsole {
                         }
                         // A sampled EPC is an explicit target candidate, not proof of a unique physical tag.
                         self.composer.put(&kind.draft(&text));
-                        history(t,&mut self.output_log,&self.theme,"Sampled EPC selected; complete parameters and press Enter explicitly. Uniqueness not proven.",Color::Cyan)?;
+                        self.record(t,"Sampled EPC selected; complete parameters and press Enter explicitly. Uniqueness not proven.",Color::Cyan)?;
                     }else{self.composer.put(&text);}
                     self.editor_state=TextAreaState::default();
                     self.modal.close();
@@ -815,8 +1034,16 @@ impl ReaderConsole {
                     }
                     self.dirty=true;return Ok(false);
                 }else{self.welcome_hovered=None;}
-                if self.modal.help().is_some() && inside(self.hit.editor) && m.kind==MouseEventKind::Down(MouseButton::Left){self.modal.close();}
-                if self.modal.output().is_some() && inside(self.hit.editor) && m.kind==MouseEventKind::Down(MouseButton::Left){self.modal.close();}
+                if self.session_fullscreen && !self.modal.active() && self.confirmation_card.is_none() && inside(self.hit.output){
+                    match m.kind{
+                        MouseEventKind::ScrollUp=>{self.transcript_from_bottom=self.transcript_from_bottom.saturating_add(3);self.dirty=true;return Ok(false);},
+                        MouseEventKind::ScrollDown=>{self.transcript_from_bottom=self.transcript_from_bottom.saturating_sub(3);self.dirty=true;return Ok(false);},
+                        _=>{},
+                    }
+                }
+                let on_prompt=inside(self.hit.editor)&&!inside(self.hit.aux);
+                if self.modal.help().is_some() && on_prompt && m.kind==MouseEventKind::Down(MouseButton::Left){self.modal.close();}
+                if self.modal.output().is_some() && on_prompt && m.kind==MouseEventKind::Down(MouseButton::Left){self.modal.close();}
                 if inside(self.hit.output) && self.modal.output().is_some(){
                     if let Some(p)=self.modal.output_mut(){p.mouse(m,self.hit.output);}
                 } else if self.composer.history.is_active() && inside(self.hit.history){
@@ -839,7 +1066,7 @@ impl ReaderConsole {
                         MouseEventKind::ScrollDown=>dd.scroll_selection(1),
                         _=>{},
                     }
-                } else if !self.modal.active() && inside(self.hit.editor){
+                } else if !self.modal.active() && inside(self.hit.editor) && !inside(self.hit.aux){
                     let old=self.composer.editor.cursor();
                     self.composer.editor.handle_mouse(m,self.hit.editor,self.editor_state);
                     if self.composer.editor.cursor()!=old{self.composer.suggestions.invalidate_draft();}
@@ -854,7 +1081,7 @@ impl ReaderConsole {
                 if k.code==KeyCode::Esc&&k.modifiers.is_empty(){
                     match self.esc_step(owner){
                         EscStep::DismissPreview=>{
-                            self.confirmation_card=None;history(t,&mut self.output_log,&self.theme,"Confirmation cancelled; no request sent.",Color::Cyan)?;self.dirty=true;return Ok(false);
+                            self.confirmation_card=None;self.record(t,"Confirmation cancelled; no request sent.",Color::Cyan)?;self.dirty=true;return Ok(false);
                         },
                         EscStep::CancelHint=>{self.cancel_hint=Some(Instant::now());self.dirty=true;return Ok(false);},
                         _=>{},
@@ -906,7 +1133,7 @@ impl ReaderConsole {
                     if self.confirmation_card.is_none()&&self.activity.is_none()&&self.pending.is_empty()&&self.composer.editor.cursor()==draft.len(){
                         if let Some(q)=self.composer.parameters.question(draft){
                             self.modal.open(Modal::Question(q),&mut self.composer);
-                        }else{history(t,&mut self.output_log,&self.theme,"No supported value at end of draft; type a parameter and space first.",Color::Cyan)?;}
+                        }else{self.record(t,"No supported value at end of draft; type a parameter and space first.",Color::Cyan)?;}
                     }
                     self.dirty=true;return Ok(false);
                 }
@@ -929,21 +1156,21 @@ impl ReaderConsole {
                         if !self.ready{self.composer.put(&text);self.dirty=true;return Ok(false);}
                         if text.encode_utf16().count()>MAX_COMMAND_CHARS || text.chars().any(char::is_control){
                             self.composer.put(&text);
-                            history(t,&mut self.output_log,&self.theme,"Command too long or contains control characters; draft retained.",Color::Red)?;
+                            self.record(t,"Command too long or contains control characters; draft retained.",Color::Red)?;
                             self.dirty=true;return Ok(false);
                         }
                         self.welcome_visible=false;
                         // Former local UI commands must not fall through to the reader.
                         if matches!(text.split_whitespace().next(),Some("/theme"|"/t")){
-                            history(t,&mut self.output_log,&self.theme,"Interactive theme switching removed; appearance follows startup configuration.",Color::Cyan)?;
+                            self.record(t,"Interactive theme switching removed; appearance follows startup configuration.",Color::Cyan)?;
                             self.dirty=true;return Ok(false);
                         }
                         if text=="/commands"{self.modal.open(Modal::Palette(Palette::new(&self.commands,&self.hints)),&mut self.composer);self.dirty=true;return Ok(false);}
                         if text=="/confirm"{
                             if let Some((draft,cursor))=self.confirmation_card.as_ref().and_then(|card|card.prepare()){
                                 self.composer.put(&draft);self.composer.editor.set_cursor(cursor);
-                                history(t,&mut self.output_log,&self.theme,"Confirmation draft prepared; review and press Enter explicitly.",Color::Cyan)?;
-                            }else{history(t,&mut self.output_log,&self.theme,"No current confirmation preview; request a fresh preview.",Color::Cyan)?;}
+                                self.record(t,"Confirmation draft prepared; review and press Enter explicitly.",Color::Cyan)?;
+                            }else{self.record(t,"No current confirmation preview; request a fresh preview.",Color::Cyan)?;}
                             self.dirty=true;return Ok(false);
                         }
                         if text=="/dismiss-confirmation"{
@@ -952,7 +1179,7 @@ impl ReaderConsole {
                         if text=="/keys"{self.modal.open(Modal::Help(0),&mut self.composer);self.dirty=true;return Ok(false);}
                         if text=="/tags"||text=="/tags write"{
                             if !self.sdk||self.endpoint.is_empty()||self.tags.is_empty(){
-                                history(t,&mut self.output_log,&self.theme,"No connected SDK tag sample. Start inventory or observe tags first.",Color::Cyan)?;
+                                self.record(t,"No connected SDK tag sample. Start inventory or observe tags first.",Color::Cyan)?;
                             }else{
                                 let entries=self.tags.iter().map(|tag|grok_ui::palette::Entry{
                                     command:tag.epc.clone(),description:format!("Ant {} | Reads {} | RSSI {} | {}",tag.antenna.map_or("-".into(),|v|v.to_string()),tag.reads,
@@ -964,14 +1191,14 @@ impl ReaderConsole {
                         }
                         if text=="/tree"{
                             if let Some(tree)=&self.last_tree{self.modal.open(Modal::Output(OutputPane::open_tree(&self.output_log,tree)),&mut self.composer);}
-                            else{history(t,&mut self.output_log,&self.theme,"No parameter tree snapshot. Run a tree or protocol decode command first.",Color::Cyan)?;}
+                            else{self.record(t,"No parameter tree snapshot. Run a tree or protocol decode command first.",Color::Cyan)?;}
                             self.dirty=true;return Ok(false);
                         }
                         if text=="/find" || text.starts_with("/find "){let mut p=OutputPane::open(&self.output_log);p.start_search(text.strip_prefix("/find").unwrap_or("").trim());self.modal.open(Modal::Output(p),&mut self.composer);self.dirty=true;return Ok(false);}
                         if self.sdk&&(!self.pending.is_empty()||self.activity.is_some()){
                             let (draft,cursor)=draft_before.unwrap_or((text.clone(),text.len()));
                             self.composer.put(&draft);self.composer.editor.set_cursor(cursor);
-                            history(t,&mut self.output_log,&self.theme,"Current operation still running; draft retained. Press Enter when it finishes.",Color::Cyan)?;
+                            self.record(t,"Current operation still running; draft retained. Press Enter when it finishes.",Color::Cyan)?;
                             self.dirty=true;return Ok(false);
                         }
                         if self.sdk&&self.draft_context_changed{
@@ -979,12 +1206,12 @@ impl ReaderConsole {
                             self.composer.put(&draft);self.composer.editor.set_cursor(cursor);
                             let stale=text.to_ascii_lowercase().contains("--confirm");
                             if !stale{self.draft_context_changed=false;}
-                            history(t,&mut self.output_log,&self.theme,if stale{"Reader context changed. Remove the old confirmation and request a fresh preview."}else{"Reader context changed; review the draft and press Enter again to execute."},Color::Cyan)?;
+                            self.record(t,if stale{"Reader context changed. Remove the old confirmation and request a fresh preview."}else{"Reader context changed; review the draft and press Enter again to execute."},Color::Cyan)?;
                             self.dirty=true;return Ok(false);
                         }
                         self.composer.remember(text.clone());
                         if self.sdk{self.confirmation_card=None;self.composer.parameters.dispatched();self.composer.suggestions.invalidate_draft();}
-                        history(t, &mut self.output_log, &self.theme, &format!("{}{}",grok_ui::prompt_arrow(),text),Color::White)?;
+                        self.record(t, &format!("{}{}",grok_ui::prompt_arrow(),text),Color::White)?;
                         let id=request(input,&mut self.request_id,&text)?;
                         if text.eq_ignore_ascii_case("exit"){self.exiting=Some((id,Instant::now()));}self.pending.insert(id);
                         if self.sdk{self.activity=Some(Activity::new(id,text,false));}
@@ -993,12 +1220,12 @@ impl ReaderConsole {
                     Outcome::Cancel=>{
                         if self.activity.is_some(){self.cancel_active(input)?;}
                         else if self.running_monitor&&(!self.sdk||self.pending.is_empty()){self.confirmation_card=None;let id=request(input,&mut self.request_id,"monitor none")?;self.pending.insert(id);if self.sdk{self.activity=Some(Activity::new(id,"monitor none".into(),false));}}
-                        else{history(t, &mut self.output_log, &self.theme, "No active diagnostic or frame monitor; use exit to close",Color::Cyan)?;}
+                        else{self.record(t, "No active diagnostic or frame monitor; use exit to close",Color::Cyan)?;}
                     },
                     Outcome::Exit=>{
                         if !self.ready{return Ok(true);}
                         if self.sdk&&(!self.pending.is_empty()||self.activity.is_some()){
-                            history(t,&mut self.output_log,&self.theme,"Current operation still running; cancel when safe or exit after it finishes.",Color::Cyan)?;
+                            self.record(t,"Current operation still running; cancel when safe or exit after it finishes.",Color::Cyan)?;
                         }else{
                             self.confirmation_card=None;let id=request(input,&mut self.request_id,"exit")?;self.pending.insert(id);self.exiting=Some((id,Instant::now()));
                             if self.sdk{self.activity=Some(Activity::new(id,"exit".into(),false));}
@@ -1015,15 +1242,16 @@ impl ReaderConsole {
 
 }
 
-pub(super) fn run(t: &mut Term, input: &mut impl Write, rx: &mpsc::Receiver<io::Result<HostEvent>>, sdk: bool) -> Result<()> {
+pub(super) fn run(t: &mut Term, input: &mut impl Write, rx: &mpsc::Receiver<io::Result<HostEvent>>, sdk: bool, fullscreen: bool) -> Result<Option<String>> {
     let mut console=ReaderConsole::new(sdk);
+    console.session_fullscreen=fullscreen;
     let result=console.run(t,input,rx);
     if result.is_err()&&!console.pending.is_empty(){
         let _=console.leave_fullscreen(t);
         let message=format!("{}; inspect reader state before retrying.",activity::Outcome::Unknown.label());
-        let _=history(t,&mut console.output_log,&console.theme,&message,Color::Red);
+        let _=history(t,&mut console.output_log,&console.theme,&message,Color::Red,!console.session_fullscreen);
     }
-    result
+    result.map(|()| console.exit_notice)
 }
 
 #[cfg(test)]
@@ -1226,5 +1454,39 @@ mod tests {
         assert_eq!(console.hit.editor,Rect::default());
         assert_eq!(console.hit.aux,Rect::default());
         assert!(console.hit.welcome.is_empty());
+    }
+    #[test]
+    fn fullscreen_prompt_stays_when_a_dialog_opens(){
+        let mut c=ReaderConsole::new(false);
+        c.session_fullscreen=true;
+        c.welcome_visible=false;
+        c.ready=true;
+        let area=Rect::new(0,0,100,32);
+        let mut buf=ratatui::buffer::Buffer::empty(area);
+        assert!(c.render_agent(&mut buf,area).is_some());
+        let prompt=c.hit.editor;
+        assert!(prompt.height>0);
+        assert!(prompt.y+prompt.height+1>=area.height.saturating_sub(2));
+        c.output_log.push("command result");
+        c.render_agent(&mut buf,area);
+        let mut text=String::new();
+        for y in area.y..area.bottom(){for x in area.x..area.right(){text.push_str(buf.cell((x,y)).unwrap().symbol());}}
+        assert!(text.contains("command result"));
+        c.modal=Modal::Help(0);
+        c.render_agent(&mut buf,area);
+        assert_eq!(c.hit.editor,prompt);
+        assert!(c.hit.aux.width>=24&&c.hit.aux.height>=2);
+        assert!(c.hit.aux.y>0&&c.hit.aux.bottom()<area.bottom());
+        text.clear();
+        for y in area.y..area.bottom(){for x in area.x..area.right(){text.push_str(buf.cell((x,y)).unwrap().symbol());}}
+        assert!(text.contains("Keyboard shortcuts"));
+        assert_eq!(c.key_owner(),KeyOwner::Help);
+        assert!(text.contains("Up/Down scroll"));
+        assert!(!text.contains("Resize terminal or press Esc"));
+        let tiny=Rect::new(0,0,20,8);
+        let mut buf=ratatui::buffer::Buffer::empty(tiny);
+        c.render_agent(&mut buf,tiny);
+        assert_eq!(c.hit.aux,Rect::default());
+        assert_eq!(c.key_owner(),KeyOwner::HiddenModal);
     }
 }

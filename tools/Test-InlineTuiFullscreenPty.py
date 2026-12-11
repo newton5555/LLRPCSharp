@@ -2,7 +2,7 @@
 from pathlib import Path
 import os, threading, time
 from winpty import PtyProcess
-from inline_tui_test_screen import expect_ready
+from inline_tui_test_screen import expect_ready, shown_since
 
 ROOT=Path(__file__).resolve().parents[1]
 ARGS=[str(ROOT/"src/LlrpCli.Tui/target/debug/llrp-tui.exe"),str(ROOT/"src/LlrpCli.Host/bin/Debug/net10.0/LlrpCli.Host.dll")]
@@ -30,7 +30,7 @@ def run(disabled):
     def expect(needle,after=0,timeout=10):
         end=time.monotonic()+timeout
         while time.monotonic()<end:
-            if needle in transcript()[after:]:
+            if shown_since(transcript(), needle, after):
                 print("PASS:",needle,flush=True);return
             time.sleep(.05)
         raise AssertionError("Missing "+repr(needle)+" tail="+ascii(transcript()[-3500:]))

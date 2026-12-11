@@ -1,5 +1,25 @@
 """Small cursor-addressed ASCII assertion helper, not a full terminal emulator."""
+import re
 import time
+
+def painted_contains(data, needle):
+    """True when the needle is contiguous, or its words were painted with unchanged spaces skipped."""
+    if needle in data:
+        return True
+    stripped = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', data)
+    return ''.join(needle.split()) in ''.join(stripped.split())
+
+def shown(data, needle, rows=32, cols=120):
+    return painted_contains(data, needle) or needle in visible_text(data, rows, cols)
+
+def shown_since(data, needle, after=0, rows=32, cols=120):
+    if painted_contains(data[after:], needle):
+        return True
+    if needle not in visible_text(data, rows, cols):
+        return False
+    if after == 0:
+        return True
+    return needle not in visible_text(data[:after], rows, cols)
 
 def visible_text(data, rows=32, cols=120):
     # Reconstruct cursor-addressed terminal cells for this ASCII footer assertion.

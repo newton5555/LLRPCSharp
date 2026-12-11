@@ -6,7 +6,7 @@ import subprocess
 import threading
 import time
 from winpty import PtyProcess
-from inline_tui_test_screen import expect_ready,visible_text
+from inline_tui_test_screen import expect_ready, shown, shown_since, visible_text
 
 ROOT=Path(__file__).resolve().parents[1]
 EXE=ROOT/"src/LlrpCli.Tui/target/debug/llrp-tui.exe"
@@ -40,7 +40,7 @@ def drain():
 def expect(needle,timeout=15,after=0):
     deadline=time.monotonic()+timeout
     while time.monotonic()<deadline:
-        if needle in transcript()[after:]:
+        if shown_since(transcript(), needle, after):
             print("PASS:",needle,flush=True)
             return
         time.sleep(.05)
@@ -70,7 +70,7 @@ try:
     time.sleep(.25)
     pty.write(f" 127.0.0.1 {port}\r")
     expect("SDK connected:")
-    assert "Unknown SDK command" not in transcript(), "Incomplete candidate submitted"
+    assert not shown(transcript(), "Unknown SDK command"), "Incomplete candidate submitted"
     print("PASS: incomplete candidate accepted without dispatch",flush=True)
     pty.write("caps\r")
     expect("Reader capabilities")
@@ -112,7 +112,7 @@ try:
     pty.write("\x1b[D")
     expect("> Yes, continue",after=checkpoint)
     time.sleep(.25)
-    assert "gpo.set: verified" not in transcript()[checkpoint:], "Selection dispatched automatically"
+    assert not shown(transcript()[checkpoint:], "gpo.set: verified"), "Selection dispatched automatically"
     pty.write("\r")
     expect("gpo.set: verified",after=checkpoint)
     pty.write("rospec list\r")
@@ -213,7 +213,7 @@ try:
     pty.write("t")
     expect("Sampled EPC selected",after=checkpoint)
     expect_ready(transcript,"tag read-tid epc:"+EPC)
-    assert "Tag read-tid:" not in transcript()[checkpoint:]
+    assert not shown(transcript()[checkpoint:], "Tag read-tid:")
     # Unsubmitted TID draft must survive a write shortcut.
     pty.write("\x1b[15~")
     expect_ready(transcript,"RFID Monitor | live sample")
@@ -233,7 +233,7 @@ try:
     pty.write("w")
     expect("Sampled EPC selected",after=checkpoint)
     expect_ready(transcript,"tag write epc:"+EPC)
-    assert "Tag write:" not in transcript()[checkpoint:]
+    assert not shown(transcript()[checkpoint:], "Tag write:")
     pty.write("\x03")
     time.sleep(.25)
     pty.write("\x1b[15~")
@@ -246,7 +246,7 @@ try:
     checkpoint=len(transcript())
     pty.write("w")
     time.sleep(.35)
-    assert "Sampled EPC selected" not in transcript()[checkpoint:]
+    assert not shown(transcript()[checkpoint:], "Sampled EPC selected")
     expect_ready(transcript,"EPC clipped",32,32)
     pty.setwinsize(32,120)
     time.sleep(.5)
@@ -254,7 +254,7 @@ try:
     pty.write("r")
     expect("Sampled EPC selected",after=checkpoint)
     expect_ready(transcript,"tag read epc:"+EPC)
-    assert "Tag read: SUCCESS" not in transcript()[checkpoint:]
+    assert not shown(transcript()[checkpoint:], "Tag read: SUCCESS")
     pty.write("\x03")
     time.sleep(.25)
     print("PASS: monitor Read/TID/write drafts only, clipped target blocked, existing draft preserved",flush=True)
@@ -275,7 +275,7 @@ try:
     pty.write("\r")
     expect("Sampled EPC selected",after=checkpoint)
     time.sleep(.2)
-    assert "Tag read: SUCCESS" not in transcript()[checkpoint:], "Tag picker executed read automatically"
+    assert not shown(transcript()[checkpoint:], "Tag read: SUCCESS"), "Tag picker executed read automatically"
     pty.write("--bank epc --word 2 --count 1 --timeout 5\r")
     expect("Tag read: SUCCESS")
     expect("Data: 3008")

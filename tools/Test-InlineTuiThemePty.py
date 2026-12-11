@@ -1,7 +1,7 @@
 from pathlib import Path
 import os,threading,time,tempfile
 from winpty import PtyProcess
-from inline_tui_test_screen import expect_ready
+from inline_tui_test_screen import expect_ready, shown, shown_since
 ROOT=Path(__file__).resolve().parents[1]
 # Explicit test capability, independent of the remote host's terminal profile.
 os.environ.pop("NO_COLOR",None)
@@ -27,7 +27,7 @@ def transcript():
 def expect(needle,after=0,timeout=8):
     end=time.monotonic()+timeout
     while time.monotonic()<end:
-        if needle in transcript()[after:]:
+        if shown_since(transcript(), needle, after):
             print("PASS:",needle,flush=True);return
         time.sleep(.025)
     raise AssertionError("Missing "+repr(needle)+" tail="+ascii(transcript()[-2400:]))
@@ -39,12 +39,12 @@ try:
         pty.write(command+"\r")
         expect("Interactive theme switching removed",after=checkpoint)
         assert preference.read_text().strip()=="grokday"
-    assert "Theme picker" not in transcript()
+    assert not shown(transcript(), "Theme picker")
     pty.write("status\r")
     expect("SIMULATED host; inventory=False; frames=False")
     pty.write("exit\r")
     expect("LLRP console exited.")
-    assert "\x1b[3J" not in transcript() and "\x1b[?1049h" not in transcript()
+    data=transcript();assert "\x1b[3J" not in data and data.count("\x1b[?1049h")==data.count("\x1b[?1049l")
     print("PASS: retired theme commands local, old preference untouched",flush=True)
 
 finally:

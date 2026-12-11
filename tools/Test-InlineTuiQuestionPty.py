@@ -2,7 +2,7 @@
 from pathlib import Path
 import os,threading,time
 from winpty import PtyProcess
-from inline_tui_test_screen import expect_ready
+from inline_tui_test_screen import expect_ready, shown, shown_since
 ROOT=Path(__file__).resolve().parents[1]
 env=os.environ.copy()
 env.update(LLRP_TUI_THEME_FILE="",LLRP_TUI_THEME="groknight")
@@ -21,7 +21,7 @@ def transcript():
 def expect(needle,after=0,timeout=12):
     end=time.monotonic()+timeout
     while time.monotonic()<end:
-        if needle in transcript()[after:]:
+        if shown_since(transcript(), needle, after):
             print("PASS:",needle,flush=True);return
         time.sleep(.05)
     raise AssertionError("Missing "+repr(needle)+" tail="+ascii(transcript()[-2500:]))
@@ -35,7 +35,7 @@ try:
     expect("Parameter question - draft only")
     key("99")
     key("\x1b")
-    assert "Exact roundtrip: yes" not in transcript()
+    assert not shown(transcript(), "Exact roundtrip: yes")
     checkpoint=len(transcript())
     key("\x1bOS")
     expect("Parameter question - draft only",after=checkpoint)
@@ -43,11 +43,11 @@ try:
     pty.setwinsize(8,20)
     time.sleep(.6)
     key("\r")
-    assert "Exact roundtrip: yes" not in transcript()
+    assert not shown(transcript(), "Exact roundtrip: yes")
     pty.setwinsize(32,120)
     time.sleep(.6)
     key("\r")
-    assert "Exact roundtrip: yes" not in transcript()
+    assert not shown(transcript(), "Exact roundtrip: yes")
     expect_ready(transcript,"protocol encode get-rospecs --message-id 42")
     key("\r")
     expect("Exact roundtrip: yes")
@@ -70,7 +70,7 @@ try:
     key("\x1b")
     key("exit\r")
     expect("LLRP console exited.")
-    assert "\x1b[3J" not in transcript() and "\x1b[?1049h" not in transcript()
+    data=transcript();assert "\x1b[3J" not in data and data.count("\x1b[?1049h")==data.count("\x1b[?1049l")
     print("PASS: F4, cancellation, hidden answer blocked, draft-only insert, explicit submit",flush=True)
 finally:
     try:pty.close(force=True)

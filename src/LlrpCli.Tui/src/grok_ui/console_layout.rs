@@ -82,6 +82,54 @@ impl ConsoleDemand {
     }
 }
 
+/// Rows at or below this height drop the optional gap, matching `agent::SHORT_TERMINAL_ROWS`.
+pub const SHORT_TERMINAL_ROWS: u16 = 16;
+/// Scrollback floor from `AgentViewLayout`. The only `Min` constraint.
+pub const SCROLLBACK_MIN_ROWS: u16 = 5;
+
+/// The LLRP subset of `AgentViewLayout`: top status, flexible scrollback, optional turn status, pinned prompt, bottom shortcuts.
+/// Dialogs are not rows. They are painted later by `modal_window::render`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AgentFrame {
+    pub status_bar: Rect,
+    pub scrollback: Rect,
+    pub turn_status: Rect,
+    pub prompt: Rect,
+    pub shortcuts: Rect,
+}
+pub fn agent_frame(area: Rect, prompt_height: u16, turn_status: bool) -> AgentFrame {
+    if area.width < 12 || area.height < 5 { return AgentFrame::default(); }
+    let prompt_gap = u16::from(!turn_status && area.height > SHORT_TERMINAL_ROWS);
+    let status_gap = u16::from(area.height > SHORT_TERMINAL_ROWS);
+    let mut constraints = vec![
+        Constraint::Length(1),
+        Constraint::Length(status_gap),
+        Constraint::Min(SCROLLBACK_MIN_ROWS),
+    ];
+    if turn_status {
+        constraints.push(Constraint::Length(1));
+        constraints.push(Constraint::Length(1));
+    }
+    if prompt_gap > 0 { constraints.push(Constraint::Length(prompt_gap)); }
+    constraints.push(Constraint::Length(prompt_height.max(3)));
+    constraints.push(Constraint::Length(1));
+    let chunks = Layout::vertical(constraints).split(area);
+    let mut chunks = chunks.iter().copied();
+    let status_bar = chunks.next().unwrap_or_default();
+    chunks.next();
+    let scrollback = chunks.next().unwrap_or_default();
+    let turn_status = if turn_status {
+        chunks.next();
+        chunks.next().unwrap_or_default()
+    } else {
+        Rect::default()
+    };
+    if prompt_gap > 0 { chunks.next(); }
+    let prompt = chunks.next().unwrap_or_default();
+    let shortcuts = chunks.next().unwrap_or_default();
+    AgentFrame { status_bar, scrollback, turn_status, prompt, shortcuts }
+}
+
 /// Grok-style horizontal padding. Compact/narrow terminals reclaim both cells.
 pub fn content_area(area:Rect)->Rect {
     if area.width>=40 { Rect::new(area.x+1,area.y,area.width-2,area.height) } else { area }
@@ -192,4 +240,23 @@ mod tests{
             assert!(text.contains("DATA LOSS")||text.contains("loss U42 D2")||text.contains("untracked 42 / dropped 2"));
         }
     }
+    #[test]fn agent_frame_pins_the_prompt_above_the_shortcuts(){
+        let idle=agent_frame(Rect::new(0,0,80,40),3,false);
+        let busy=agent_frame(Rect::new(0,0,80,40),3,true);
+        assert_eq!(idle.status_bar,Rect::new(0,0,80,1));
+        assert!(idle.scrollback.height>=SCROLLBACK_MIN_ROWS);
+        assert_eq!(idle.prompt.height,3);
+        assert_eq!(idle.shortcuts,Rect::new(0,39,80,1));
+        assert_eq!(idle.prompt.bottom(),idle.shortcuts.y);
+        assert_eq!(idle.prompt.y,idle.scrollback.bottom()+1);
+        assert_eq!(busy.prompt.height,3);
+        assert_eq!(busy.shortcuts.y,39);
+        assert_eq!(busy.turn_status.height,1);
+        assert!(busy.turn_status.y<busy.prompt.y);
+        assert_eq!(agent_frame(Rect::new(0,0,20,10),3,false).prompt_gap_absent(),true);
+    }
+}
+impl AgentFrame {
+    #[cfg(test)]
+    fn prompt_gap_absent(self)->bool { self.prompt.y==self.scrollback.bottom() }
 }

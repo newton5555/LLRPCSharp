@@ -10,7 +10,7 @@ import tempfile
 import threading
 import time
 from winpty import PtyProcess
-from inline_tui_test_screen import expect_ready
+from inline_tui_test_screen import expect_ready, shown_since
 
 PACKAGE=Path(sys.argv[1]).resolve()
 K=ctypes.WinDLL("kernel32",use_last_error=True)
@@ -73,7 +73,7 @@ def run(exe,cwd,sim,abrupt=False):
     def expect(needle,after=0):
         end=time.monotonic()+15
         while time.monotonic()<end:
-            if needle in transcript()[after:]:return
+            if shown_since(transcript(), needle, after):return
             time.sleep(.025)
         raise AssertionError("Missing "+repr(needle)+" tail="+ascii(transcript()[-1800:]))
     h=None
@@ -91,7 +91,7 @@ def run(exe,cwd,sim,abrupt=False):
             p.write("exit\r")
             expect("LLRP console exited.")
             assert K.WaitForSingleObject(h,10000)==0,"Host survived normal frontend exit"
-            assert "\x1b[?1049h" not in transcript()
+            data=transcript();assert data.count("\x1b[?1049h")==data.count("\x1b[?1049l")
             print("PASS: status, exit acknowledgement, exact Host process exited",flush=True)
     finally:
         if h:K.CloseHandle(h)

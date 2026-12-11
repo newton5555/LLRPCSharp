@@ -4,7 +4,7 @@ import socket
 import threading
 import time
 from winpty import PtyProcess
-from inline_tui_test_screen import expect_ready, visible_text
+from inline_tui_test_screen import expect_ready, shown, shown_since, visible_text
 
 ROOT = Path(__file__).resolve().parents[1]
 EXE = ROOT / "src/LlrpCli.Tui/target/debug/llrp-tui.exe"
@@ -52,7 +52,7 @@ with socket.socket() as listener:
     def expect(needle, after=0, timeout=8):
         until = time.monotonic() + timeout
         while time.monotonic() < until:
-            if needle in transcript()[after:]:
+            if shown_since(transcript(), needle, after):
                 print("PASS:", needle, flush=True)
                 return
             time.sleep(0.025)
@@ -77,14 +77,14 @@ with socket.socket() as listener:
         expect("Current operation still running; draft retained.")
         pty.write("\x1b")
         expect_visible("Press Ctrl+C to cancel", timeout=2)
-        assert "SDK operation cancelled" not in transcript(), "Esc cancelled the operation"
+        assert not shown(transcript(), "SDK operation cancelled"), "Esc cancelled the operation"
         pty.write("\x10")
         expect("Command palette")
         pty.write("\x03")
         expect("SDK operation cancelled or timed out",timeout=4)
         expect("Cancelled or timed out |",timeout=4)
         time.sleep(.3)
-        assert "SDK disconnected" not in transcript(), "Draft ran without explicit Enter"
+        assert not shown(transcript(), "SDK disconnected"), "Draft ran without explicit Enter"
         checkpoint = len(transcript())
         pty.write("\r")
         expect("SDK disconnected", after=checkpoint)

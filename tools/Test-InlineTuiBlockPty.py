@@ -2,7 +2,7 @@
 from pathlib import Path
 import threading,time,os
 from winpty import PtyProcess
-from inline_tui_test_screen import expect_ready
+from inline_tui_test_screen import expect_ready, shown_since
 ROOT=Path(__file__).resolve().parents[1]
 os.environ["LLRP_TUI_NO_SYSTEM_CLIPBOARD"]="1"
 pty=PtyProcess.spawn([str(ROOT/"src/LlrpCli.Tui/target/debug/llrp-tui.exe"),str(ROOT/"src/LlrpCli.Host/bin/Debug/net10.0/LlrpCli.Host.dll")],cwd=str(ROOT),dimensions=(32,120))
@@ -21,7 +21,7 @@ def transcript():
 def expect(needle,after=0,timeout=8):
     end=time.monotonic()+timeout
     while time.monotonic()<end:
-        if needle in transcript()[after:]:
+        if shown_since(transcript(), needle, after):
             print("PASS:",needle,flush=True);return
         time.sleep(.05)
     raise AssertionError("Missing "+repr(needle)+" tail="+ascii(transcript()[-2500:]))
@@ -63,7 +63,7 @@ try:
     expect("SIMULATED host; inventory=False; frames=False",after=checkpoint)
     pty.write("exit\r")
     expect("LLRP console exited.")
-    assert "\x1b[3J" not in transcript() and "\x1b[?1049h" not in transcript()
+    data=transcript();assert "\x1b[3J" not in data and data.count("\x1b[?1049h")==data.count("\x1b[?1049l")
     print("PASS: viewer closes without modifying native scrollback or dispatching keys",flush=True)
 finally:
     try:pty.close(force=True)

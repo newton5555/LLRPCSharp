@@ -2,7 +2,7 @@
 from pathlib import Path
 import os,threading,time
 from winpty import PtyProcess
-from inline_tui_test_screen import expect_ready,visible_text
+from inline_tui_test_screen import expect_ready, shown, visible_text
 ROOT=Path(__file__).resolve().parents[1]
 ARGS=[str(ROOT/"src/LlrpCli.Tui/target/debug/llrp-tui.exe"),str(ROOT/"src/LlrpCli.Host/bin/Debug/net10.0/LlrpCli.Host.dll")]
 def run(sdk):
@@ -31,14 +31,14 @@ def run(sdk):
             expect_ready(transcript,"llrp --sim")
             key("\x1b[17~")
             expect_ready(transcript,"reader connect")
-            assert "SDK connected" not in transcript()
+            assert not shown(transcript(), "SDK connected")
             key("\x03")
             key("status\r")
             expect_ready(transcript,"SDK disconnected")
         else:
             key("\x1b[19~")
             expect_ready(transcript,"inventory start")
-            assert "SIM inventory started" not in transcript()
+            assert not shown(transcript(), "SIM inventory started")
             key("\r")
             expect_ready(transcript,"SIM inventory started")
             key("inventory stop\r")

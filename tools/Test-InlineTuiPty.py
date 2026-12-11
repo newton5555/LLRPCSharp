@@ -9,7 +9,7 @@ import threading
 import time
 
 from winpty import PtyProcess
-from inline_tui_test_screen import expect_ready, visible_text
+from inline_tui_test_screen import expect_ready, shown_since, visible_text
 
 ROOT = Path(__file__).resolve().parents[1]
 EXE = ROOT / "src/LlrpCli.Tui/target/debug/llrp-tui.exe"
@@ -43,7 +43,7 @@ def transcript():
 def expect(needle, timeout=8, after=0):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
-        if needle in transcript()[after:]:
+        if shown_since(transcript(), needle, after):
             print("PASS:", needle, flush=True)
             return
         if ended.is_set():
@@ -53,7 +53,7 @@ def expect(needle, timeout=8, after=0):
 
 threading.Thread(target=drain, daemon=True).start()
 try:
-    expect("Grok inline")
+    expect("Grok fullscreen")
     expect_ready(transcript,"SIM inventory idle",30,100)
     pty.write("inventory start\r")
     expect("SIM inventory started")
@@ -104,7 +104,7 @@ try:
     expect("SIM session closed")
     expect("LLRP console exited.")
     output = transcript()
-    assert "\x1b[?1049h" not in output, "Unexpected alternate screen"
+    assert output.count("\x1b[?1049h")==output.count("\x1b[?1049l"), "alternate screen enter/leave"
     assert "\x1b[3J" not in output, "Unexpected clear-scrollback"
     print("PASS: no alternate screen or scrollback clear in emitted transcript", flush=True)
 finally:

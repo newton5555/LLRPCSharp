@@ -134,6 +134,8 @@ pub mod composer;
 pub mod activity;
 pub mod confirmation;
 pub mod console_layout;
+pub mod popup;
+pub mod modal_window;
 
 #[allow(dead_code,unused_imports)]
 mod search;
