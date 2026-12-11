@@ -21,6 +21,45 @@ pub struct Palette{
     tag_mode:Option<TagDraftKind>,
 }
 pub enum Outcome{Stay,Close,Choose(String)}
+// Adapt the grouped list used by Grok's command/shortcut pickers. The
+// actual command string remains authoritative; category/label are presentation.
+const GROUPS:[&str;8]=["Reader","Inventory","Tag Access","Configuration","Resources & Plans","Protocol & Diagnostics","Console","Other"];
+fn group(command:&str)->usize{
+    match command.split_whitespace().next().unwrap_or(""){
+        "reader"|"connect"|"disconnect"|"caps"|"status"=>0,
+        "inventory"=>1,
+        "tag"|"/tags"=>2,
+        "configuration"|"gpi"|"gpo"=>3,
+        "rospec"|"accessspec"|"plan"=>4,
+        "protocol"|"frame"|"frames"|"diagnostics"|"expert"=>5,
+        c if c.starts_with('/')||matches!(c,"help"|"exit"|"quit")=>6,
+        _=>7,
+    }
+}
+fn command_label(command:&str)->String{
+    match command{
+        "connect"|"reader connect"=>"Connect reader".into(),
+        "disconnect"|"reader disconnect"=>"Disconnect reader".into(),
+        "caps"|"reader caps"=>"Reader capabilities".into(),
+        "status"|"reader status"=>"Reader status".into(),
+        "/commands"=>"Commands".into(),
+        "/keys"=>"Keyboard shortcuts".into(),
+        "/history"=>"Command history".into(),
+        "/find"=>"Search output".into(),
+        "/tags"=>"Choose tag for read".into(),
+        "/tags write"=>"Choose tag for write".into(),
+        "/tree"=>"Parameter tree".into(),
+        "/confirm"=>"Prepare confirmation".into(),
+        "/dismiss-confirmation"=>"Dismiss confirmation".into(),
+        other=>{
+            let mut text=other.trim_start_matches('/').replace('-', " ");
+            if let Some(first)=text.get_mut(..1){first.make_ascii_uppercase();}
+            text
+        }
+    }
+}
+#[derive(Clone,Copy)]
+enum DisplayRow{Header(usize),Item(usize)}
 fn config()->PickerConfig<'static>{
     PickerConfig{title:Some("Commands"),show_search_hint:false,expandable:false,esc_clears_query:false,
         non_selectable:&[],non_selectable_clickable:&[],tabs:None,active_tab:0,filter_label:None,filter_key_hint:None,filter_active:false,
@@ -39,6 +78,10 @@ impl Palette{
         entries.push(Entry{command:"/tree".into(),description:"Browse latest typed parameter tree snapshot".into()});
         entries.push(Entry{command:"/confirm".into(),description:"Prepare current confirmation draft; does not execute".into()});
         entries.push(Entry{command:"/dismiss-confirmation".into(),description:"Hide current confirmation helper".into()});
+        // Stable order within categories retains Host order and canonical command identity.
+        let mut seen=std::collections::BTreeSet::new();
+        entries.retain(|e|seen.insert(e.command.clone()));
+        entries.sort_by_key(|e|group(&e.command));
         let filtered=(0..entries.len()).collect();
         Self{state:PickerState::input_active(),entries,filtered,tag_mode:None}
     }
@@ -71,7 +114,7 @@ impl Palette{
         pattern.reparse(0,query,CaseMatching::Smart,Normalization::Smart,false);
         let mut scores=Vec::new();
         for (i,e) in self.entries.iter().enumerate(){
-            let text=Utf32String::from(format!("{} {}",e.command,e.description).as_str());
+            let text=Utf32String::from(format!("{} {} {} {}",e.command,e.description,command_label(&e.command),GROUPS[group(&e.command)]).as_str());
             if let Some(score)=pattern.score(std::slice::from_ref(&text),&mut matcher){scores.push((i,score));}
         }
         scores.sort_by(|a,b|b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -123,7 +166,78 @@ impl Palette{
     /// List only. The modal window already drew the border, title, close button, and footer.
     pub fn draw_in_modal(&mut self,buf:&mut Buffer,content:Rect,close:Rect,theme:&Theme)->Option<(u16,u16)>{
         self.state.hit_areas=None;
-        self.paint_entries(buf,content,close,theme,false)
+        if self.tag_mode.is_some(){self.paint_entries(buf,content,close,theme,false)}
+        else{self.paint_grouped(buf,content,close,theme)}
+    }
+    /// The picker indices stay logical even when visual category headings
+    /// consume additional rows. A heading is never a selectable/clickable item.
+    fn display_rows(&self)->Vec<DisplayRow>{
+        if !self.state.query().is_empty(){
+            return (0..self.filtered.len()).map(DisplayRow::Item).collect();
+        }
+        let mut rows=Vec::new();
+        for g in 0..GROUPS.len(){
+            let items=self.filtered.iter().enumerate().filter(|(_,i)|group(&self.entries[**i].command)==g).map(|(i,_)|i).collect::<Vec<_>>();
+            if !items.is_empty(){
+                rows.push(DisplayRow::Header(g));
+                rows.extend(items.into_iter().map(DisplayRow::Item));
+            }
+        }
+        rows
+    }
+    fn paint_grouped(&mut self,buf:&mut Buffer,content:Rect,close:Rect,theme:&Theme)->Option<(u16,u16)>{
+        if content.width<24||content.height<4{return None;}
+        let search=Rect::new(content.x,content.y,content.width,1);
+        let query_width=content.width.saturating_sub(20) as usize;
+        let view=self.state.query_viewport(query_width);
+        let query=self.state.query().get(view.visible_byte_range).unwrap_or("");
+        buf.set_string(content.x,content.y," search: ",theme.muted());
+        buf.set_stringn(content.x+9,content.y,query,query_width,theme.primary());
+        let count=format!("{}/{}",self.filtered.len(),self.entries.len());
+        buf.set_string(content.right().saturating_sub(count.width() as u16+1),content.y,count,theme.muted());
+        let line=if super::terminal_caps::TerminalCaps::detect().ascii{"-"}else{"\u{2500}"};
+        buf.set_string(content.x,content.y+1,line.repeat(content.width as usize),theme.muted());
+        let visual=self.display_rows();
+        let height=content.height.saturating_sub(3) as usize;
+        let selected_visual=visual.iter().position(|r|matches!(r,DisplayRow::Item(i) if *i==self.state.selected)).unwrap_or(0);
+        let start=self.state.scroll_offset.unwrap_or_else(||compute_scroll_offset(selected_visual,visual.len(),height,0)).min(visual.len().saturating_sub(height));
+        self.state.scroll_offset=Some(start);
+        let width=content.width.saturating_sub(if visual.len()>height{2}else{0});
+        let mut item_rects=Vec::new();
+        let mut entry_indices=Vec::new();
+        for (offset,row) in visual.iter().skip(start).take(height).enumerate(){
+            let y=content.y+3+offset as u16;
+            let rect=Rect::new(content.x,y,width,1);
+            match *row{
+                DisplayRow::Header(g)=>{
+                    let heading=format!(" {} ",GROUPS[g]);
+                    buf.set_stringn(rect.x,y,&heading,width as usize,theme.primary().add_modifier(Modifier::BOLD));
+                    let n=heading.width().min(width as usize) as u16;
+                    buf.set_string(rect.x+n,y,line.repeat(width.saturating_sub(n) as usize),theme.muted());
+                }
+                DisplayRow::Item(i)=>{
+                    let e=&self.entries[self.filtered[i]];
+                    let selected=i==self.state.selected;
+                    let hovered=self.state.hovered==Some(i)&&!selected;
+                    let base=theme.primary().bg(theme.bg_base);
+                    buf.set_style(rect,base);
+                    let key=truncate_str(&e.command,(width as usize/2).max(1));
+                    let label=truncate_str(&command_label(&e.command),(width as usize).saturating_sub(key.width()+5));
+                    let marker=if super::terminal_caps::TerminalCaps::detect().ascii{"* "}else{"\u{25c6} "};
+                    buf.set_stringn(rect.x+1,y,format!("{marker}{label}"),width.saturating_sub(1) as usize,base);
+                    buf.set_string(rect.right().saturating_sub(key.width() as u16+1),y,key,theme.muted());
+                    if selected{buf.set_style(rect,theme.selection_overlay());}
+                    else if hovered{buf.set_style(rect,theme.hover_overlay());}
+                    item_rects.push(rect);entry_indices.push(i);
+                }
+            }
+        }
+        if visual.len()>height{
+            super::render_scrollbar_styled(buf,Some(Rect::new(content.right()-1,content.y+3,1,height as u16)),visual.len().min(u16::MAX as usize) as u16,height as u16,start.min(u16::MAX as usize) as u16,Style::default().bg(theme.bg_dark),Style::default().fg(theme.gray_dim).bg(theme.bg_dark));
+        }
+        if visual.is_empty(){buf.set_stringn(content.x,content.y+3," No matching commands",content.width as usize,theme.muted());}
+        self.state.hit_areas=Some(PickerHitAreas{close_button:close,search_bar:search,item_rects,entry_indices,tab_rects:vec![],filter_rect:None});
+        Some((content.x+9+view.cursor_display_column.min(query_width.saturating_sub(1)) as u16,content.y))
     }
     fn paint_entries(&mut self,buf:&mut Buffer,content:Rect,close:Rect,theme:&Theme,footer:bool)->Option<(u16,u16)>{
         let search=Rect::new(content.x,content.y,content.width,1);
@@ -200,7 +314,7 @@ mod tests{
     }
     #[test]fn wheel_scrolled_hidden_selection_requires_reveal_before_accept(){
         use crossterm::event::{MouseEvent,MouseEventKind};
-        let cmds=(0..30).map(|i|format!("command {i:02}")).collect::<Vec<_>>();
+        let cmds=(0..30).map(|i|format!("reader command {i:02}")).collect::<Vec<_>>();
         let mut p=Palette::new(&cmds,&BTreeMap::new());
         let a=Rect::new(0,0,80,14);
         paint(&mut p,a);
@@ -209,7 +323,17 @@ mod tests{
         assert!(!p.state.hit_areas.as_ref().unwrap().entry_indices.contains(&0));
         assert!(matches!(p.handle(&key(KeyCode::Enter)),Outcome::Stay));
         paint(&mut p,a);
-        assert!(matches!(p.handle(&key(KeyCode::Enter)),Outcome::Choose(ref c) if c=="command 00"));
+        assert!(matches!(p.handle(&key(KeyCode::Enter)),Outcome::Choose(ref c) if c=="reader command 00"));
+    }
+    #[test]fn grouped_headings_never_become_picker_targets(){
+        let mut p=Palette::new(&["inventory start".into(),"status".into()],&BTreeMap::new());
+        let area=Rect::new(0,0,80,24);
+        let mut b=Buffer::empty(area);
+        p.draw_in_modal(&mut b,area,Rect::default(),&Theme::groknight());
+        let hit=p.state.hit_areas.as_ref().unwrap();
+        assert!(hit.item_rects.iter().all(|r|r.y!=3));
+        assert_eq!(p.selected_command(),Some("status"));
+        assert!(matches!(p.handle(&key(KeyCode::Enter)),Outcome::Choose(ref c) if c=="status"));
     }
     #[test]fn catalog_refresh_preserves_identity_but_requires_repaint(){
         let mut p=Palette::new(&["status".into(),"inventory start".into()],&BTreeMap::new());
