@@ -6,7 +6,7 @@ pub enum Modal {
     None,
     Palette(Palette),
     Question(super::question::Question),
-    Help(usize),
+    Help(super::shortcuts::Help),
     Output(OutputPane),
 }
 impl Modal{
@@ -16,7 +16,7 @@ impl Modal{
             Self::None=>return true,
             Self::Palette(_)=>(24,7),
             Self::Question(_)=>(32,6),
-            Self::Help(_)=>(24,2),
+            Self::Help(_)=>(24,4),
             Self::Output(p)=>if p.viewing_block(){(20,4)}else{(16,3)},
         };
         area.width>=w&&area.height>=h
@@ -33,8 +33,8 @@ impl Modal{
     pub fn palette_mut(&mut self)->Option<&mut Palette>{if let Self::Palette(p)=self{Some(p)}else{None}}
     pub fn output(&self)->Option<&OutputPane>{if let Self::Output(p)=self{Some(p)}else{None}}
     pub fn output_mut(&mut self)->Option<&mut OutputPane>{if let Self::Output(p)=self{Some(p)}else{None}}
-    pub fn help(&self)->Option<usize>{if let Self::Help(n)=self{Some(*n)}else{None}}
-    pub fn help_mut(&mut self)->Option<&mut usize>{if let Self::Help(n)=self{Some(n)}else{None}}
+    pub fn help(&self)->Option<&super::shortcuts::Help>{if let Self::Help(n)=self{Some(n)}else{None}}
+    pub fn help_mut(&mut self)->Option<&mut super::shortcuts::Help>{if let Self::Help(n)=self{Some(n)}else{None}}
 }
 #[cfg(test)]
 mod tests{
@@ -45,9 +45,9 @@ mod tests{
         let mut modal=Modal::default();
         modal.open(Modal::Palette(Palette::new(&[],&std::collections::BTreeMap::new())),&mut c);
         assert!(modal.palette().is_some());
-        modal.open(Modal::Help(0),&mut c);
+        modal.open(Modal::Help(Default::default()),&mut c);
         assert!(modal.palette().is_none());
-        assert_eq!(modal.help(),Some(0));
+        assert!(modal.help().is_some());
         assert!(modal.active());
         modal.close();
         assert!(!modal.active());
@@ -60,7 +60,7 @@ mod tests{
         c.key(KeyEvent::new(KeyCode::Char('r'),KeyModifiers::CONTROL),&[],&std::collections::BTreeMap::new(),true);
         assert!(c.history.is_active());
         let mut modal=Modal::default();
-        modal.open(Modal::Help(0),&mut c);
+        modal.open(Modal::Help(Default::default()),&mut c);
         assert!(!c.history.is_active());
         assert_eq!(c.editor.text(),"draft");
     }

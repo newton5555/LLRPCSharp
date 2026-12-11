@@ -245,8 +245,8 @@ impl ReaderConsole {
             (p.modal_title(),p.modal_footer().to_owned(),grok_ui::modal_window::ModalSizing::commands(),hovered)
         }else if self.modal.question().is_some(){
             ("Parameter",format!("{nav} | Enter insert | Esc cancel"),grok_ui::modal_window::ModalSizing::shortcuts(),hovered)
-        }else if self.modal.help().is_some(){
-            ("Keyboard shortcuts","Up/Down scroll | Esc close".into(),grok_ui::modal_window::ModalSizing::shortcuts(),hovered)
+        }else if let Some(help)=self.modal.help(){
+            ("Keyboard shortcuts",help.footer().into(),grok_ui::modal_window::ModalSizing::shortcuts(),hovered)
         }else{
             ("scrollback (snapshot)","Esc close".to_owned(),grok_ui::modal_window::ModalSizing::wide(),hovered)
         }
@@ -527,7 +527,7 @@ impl ReaderConsole {
                 if self.modal.usable(frame.content){
                     output_cursor=if let Some(p)=self.modal.palette_mut(){p.draw_in_modal(buf,frame.content,frame.close,&theme)}
                     else if let Some(q)=self.modal.question_mut(){q.draw(buf,frame.content,&theme)}
-                    else if let Some(offset)=self.modal.help(){shortcuts::draw_help(buf,frame.content,offset,&theme,false);None}
+                    else if let Some(help)=self.modal.help_mut(){help.draw(buf,frame.content,&theme,false)}
                     else{
                         let cursor=self.modal.output_mut().and_then(|p|p.draw(buf,frame.content,&theme));
                         if self.modal.output().is_some(){self.hit.output=frame.content;}
@@ -536,7 +536,7 @@ impl ReaderConsole {
                 }
             }
         }
-        if owner.composer(){cursor}else if matches!(owner,KeyOwner::Picker|KeyOwner::Question|KeyOwner::Output|KeyOwner::OutputSearch|KeyOwner::BlockViewer){output_cursor}else{None}
+        if owner.composer(){cursor}else if matches!(owner,KeyOwner::Picker|KeyOwner::Question|KeyOwner::Help|KeyOwner::Output|KeyOwner::OutputSearch|KeyOwner::BlockViewer){output_cursor}else{None}
     }
     fn draw(&mut self,t:&mut Term)->Result<()> {
         if let Some(mut screen)=self.fullscreen.take(){
@@ -631,7 +631,7 @@ impl ReaderConsole {
         let cursor = {
             if plan.show_welcome{self.hit.welcome=welcome::draw(buf,regions.panel,&self.theme,self.sdk,self.welcome_hovered,self.caps.ascii);}
             if plan.show_confirmation{if let Some(card)=&mut self.confirmation_card{card.draw(buf,regions.panel,&self.theme);}}
-            let output_cursor=if !self.modal.usable(regions.panel){None}else if let Some(q)=self.modal.question_mut(){q.draw(buf,regions.panel,&self.theme)}else if let Some(p)=self.modal.palette_mut(){p.draw(buf,regions.panel,&self.theme)}else if let Some(offset)=self.modal.help(){shortcuts::draw_help(buf,regions.panel,offset,&self.theme,true);None}else{self.modal.output_mut().and_then(|p|p.draw(buf,regions.panel,&self.theme))};
+            let output_cursor=if !self.modal.usable(regions.panel){None}else if let Some(q)=self.modal.question_mut(){q.draw(buf,regions.panel,&self.theme)}else if let Some(p)=self.modal.palette_mut(){p.draw(buf,regions.panel,&self.theme)}else if let Some(help)=self.modal.help_mut(){help.draw(buf,regions.panel,&self.theme,true)}else{self.modal.output_mut().and_then(|p|p.draw(buf,regions.panel,&self.theme))};
             history_panel::render(buf,regions.history,&self.composer.history,&self.theme);
             if let Some(a)=self.activity.as_ref(){self.hit.stop=activity::draw(buf,regions.activity,a,&self.theme,self.caps.mouse);}
             prompt::draw_chrome(buf, regions.editor, title, info, &self.theme, owner.composer());
@@ -646,7 +646,7 @@ impl ReaderConsole {
                 }
             }
             completion::render_dropdown(buf, regions.menu, dropdown, &self.theme);
-            if owner.composer(){cursor}else if matches!(owner,KeyOwner::Picker|KeyOwner::Question|KeyOwner::Output|KeyOwner::OutputSearch|KeyOwner::BlockViewer){output_cursor}else{None}
+            if owner.composer(){cursor}else if matches!(owner,KeyOwner::Picker|KeyOwner::Question|KeyOwner::Help|KeyOwner::Output|KeyOwner::OutputSearch|KeyOwner::BlockViewer){output_cursor}else{None}
         };
         let mut footer=self.footer(owner,plan.show_confirmation);
         if owner==KeyOwner::BlockViewer&&self.can_enter_fullscreen()&&self.fullscreen_notice.is_none(){footer=format!("F3 fullscreen | {footer}");}
@@ -667,7 +667,7 @@ impl ReaderConsole {
             KeyOwner::HiddenModal=>"Resize terminal or press Esc to close panel",
             KeyOwner::Picker=>if self.modal.palette().is_some_and(|p|p.tag_kind().is_some()){"Filter EPC | Enter prepare draft | Esc close"}else{"Type to filter | Enter insert | Esc close"},
             KeyOwner::Question=>"Answer inserts value only | Enter insert | Esc cancel",
-            KeyOwner::Help=>"Up/Down scroll | Esc close",
+            KeyOwner::Help=>self.modal.help().map_or("Esc close",|help|help.footer()),
             KeyOwner::BlockViewer=>if let Some(notice)=self.fullscreen_notice{notice}else if self.modal.output().is_some_and(|p|p.search_composing()){"Type query | Enter accept | Esc dismiss"}else if self.modal.output().is_some_and(|p|p.viewing_tree()){"Up/Down nav | Space fold | p copy path | / search | Esc back"}else if self.modal.output().is_some_and(|p|p.has_historical_tree()){"t tree | r reflow | j/k nav | / search | Esc back"}else{"j/k nav | / search | f filter | v select | y copy | w wrap | Esc back"},
             KeyOwner::OutputSearch=>"Type query | Enter accept | Up/Down matches | Esc dismiss",
             KeyOwner::Output=>{
@@ -879,7 +879,7 @@ impl ReaderConsole {
             },
             W::Palette=>self.modal.open(Modal::Palette(Palette::new(&self.commands,&self.hints)),&mut self.composer),
             W::History=>{self.composer.key(crossterm::event::KeyEvent::new(crossterm::event::KeyCode::Char('r'),crossterm::event::KeyModifiers::CONTROL),&self.commands,&self.hints,true);},
-            W::Help=>self.modal.open(Modal::Help(0),&mut self.composer),
+            W::Help=>self.modal.open(Modal::Help(Default::default()),&mut self.composer),
         }
         self.dirty=true;Ok(())
     }
@@ -1061,6 +1061,10 @@ impl ReaderConsole {
             self.dirty=true;
             return Ok(false);
         }
+        if let Some(help)=self.modal.help_mut(){
+            if help.handle(&ev){self.modal.close();}
+            self.dirty=true;return Ok(false);
+        }
         match ev {
             Event::Resize(..) => { self.dirty = true; }
             Event::Paste(s) => {
@@ -1136,17 +1140,6 @@ impl ReaderConsole {
                         _=>{},
                     }
                 }
-                if let Some(offset)=self.modal.help_mut(){
-                    match k.code{
-                        KeyCode::Esc=>self.modal.close(),
-                        KeyCode::Up=>*offset=offset.saturating_sub(1),
-                        KeyCode::Down=>*offset=(*offset+1).min(shortcuts::help_len().saturating_sub(1)),
-                        KeyCode::PageUp=>*offset=offset.saturating_sub(8),
-                        KeyCode::PageDown=>*offset=(*offset+8).min(shortcuts::help_len().saturating_sub(1)),
-                        _=>{if shortcuts::global(k)==Some(Global::Help){self.modal.close();}}
-                    }
-                    self.dirty=true;return Ok(false);
-                }
                 // Search editing gets first refusal: '?' is a regex quantifier, not a palette shortcut here.
                 if matches!(owner,KeyOwner::OutputSearch|KeyOwner::BlockViewer){
                     if let Some(p)=self.modal.output_mut(){p.key(k,self.hit.output.height.saturating_sub(2) as usize);}
@@ -1166,7 +1159,7 @@ impl ReaderConsole {
                 if let Some(action)=global{
                     match action{
                         Global::Palette=>{self.modal.open(Modal::Palette(Palette::new(&self.commands,&self.hints)),&mut self.composer);},
-                        Global::Help=>{self.modal.open(Modal::Help(0),&mut self.composer);},
+                        Global::Help=>{self.modal.open(Modal::Help(Default::default()),&mut self.composer);},
                         _=>{}
                     }
                     self.dirty=true;return Ok(false);
@@ -1225,7 +1218,7 @@ impl ReaderConsole {
                         if text=="/dismiss-confirmation"{
                             self.confirmation_card=None;self.dirty=true;return Ok(false);
                         }
-                        if text=="/keys"{self.modal.open(Modal::Help(0),&mut self.composer);self.dirty=true;return Ok(false);}
+                        if text=="/keys"{self.modal.open(Modal::Help(Default::default()),&mut self.composer);self.dirty=true;return Ok(false);}
                         if text=="/tags"||text=="/tags write"{
                             if !self.sdk||self.endpoint.is_empty()||self.tags.is_empty(){
                                 self.record(t,"No connected SDK tag sample. Start inventory or observe tags first.",Color::Cyan)?;
@@ -1327,7 +1320,7 @@ mod tests {
         c.running_monitor=true;assert!(!c.can_enter_monitor());c.running_monitor=false;
         c.confirmation_card=grok_ui::confirmation::ConfirmationCard::new("inventory start",&"A".repeat(64),None,Instant::now());
         assert!(!c.can_enter_monitor());c.confirmation_card=None;
-        c.modal=Modal::Help(0);assert!(!c.can_enter_monitor());c.modal.close();
+        c.modal=Modal::Help(Default::default());assert!(!c.can_enter_monitor());c.modal.close();
         c.live_monitor=Some(LiveMonitor::default());
         let a=Rect::new(0,0,100,20);
         c.render_fullscreen(&mut ratatui::buffer::Buffer::empty(a),a);
@@ -1392,7 +1385,7 @@ mod tests {
         let mut c=ReaderConsole::new(true);
         c.hit.aux=Rect::new(0,0,80,16);
         c.cancel_hint=Some(Instant::now());
-        c.modal=Modal::Help(0);
+        c.modal=Modal::Help(Default::default());
         assert_eq!(c.footer(c.key_owner(),false),"Up/Down scroll | Esc close");
         c.confirmation_card=grok_ui::confirmation::ConfirmationCard::new("inventory start",&"A".repeat(64),None,Instant::now());
         assert!(c.footer(c.key_owner(),true).contains("Esc cancel"));
@@ -1434,7 +1427,7 @@ mod tests {
         c.composer.suggestions.dropdown.open=true;
         assert_eq!(c.key_owner(),KeyOwner::Completion);
         assert!(c.selection_hidden(c.key_owner()));
-        c.modal=Modal::Help(0);
+        c.modal=Modal::Help(Default::default());
         assert_eq!(c.key_owner(),KeyOwner::HiddenModal);
         assert_eq!(c.esc_step(c.key_owner()),EscStep::CloseHiddenModal);
         c.hit.aux=Rect::new(0,0,80,8);
@@ -1520,7 +1513,7 @@ mod tests {
         c.session_fullscreen=true;
         c.welcome_visible=false;
         c.composer.put("unfinished draft");
-        c.modal=Modal::Help(0);
+        c.modal=Modal::Help(Default::default());
         let area=Rect::new(0,0,100,32);
         c.render_agent(&mut ratatui::buffer::Buffer::empty(area),area);
         let close=c.hit.dialog_close.unwrap();
@@ -1553,7 +1546,7 @@ mod tests {
         let mut text=String::new();
         for y in area.y..area.bottom(){for x in area.x..area.right(){text.push_str(buf.cell((x,y)).unwrap().symbol());}}
         assert!(text.contains("command result"));
-        c.modal=Modal::Help(0);
+        c.modal=Modal::Help(Default::default());
         c.render_agent(&mut buf,area);
         assert_eq!(c.hit.editor,prompt);
         assert!(c.hit.aux.width>=24&&c.hit.aux.height>=2);
