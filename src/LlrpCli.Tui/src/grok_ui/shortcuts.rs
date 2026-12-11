@@ -20,28 +20,38 @@ pub fn footer(contexts:&[When])->String{
 }
 // Adapted from Grok views/shortcuts_help.rs (registry categories, folds,
 // filter and detail mode). All actions remain descriptive, never dispatched.
-const GROUPS:[&str;6]=["Essentials","Input","Scrollback","Output details","RFID Monitor","Welcome"];
-fn category(when:When)->usize{
+const GROUPS:[&str;3]=["Essentials","Input","Scrollback"];
+fn category(when:When)->Option<usize>{
     match when{
-        When::Always=>0,
-        When::PromptEmpty|When::PromptFocused=>1,
-        When::ScrollbackFocused|When::SearchResults=>2,
-        When::BlockViewer=>3,
-        When::Monitor=>4,
-        When::Welcome=>5,
+        When::Always=>Some(0),
+        When::PromptEmpty|When::PromptFocused=>Some(1),
+        When::ScrollbackFocused=>Some(2),
+        _=>None,
+    }
+}
+/// Global help is a curated view of the actual registry. Context-specific
+/// controls remain in their own panel footers, not in this list.
+fn advertised(a:&super::action_registry::ActionDef)->bool{
+    use ActionId::*;
+    match a.context{
+        When::Always=>matches!(a.id,Palette|Help),
+        When::PromptEmpty=>matches!(a.id,FocusOutput|Exit),
+        When::PromptFocused=>matches!(a.id,History|Find|Complete|LiveMonitor|Cancel|Submit|Dismiss),
+        When::ScrollbackFocused=>matches!(a.id,FocusPrompt|OpenBlock),
+        _=>false,
     }
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 enum HelpRow{Section(usize),Action(usize)}
 pub struct Help{
     state:PickerState,
-    collapsed:[bool;6],
+    collapsed:[bool;3],
     rows:Vec<HelpRow>,
     detail:Option<usize>,
 }
 impl Default for Help{
     fn default()->Self{
-        let mut help=Self{state:PickerState::input_active(),collapsed:[false,true,true,true,true,true],rows:vec![],detail:None};
+        let mut help=Self{state:PickerState::input_active(),collapsed:[false,false,true],rows:vec![],detail:None};
         help.refresh(None);
         help
     }
@@ -54,11 +64,11 @@ impl Help{
         for (g,title) in GROUPS.iter().enumerate(){
             let mut seen=std::collections::BTreeSet::new();
             let matches=REGISTRY.all().iter().enumerate().filter(|(_,a)|{
-                if category(a.context)!=g{return false;}
+                if category(a.context)!=Some(g)||!advertised(a){return false;}
                 // Dedup exact descriptions in a context, but do not erase a
                 // different binding just because its key is reused elsewhere.
-                let key=format!("{}|{}",a.keys(),a.description);
-                let hay=format!("{title} {} {} {}",a.keys(),a.label,a.description).to_lowercase();
+                let key=format!("{}|{}",a.default_key.display_pretty(),a.description);
+                let hay=format!("{title} {} {} {}",a.default_key.display_pretty(),a.label,a.description).to_lowercase();
                 hay.contains(&query)&&seen.insert(key)
             }).map(|(i,_)|i).collect::<Vec<_>>();
             if matches.is_empty(){continue;}
@@ -128,7 +138,7 @@ impl Help{
         if let Some(i)=self.detail{
             if let Some(a)=REGISTRY.all().get(i){
                 let width=area.width as usize;
-                let lines=[a.keys(),a.description.to_owned(),format!("Context: {}",GROUPS[category(a.context)]),
+                let lines=[a.default_key.display_pretty(),a.description.to_owned(),format!("Context: {}",GROUPS[category(a.context).unwrap_or(0)]),
                     a.command.map_or(String::new(),|c|format!("Command: {c}"))];
                 let mut y=area.y;
                 for (i,line) in lines.iter().enumerate(){
@@ -171,7 +181,7 @@ impl Help{
                 },
                 HelpRow::Action(j)=>{
                     let a=&REGISTRY.all()[j];
-                    let key=truncate_str(&a.keys(),(row_w as usize/2).max(1));
+                    let key=truncate_str(&a.default_key.display_pretty(),(row_w as usize/2).max(1));
                     let desc=truncate_str(a.description,(row_w as usize).saturating_sub(key.width()+5));
                     buf.set_stringn(rect.x+2,y,desc,row_w.saturating_sub(2) as usize,theme.primary());
                     buf.set_string(rect.right().saturating_sub(key.width() as u16+1),y,key,theme.muted());
@@ -200,7 +210,7 @@ mod tests{
         assert_eq!(help.rows[0],HelpRow::Section(0));
         assert!(!help.handle(&key(KeyCode::Enter)));
         assert!(help.collapsed[0]);
-        help.state.set_query("monitor");
+        help.state.set_query("dashboard");
         help.refresh(None);
         assert!(help.rows.iter().any(|r|matches!(r,HelpRow::Action(_))));
         help.state.selected=help.rows.iter().position(|r|matches!(r,HelpRow::Action(_))).unwrap();

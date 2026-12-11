@@ -41,7 +41,7 @@ def run(disabled):
         n=len(transcript())
         key("\x1b[15~")
         if disabled:
-            expect_ready(transcript,"Monitor unavailable")
+            expect_ready(transcript,"Dashboard unavailable")
         else:
             expect("RFID Monitor | live sample",n)
             expect_ready(transcript,"retained sample only")
@@ -74,7 +74,7 @@ def run(disabled):
             pty.setwinsize(32,120)
             time.sleep(.5)
             key("\x1b")
-            expect_ready(transcript,"F5 monitor")
+            expect_ready(transcript,"F2 dashboard")
         n=len(transcript())
         key("atus\r")
         expect("SIMULATED host; inventory=True; frames=False",n)

@@ -1,4 +1,4 @@
-"""Startup welcome commands: local draft preparation only, no network access."""
+"""Brand-only startup: no menu or implicit reader access."""
 from pathlib import Path
 import os,threading,time
 from winpty import PtyProcess
@@ -23,29 +23,19 @@ def run(sdk):
     def key(s):p.write(s);time.sleep(.3)
     try:
         expect_ready(transcript,"SDK inventory idle" if sdk else "SIM inventory idle")
-        expect_ready(transcript,"Reader discovery info")
-        key("\x1b[18~")
-        expect_ready(transcript,"Network reader discovery is not available")
-        if sdk:
-            key("\x1b[19~")
-            expect_ready(transcript,"llrp --sim")
-            key("\x1b[17~")
-            expect_ready(transcript,"reader connect")
-            assert not shown(transcript(), "SDK connected")
-            key("\x03")
-            key("status\r")
-            expect_ready(transcript,"SDK disconnected")
-        else:
-            key("\x1b[19~")
-            expect_ready(transcript,"inventory start")
-            assert not shown(transcript(), "SIM inventory started")
-            key("\r")
-            expect_ready(transcript,"SIM inventory started")
-            key("inventory stop\r")
-            expect_ready(transcript,"SIM inventory stopped")
+        expect_ready(transcript,"LLRPCSharp V3")
+        assert "Reader discovery info" not in visible_text(transcript())
+        key("\x1b[17~")  # retired F6
+        key("\x1b[18~")  # retired F7
+        key("\x1b[19~")  # retired F8
+        assert not shown(transcript(), "SDK connected")
+        assert not shown(transcript(), "SIM inventory started")
+        key("status\r")
+        expect_ready(transcript,"SDK disconnected" if sdk else "SIMULATED host")
+        assert "LLRPCSharp V3" not in visible_text(transcript())
         key("exit\r")
         expect_ready(transcript,"LLRP console exited.")
-        print("PASS: welcome local actions, "+("SDK" if sdk else "SIM"),flush=True)
+        print("PASS: brand-only startup, "+("SDK" if sdk else "SIM"),flush=True)
     finally:
         try:p.close(force=True)
         except PermissionError:

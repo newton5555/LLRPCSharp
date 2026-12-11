@@ -656,3 +656,4 @@ validate Q29. See [TUI handoff](agents/v3-tui-handoff.md), [ADR 0010](adr/0010-v
 and [reference frames](images/tui-q29/README.md).
 
 Q30 presentation candidate: main transcript reflows retained typed results; Dashboard combines the existing bounded live tag sample with read-only Overview and Diagnostics tabs. F2 opens Dashboard, F5 remains a compatibility alias to Tags, /dashboard is a local command; unsupported alternate screen falls back to compact sample. No Host/SDK changes. Compile, Windows terminal and hardware acceptance remain pending.
+Welcome is now brand-only with no F6–F8 actions; global help curates primary shortcuts and leaves internal navigation to the relevant panels. No visual or compiled acceptance yet.

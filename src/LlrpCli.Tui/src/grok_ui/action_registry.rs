@@ -3,9 +3,9 @@ use super::key_shortcut::KeyShortcut;
 use crossterm::event::{KeyCode,KeyEvent,KeyModifiers};
 use std::sync::LazyLock;
 #[derive(Debug,Clone,Copy,PartialEq,Eq,Hash)]
-pub enum ActionId {Question,Palette,Help,History,Find,FocusOutput,FocusPrompt,Complete,AcceptGhost,AcceptWord,ToggleTags,LiveMonitor,MonitorClose,MonitorFilter,MonitorSort,MonitorCopy,MonitorRead,MonitorTid,MonitorWrite,WelcomeConnect,WelcomeDiscover,WelcomeSimulation,Exit,Cancel,Submit,Dismiss,OpenBlock,CloseBlock,HistoricalTree,Fullscreen,Up,Down,PageUp,PageDown,HalfUp,HalfDown,Top,Bottom,PanLeft,PanRight,NextMatch,PrevMatch}
+pub enum ActionId {Question,Palette,Help,History,Find,FocusOutput,FocusPrompt,Complete,AcceptGhost,AcceptWord,LiveMonitor,MonitorClose,MonitorFilter,MonitorSort,MonitorCopy,MonitorRead,MonitorTid,MonitorWrite,Exit,Cancel,Submit,Dismiss,OpenBlock,CloseBlock,HistoricalTree,Fullscreen,Up,Down,PageUp,PageDown,HalfUp,HalfDown,Top,Bottom,PanLeft,PanRight,NextMatch,PrevMatch}
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
-pub enum When {Always,PromptFocused,PromptEmpty,ScrollbackFocused,BlockViewer,SearchResults,Monitor,Welcome}
+pub enum When {Always,PromptFocused,PromptEmpty,ScrollbackFocused,BlockViewer,SearchResults,Monitor}
 #[derive(Debug,Clone)]
 pub struct ActionDef{
  pub id:ActionId,pub label:&'static str,pub description:&'static str,
@@ -79,9 +79,6 @@ pub static REGISTRY:LazyLock<ActionRegistry>=LazyLock::new(||ActionRegistry::new
  a(AcceptGhost,PromptFocused,&[k(Right)],"accept","Accept ghost text",Some(1),None),
  a(AcceptWord,PromptFocused,&[c(Right)],"word","Accept one word of ghost text",None,None),
  a(Question,PromptFocused,&[k(F(4))],"parameter","Fill one recognized parameter (draft only)",None,None),
- a(WelcomeConnect,Welcome,&[k(F(6))],"connect","Welcome: prepare reader connection draft",None,None),
- a(WelcomeDiscover,Welcome,&[k(F(7))],"discovery","Welcome: explain reader discovery availability",None,None),
- a(WelcomeSimulation,Welcome,&[k(F(8))],"simulation","Welcome: simulation startup info or SIM inventory draft",None,None),
  a(LiveMonitor,PromptFocused,&[k(F(2)),k(F(5))],"dashboard","Open reader Dashboard (Overview, Tags, Diagnostics)",None,Some("/dashboard")),
  a(MonitorClose,Monitor,&[k(F(2)),k(F(5)),k(Esc)],"inline","Dashboard: return to prompt (Esc first cancels filter)",None,None),
  a(MonitorFilter,Monitor,&[k(Char('/')),KeyShortcut::new(Char('/'),KeyModifiers::SHIFT)],"filter","Monitor: filter sampled EPCs; Ctrl+U clears",None,None),

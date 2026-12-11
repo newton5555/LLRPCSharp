@@ -14,7 +14,6 @@ struct FrameHitAreas {
     menu: Rect,
     history: Rect,
     stop: Option<Rect>,
-    welcome: Vec<Rect>,
     dialog_close: Option<Rect>,
     dialog_outer: Option<Rect>,
 }
@@ -146,7 +145,6 @@ struct ReaderConsole {
     confirmation_card: Option<grok_ui::confirmation::ConfirmationCard>,
     draft_context_changed: bool,
     welcome_visible: bool,
-    welcome_hovered: Option<usize>,
     cancel_hint: Option<Instant>,
     exiting: Option<(u64,Instant)>,
     /// Host exit line. Fullscreen never emits native scrollback, so `main` prints this after leaving the alternate screen.
@@ -197,7 +195,6 @@ impl ReaderConsole {
             confirmation_card: None,
             draft_context_changed: false,
             welcome_visible: true,
-            welcome_hovered: None,
             cancel_hint: None,
             exiting: None,
             exit_notice: None,
@@ -442,12 +439,7 @@ impl ReaderConsole {
         if plan.show_welcome&&log_area.height>=4{
             let reserve=if self.output_log.len()>0{2.min(log_area.height.saturating_sub(4))}else{0};
             let available=Rect::new(log_area.x,log_area.y,log_area.width,log_area.height.saturating_sub(reserve));
-            let (hits,used)=welcome::draw_fullscreen(buf,available,&theme,self.sdk,self.welcome_hovered,self.caps.ascii);
-            let welcome_h=if used>0{self.hit.welcome=hits;used}else{
-                let h=10.min(available.height);
-                self.hit.welcome=welcome::draw(buf,Rect::new(available.x,available.y,available.width,h),&theme,self.sdk,self.welcome_hovered,self.caps.ascii);
-                h
-            };
+            let welcome_h=welcome::draw(buf,available,&theme,true);
             log_area.y=log_area.y.saturating_add(welcome_h);
             log_area.height=log_area.height.saturating_sub(welcome_h);
         }
@@ -642,7 +634,7 @@ impl ReaderConsole {
         let e=&self.composer.editor;
         let dropdown=&self.composer.suggestions.dropdown;
         let cursor = {
-            if plan.show_welcome{self.hit.welcome=welcome::draw(buf,regions.panel,&self.theme,self.sdk,self.welcome_hovered,self.caps.ascii);}
+            if plan.show_welcome{welcome::draw(buf,regions.panel,&self.theme,false);}
             if plan.show_confirmation{if let Some(card)=&mut self.confirmation_card{card.draw(buf,regions.panel,&self.theme);}}
             let output_cursor=if !self.modal.usable(regions.panel){None}else if let Some(q)=self.modal.question_mut(){q.draw(buf,regions.panel,&self.theme)}else if let Some(p)=self.modal.palette_mut(){p.draw(buf,regions.panel,&self.theme)}else if let Some(help)=self.modal.help_mut(){help.draw(buf,regions.panel,&self.theme,true)}else{self.modal.output_mut().and_then(|p|p.draw(buf,regions.panel,&self.theme))};
             history_panel::render(buf,regions.history,&self.composer.history,&self.theme);
@@ -873,29 +865,6 @@ impl ReaderConsole {
         }
         Ok(())
     }
-    fn welcome_action(&mut self,action:welcome::WelcomeAction,t:&mut Term)->Result<()>{
-        use welcome::WelcomeAction as W;
-        if !self.ready||!self.welcome_visible||self.modal.active()||self.activity.is_some()
-            ||self.confirmation_card.is_some()||!self.pending.is_empty()||!self.composer.editor.text().is_empty(){return Ok(());}
-        match action{
-            W::Connect=>{
-                if self.sdk&&self.commands.iter().any(|c|c=="reader connect"||c=="connect"){
-                    let command=if self.commands.iter().any(|c|c=="reader connect"){"reader connect "}else{"connect "};
-                    self.composer.put(command);self.editor_state=TextAreaState::default();self.welcome_visible=false;
-                }else{self.record(t,"Reader connection requires SDK mode (llrp --sdk).",Color::Cyan)?;}
-            },
-            W::Discover=>{self.record(t,"Network reader discovery is not available in this Host session. Enter a known reader address to connect.",Color::Cyan)?;},
-            W::Simulation=>{
-                if !self.sdk&&self.commands.iter().any(|c|c=="inventory start"){
-                    self.composer.put("inventory start");self.editor_state=TextAreaState::default();self.welcome_visible=false;
-                }else{self.record(t,"Start a separate simulation session with llrp --sim; no device access.",Color::Cyan)?;}
-            },
-            W::Palette=>self.modal.open(Modal::Palette(Palette::new(&self.commands,&self.hints)),&mut self.composer),
-            W::History=>{self.composer.key(crossterm::event::KeyEvent::new(crossterm::event::KeyCode::Char('r'),crossterm::event::KeyModifiers::CONTROL),&self.commands,&self.hints,true);},
-            W::Help=>self.modal.open(Modal::Help(Default::default()),&mut self.composer),
-        }
-        self.dirty=true;Ok(())
-    }
     fn handle_input(&mut self,ev:Event,t:&mut Term,input:&mut impl Write)->Result<bool> {
         if matches!(ev,Event::Resize(..)){
             self.hit=FrameHitAreas::default();
@@ -1088,18 +1057,12 @@ impl ReaderConsole {
                 if let Some(p)=self.modal.output_mut(){if p.paste(&s)||p.viewing_block()||self.session_fullscreen{self.dirty=true;return Ok(false);}self.modal.close();}
                 let room=MAX_COMMAND_CHARS.saturating_sub(self.composer.editor.text().chars().count());
                 self.composer.paste(&clean_paste(&s).chars().take(room).collect::<String>(),&self.commands,&self.hints);
+                if !self.composer.editor.text().is_empty(){self.welcome_visible=false;}
                 self.dirty=true;
             }
             Event::Mouse(m) => {
                 let pos=(m.column,m.row);
                 let inside=|a:Rect| pos.0>=a.x && pos.0<a.right() && pos.1>=a.y && pos.1<a.bottom();
-                if let Some(index)=self.hit.welcome.iter().position(|a|inside(*a)){
-                    self.welcome_hovered=Some(index);
-                    if m.kind==MouseEventKind::Down(MouseButton::Left){
-                        if let Some(action)=welcome::ACTIONS.get(index).copied(){self.welcome_action(action,t)?;}
-                    }
-                    self.dirty=true;return Ok(false);
-                }else{self.welcome_hovered=None;}
                 if self.session_fullscreen && !self.modal.active() && self.confirmation_card.is_none()
                     && inside(self.hit.output) && !inside(self.hit.history) && !inside(self.hit.menu){
                     match m.kind{
@@ -1161,16 +1124,6 @@ impl ReaderConsole {
                     if let Some(p)=self.modal.output_mut(){p.key(k,self.hit.output.height.saturating_sub(2) as usize);}
                     self.dirty=true;return Ok(false);
                 }
-                if self.welcome_visible&&self.ready&&!owner.overlay()&&self.composer.editor.text().is_empty(){
-                    use grok_ui::action_registry::{REGISTRY,ActionId as A,When};
-                    let action=match REGISTRY.lookup(&k,When::Welcome){
-                        Some(A::WelcomeConnect)=>Some(welcome::WelcomeAction::Connect),
-                        Some(A::WelcomeDiscover)=>Some(welcome::WelcomeAction::Discover),
-                        Some(A::WelcomeSimulation)=>Some(welcome::WelcomeAction::Simulation),
-                        _=>None,
-                    };
-                    if let Some(action)=action{self.welcome_action(action,t)?;return Ok(false);}
-                }
                 let global=shortcuts::global_for(k,!self.modal.active()&&self.composer.editor.text().is_empty(),self.modal.output().is_some(),owner.overlay());
                 if let Some(action)=global{
                     match action{
@@ -1209,7 +1162,6 @@ impl ReaderConsole {
                 // Keep the exact input when a submission is refused. Do not create an implicit queue.
                 let draft_before=if k.code==KeyCode::Enter&&k.modifiers.is_empty(){Some((self.composer.editor.text().to_owned(),self.composer.editor.cursor()))}else{None};
                 match self.composer.key(k,&self.commands,&self.hints,top){
-                    Outcome::ToggleTags=>self.show_tags=!self.show_tags,
                     Outcome::Submit(text)=>{
                         if !self.ready{self.composer.put(&text);self.dirty=true;return Ok(false);}
                         if text.encode_utf16().count()>MAX_COMMAND_CHARS || text.chars().any(char::is_control){
@@ -1514,14 +1466,14 @@ mod tests {
         let plan=console.frame_plan(area.height);
         assert!(console.render_frame(&mut buf,area,plan).is_some());
         assert!(console.hit.editor.height>0);
-        assert!(!console.hit.welcome.is_empty());
+        let text=(area.y..area.bottom()).flat_map(|y|(area.x..area.right()).map(move |x|(x,y))).map(|pos|buf.cell(pos).unwrap().symbol()).collect::<String>();
+        assert!(text.contains("LLRPCSharp V3"));
         let narrow=Rect::new(0,0,10,3);
         let mut buf=ratatui::buffer::Buffer::empty(narrow);
         let plan=console.frame_plan(narrow.height);
         assert!(console.render_frame(&mut buf,narrow,plan).is_none());
         assert_eq!(console.hit.editor,Rect::default());
         assert_eq!(console.hit.aux,Rect::default());
-        assert!(console.hit.welcome.is_empty());
     }
     #[test]
     fn fullscreen_close_target_consumes_click_and_preserves_draft(){

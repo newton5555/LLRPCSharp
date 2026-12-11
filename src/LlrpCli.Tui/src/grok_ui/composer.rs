@@ -12,7 +12,7 @@ pub struct Composer {
     pub parameters:crate::parameter_completion::ParameterCompletion,
 }
 #[derive(Debug,PartialEq,Eq)]
-pub enum Outcome { Changed, Submit(String), Cancel, Exit, ToggleTags, Ignored }
+pub enum Outcome { Changed, Submit(String), Cancel, Exit, Ignored }
 impl Composer {
     pub fn new(editor:TextArea)->Self{
         let mut suggestions=SuggestionController::new(); suggestions.enabled=true; Self{editor,suggestions,history:HistorySearchState::new(),entries:VecDeque::new(),parameters:Default::default()}
@@ -184,7 +184,6 @@ impl Composer {
         use super::action_registry::{REGISTRY,ActionId as A,When};
         let action=if self.editor.text().is_empty(){REGISTRY.bubble(&k,&[When::PromptEmpty,When::PromptFocused])}else{REGISTRY.lookup(&k,When::PromptFocused)};
         match k.code {
-            _ if action==Some(A::ToggleTags)=>Outcome::ToggleTags,
             _ if action==Some(A::History)=>{self.start_history(false);Outcome::Changed},
             KeyCode::Up if bare && top_row && self.editor.text().is_empty()=>{self.start_history(true);Outcome::Changed},
             _ if action==Some(A::Cancel)=>{
