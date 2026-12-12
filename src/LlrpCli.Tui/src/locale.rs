@@ -116,6 +116,10 @@ pub fn parameter(kind:&str)->&str{
 pub fn state(code:&str)->&str{
     if !chinese(){return code;}
     match code{
+        "none"=>"无","RetainOnStop"=>"停止后保留","RemoveOnStop"=>"停止后移除",
+        "response"=>"已响应","response_unverified"=>"响应未验证","error_response"=>"错误响应",
+        "unchanged"=>"无变更","acknowledged"=>"已确认","reviewed"=>"已复核",
+        "read_complete"=>"读取完成","incomplete"=>"未完成","review_required"=>"需要复核",
         "Idle"|"idle"=>"空闲","Starting"=>"启动中","Inventorying"|"running"=>"盘点中",
         "Stopping"=>"停止中","Accessing"=>"标签访问中","stopped"=>"已停止",
         "HighLevelConfigured"=>"已配置","HighLevelRunning"=>"运行中",

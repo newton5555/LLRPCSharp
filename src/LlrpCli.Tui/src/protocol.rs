@@ -690,7 +690,11 @@ fn catalog_replay(){
             if width==180 && crate::locale::chinese(){
                 let visible=rows.iter().map(|r|r.text.as_str()).collect::<Vec<_>>().join("\n");
                 let expected=match data.as_ref(){
-                    Some(ResultData::Plan{action,..}) if action=="plan.validate"=>"编解码",
+                    Some(ResultData::Plan{action,plan,..}) if action=="plan.validate"=>{
+                        if plan.operation_state=="Idle"{assert!(visible.contains("空闲"));}
+                        if plan.authority.as_deref()==Some("none"){assert!(visible.contains("无")&&!visible.contains("none"));}
+                        "编解码"
+                    },
                     Some(ResultData::ProtocolFrame{..})=>"字节数",
                     Some(ResultData::TagMutation{mutation:m}) if m.outcome=="preview"=>"隔离目标标签",
                     Some(ResultData::ExpertDefinition{action,..}) if action=="new"=>"草稿",

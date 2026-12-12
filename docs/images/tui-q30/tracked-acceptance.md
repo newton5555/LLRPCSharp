@@ -55,3 +55,12 @@ The overwritten win-x64 package is 91,254,791 bytes. The executable SHA-256 is 8
 - On a [disposable virtual reader](zh-virtual-session.png) a disabled ROSpec 14150 was added. The [conflict preview](zh-virtual-review.png) had Cancel selected. [Resize to 744 × 502](zh-virtual-review-small.png) and Esc left the [original disabled resource](zh-virtual-cancel.png) in place.
 - On the physical R420 the [localized list](zh-published-reader.png) showed one disabled resource. The [wire pair](zh-published-pair.png) and [original parameter values](zh-published-fields.png) show the matching ID 5 and a successful GET_ROSPECS_RESPONSE at 20:45:20 UTC. Capture was stopped, cleared and the reader disconnected. No takeover was attempted on the physical reader.
 - Repeated the bilingual 83-response replay and packaged Host lifecycle check. No SDK public API changes.
+
+## Structured results follow-up
+
+The self-contained win-x64 folder now totals 91,254,279 bytes. llrp.exe SHA-256 is 8142A1BA6781F5C43E93DD7FA66B4081BE333168821D4AAD0E5D83642BBA837C.
+
+- Windows Terminal [1113 × 627](zh-frame-local.png) and [744 × 502](zh-frame-compact.png) show the same local GET_ROSPECS decode (ID 42). Six columns and all four copy actions fit. At the smaller size the command row scrolls above the result.
+- [Plan validation](zh-plan-local.png) used the loopback 1.0.1 reader. The first run exposed Idle and none. The published correction displays 空闲 and 无 and keeps the distinction between local validation and device acceptance.
+- The 15 debug PTY scripts passed on 67e0822. After the state label fix both Rust suites passed 426 tests each, the isolated 83-result replay passed in both languages at 32, 64, 120 and 180 columns, and the packaged Host lifecycle test passed. Replay checks localized details and redaction. It does not certify every sentence.
+- No new physical inventory or SDK changes. The R420 screenshots above belong to the earlier package. Host free text, original warnings and unsupported result codes can still appear in English.

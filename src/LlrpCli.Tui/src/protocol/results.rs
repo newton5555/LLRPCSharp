@@ -412,11 +412,11 @@ impl ResultData {
             Self::Plan{action,message,plan}=>{
                 b.styled(Role::Heading,format!("{action}: {}",summary(action,message)));
                 b.properties(vec![
-                    vec![msg!(Operation).into(),plan.operation_state.clone()],
+                    vec![msg!(Operation).into(),local_state(&plan.operation_state).into()],
                     vec![msg!(Deployment).into(),if plan.confirmed_deployment{msg!(YesSmall)}else{msg!(NoSmall)}.into()],
-                    vec![msg!(Authority).into(),value(plan.authority.clone())],
+                    vec![msg!(Authority).into(),value(plan.authority.as_deref().map(|code|local_state(code).to_owned()))],
                     vec![msg!(AppliedRo).into(),value(plan.applied_ro_spec_id.map(|id|id.to_string()))],
-                    vec![msg!(Lifetime).into(),value(plan.lifetime.clone())],
+                    vec![msg!(Lifetime).into(),value(plan.lifetime.as_deref().map(|code|local_state(code).to_owned()))],
                 ]);
                 if let Some(d)=&plan.definition{
                     b.styled(Role::Heading,msg!(LocalPlan,d.protocol_version,d.ro_spec_type,d.access_spec_count));
