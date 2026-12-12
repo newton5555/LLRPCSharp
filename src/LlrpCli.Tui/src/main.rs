@@ -44,27 +44,9 @@ use grok_ui::console_layout::TelemetryStatus;
 use grok_ui::console_layout::ConsoleLayout;
 const MAX_COMMAND_CHARS: usize = 16384;
 const MAX_TAG_ROWS: usize = 5;
-const MAX_TAG_SAMPLE: usize = 32;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct TagRow {
-    epc: String,
-    antenna: Option<u64>,
-    reads: u64,
-    rssi: Option<i64>,
-}
-fn tag_rows(value: &Value) -> Vec<TagRow> {
-    value.as_array().into_iter().flatten().filter_map(|row| {
-        let epc = row["epc"].as_str()?;
-        if epc.is_empty() || epc.len() > 128 || !epc.bytes().all(|b| b.is_ascii_hexdigit()) { return None; }
-        Some(TagRow {
-            epc: epc.to_owned(),
-            antenna: row["antenna"].as_u64(),
-            reads: row["reads"].as_u64()?,
-            rssi: row["rssi"].as_i64(),
-        })
-    }).take(MAX_TAG_SAMPLE).collect()
-}
+mod inventory_view;
+use inventory_view::{TagRow,tag_rows};
+#[cfg(test)] use inventory_view::MAX_TAG_SAMPLE;
 fn hidden_selection(history:bool,history_rows:u16,dropdown:bool,menu_rows:u16)->bool{
     (history&&history_rows==0)||(dropdown&&menu_rows==0)
 }
