@@ -37,3 +37,5 @@ maintainer's request; historical test output stays in [verification.txt](verific
   inventory. No Impinj or Zebra hardware acceptance is claimed.
 - Retention remains 2,000 text lines, 1 MiB text, 16 KiB per line, 128 semantic
   snapshots and 512 KiB semantic data; the full viewer cannot recover evicted values.
+
+**Evidence limitation (2026-12-12 source review):** `diagnostics.png` demonstrates SIM event browsing and layout only. It does not establish real SDK Host TX/RX capture or physical reader acceptance. See [open Diagnostics integration issue](../../agents/v3-tui-diagnostics.md).

@@ -1,5 +1,9 @@
 # 当前状态
 
+## V3 TUI — open real Diagnostics integration issue (2026-12-12)
+
+Source review at `6f63954`: the independent Diagnostics browser exists, but real SDK Host frame capture and controls are not wired. SIM frame/diagnose events and ordinary inventory telemetry are distinct. Empty events during physical inventory are consistent with the current implementation. See [open issue and acceptance gates](agents/v3-tui-diagnostics.md). No hardware acceptance or new runtime test claimed.
+
 ## V3 TUI explorer launch (2026-12-12)
 
 Direct Explorer launch in Windows Terminal selects Unicode for interactive stdout even when TERM, TERM_PROGRAM and WT_SESSION are absent. LLRP_TUI_ASCII still forces ASCII. The welcome mark uses three concentric wavefronts in Unicode dot characters and a separate ASCII drawing. Publish-InlineTui.ps1 stages and validates the package before replacing artifacts/llrp-tui/win-x64. Both Rust configurations passed 400 tests each. [Current welcome capture](images/tui-q30/welcome.png).

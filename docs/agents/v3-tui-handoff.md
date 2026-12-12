@@ -1,5 +1,9 @@
 # V3 TUI development handoff — 2026-12-10
 
+## Open issue: SDK Diagnostics capture (2026-12-12)
+
+Reviewed remote baseline `6f63954`. Q30 rendering and event browsing are separate from missing real SDK Host frame observation. The maintainer saw an empty Diagnostics view during inventory; SIM monitoring commands are not exposed by the SDK catalog. Next functional work: [Diagnostics integration issue and acceptance gates](v3-tui-diagnostics.md). Preserve accepted Q30 navigation, Q26 dispatch gates and frozen SDK API. This is source review, not a new runtime or physical acceptance checkpoint.
+
 ## V3 TUI — Q30 local rendering checkpoint (2026-12-12)
 
 Fast-forwarded feature/v3-tui to fa93a40. Verified implementation HEAD 18b0dc483805dcd167b894aa904855a61ad90326 after 33523ac, 3e12059 and b8b6720. This pass supersedes earlier presentation checkpoints. Fullscreen history uses command bands and typed cell tables. Dashboard overlays the console. Diagnostics retains a separate event stream and passive updates preserve focus. SDK and Host business sources unchanged.
