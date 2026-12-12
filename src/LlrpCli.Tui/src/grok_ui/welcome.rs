@@ -6,7 +6,7 @@ const WORDMARK:&str="LLRPCSharp V3";
 pub fn draw(buf:&mut Buffer,area:Rect,theme:&Theme,fullscreen:bool)->u16{
     if area.width<14||area.height==0{return 0;}
     let large=area.width>=46&&area.height>=9;
-    let height=if large{4}else{1};
+    let height=if large{5}else{1};
     let top=if fullscreen{area.height.saturating_sub(height)/2}else{0};
     let centered=|buf:&mut Buffer,y:u16,text:&str,style:Style|{
         let text=truncate_str(text,area.width as usize);
@@ -15,8 +15,30 @@ pub fn draw(buf:&mut Buffer,area:Rect,theme:&Theme,fullscreen:bool)->u16{
     };
     if large{
         let ascii=super::terminal_caps::TerminalCaps::detect().ascii;
-        let mark=if ascii{"((( [o] )))"}else{"❨ ( [◉] ) ❩"};
-        centered(buf,area.y+top+1,mark,theme.primary().fg(theme.accent_tool));
+        // Each row uses the same 21-cell grid. The tag and the two
+        // wavefronts stay aligned even when the terminal uses an ASCII font.
+        let rows = if ascii {
+            [
+                ("  /  / ", ".-----.", r" \  \  "),
+                (" (  (  ", "|  o  |", "  )  ) "),
+                (r"  \  \ ", "'-----'", " /  /  "),
+            ]
+        } else {
+            [
+                ("  ╱  ╱ ", "╭─────╮", " ╲  ╲  "),
+                (" │  │  ", "│  ◉  │", "  │  │ "),
+                ("  ╲  ╲ ", "╰─────╯", " ╱  ╱  "),
+            ]
+        };
+        let x = area.x + (area.width - 21) / 2;
+        let wave = theme.primary().fg(theme.accent_tool);
+        let tag = theme.primary().add_modifier(Modifier::BOLD);
+        for (i, (left, center, right)) in rows.iter().enumerate() {
+            let y = area.y + top + i as u16;
+            buf.set_string(x, y, *left, wave);
+            buf.set_string(x + 7, y, *center, tag);
+            buf.set_string(x + 14, y, *right, wave);
+        }
     }
     centered(buf,area.y+top+height-1,WORDMARK,theme.primary().add_modifier(Modifier::BOLD));
     top+height

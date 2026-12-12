@@ -1,5 +1,9 @@
 # 当前状态
 
+## V3 TUI explorer launch (2026-12-12)
+
+Direct Explorer launch in Windows Terminal selects Unicode for interactive stdout even when TERM, TERM_PROGRAM and WT_SESSION are absent. LLRP_TUI_ASCII still forces ASCII. Both welcome variants render a three-line radio tag. The self-contained package is under artifacts/llrp-tui/win-x64-radio. Both Rust configurations passed 400 tests each. The packaged frontend passed forced ASCII and unmarked Unicode checks. [Actual Explorer double-click capture](images/tui-q30/explorer-unicode.png).
+
 ## V3 TUI — Q30 local rendering checkpoint (2026-12-12)
 
 Fast-forwarded feature/v3-tui to fa93a40. Verified implementation HEAD 18b0dc483805dcd167b894aa904855a61ad90326 after 33523ac, 3e12059 and b8b6720. This pass supersedes earlier presentation checkpoints. Fullscreen history uses command bands and typed cell tables. Dashboard overlays the console. Diagnostics retains a separate event stream and passive updates preserve focus. SDK and Host business sources unchanged.
