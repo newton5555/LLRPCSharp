@@ -21,12 +21,12 @@ impl Line {
     }
     /// Interactive lists keep one painted line per selectable record.
     /// The caller owns full values and checks the displayed identifier width.
-    pub fn fixed(widths:&[usize],values:&[String])->Self{
+    pub fn fixed(widths:&[usize],values:&[String],columns:&[crate::result_layout::Column])->Self{
         let mut x=0;
         let mut line=Self::default();
         for (i,(&width,value)) in widths.iter().zip(values).enumerate(){
             let text=super::truncate_str(value,width);
-            let inset=if i==0{0}else{width.saturating_sub(text.width())};
+            let inset=if columns.get(i).is_some_and(|c|c.numeric()){width.saturating_sub(text.width())}else{0};
             line.cells.push((x+inset,text));
             x+=width+1;
         }
@@ -118,17 +118,21 @@ fn layout(headers:&[String],rows:&[Vec<String>],width:usize,ascii:bool,columns:&
 pub fn grid(headers:&[String],rows:&[Vec<String>],width:usize,ascii:bool,roomy:bool)->Vec<Line>{
     typed_grid(headers,rows,width,ascii,roomy,&[])
 }
+pub fn grid_rule(widths:&[usize],padding:usize,ascii:bool,parts:[&str;3])->String{
+    let [left,joint,right]=if ascii{["+","+","+"]}else{parts};
+    let dash=if ascii{"-"}else{"─"};
+    let fill=widths.iter().map(|w|dash.repeat(w+padding)).collect::<Vec<_>>().join(joint);
+    format!("{left}{fill}{right}")
+}
 pub fn typed_grid(headers:&[String],rows:&[Vec<String>],width:usize,ascii:bool,roomy:bool,columns:&[crate::result_layout::Column])->Vec<Line>{
     let n=headers.len();
     let mut lines=layout(headers,rows,width.saturating_sub(n+3),ascii,columns);
     let Some(rule)=lines.iter().find(|l|l.record==1) else{return layout(headers,rows,width,ascii,columns)};
     let starts=rule.cells.iter().map(|(x,_)|*x).collect::<Vec<_>>();
     let widths=rule.cells.iter().map(|(_,s)|s.width()).collect::<Vec<_>>();
-    let (bar,dash)=if ascii{("|","-")}else{("│","─")};
+    let bar=if ascii{"|"}else{"│"};
     let border=|record:usize,parts:[&str;3]|{
-        let [left,joint,right]=if ascii{["+","+","+"]}else{parts};
-        let fill=widths.iter().map(|w|dash.repeat(w+2)).collect::<Vec<_>>().join(joint);
-        Line{record,cells:vec![(0,format!("{left}{fill}{right}"))],heading:false,rule:true}
+        Line{record,cells:vec![(0,grid_rule(&widths,2,ascii,parts))],heading:false,rule:true}
     };
     let mut out=vec![border(0,["┌","┬","┐"])];
     let mut previous=0;

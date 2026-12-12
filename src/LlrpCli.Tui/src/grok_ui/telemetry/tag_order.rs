@@ -7,6 +7,7 @@ type OrderKey = (Option<(u64,u64)>, Sort, bool, String);
 pub(super) struct TagOrder {
     pub key:OrderKey,
     pub indices:Vec<usize>,
+    pub reads_width:usize,
 }
 
 impl TagOrder {
@@ -25,10 +26,21 @@ impl TagOrder {
             }.then_with(||a.epc.cmp(&b.epc));
             if reverse{order.reverse()}else{order}
         });
-        Self{key,indices}
+        let reads_width=indices.iter().map(|&i|tags[i].reads).max().unwrap_or(0).to_string().len().clamp(8,20);
+        Self{key,indices,reads_width}
     }
 }
 
 pub(super) fn tag_values(t:&TagRow)->Vec<String>{
     vec![t.epc.clone(),t.antenna.map_or("-".into(),|a|a.to_string()),t.reads.to_string(),t.rssi.map_or("-".into(),|r|r.to_string())]
+}
+
+#[test]
+fn ten_thousand_records_sort_and_filter_beyond_preview(){
+    let tags:Vec<_>=(0..10_000).map(|reads|TagRow{epc:format!("AB{reads:04}"),reads,antenna:None,rssi:None}).collect();
+    let all=TagOrder::build(&tags,(Some((1,1)),Sort::Reads,false,String::new()));
+    assert_eq!(all.indices.len(),10_000);
+    assert_eq!(all.indices[0],9999);
+    let filtered=TagOrder::build(&tags,(Some((1,1)),Sort::Epc,true,"ab98".into()));
+    assert_eq!(filtered.indices,(9800..9900).rev().collect::<Vec<_>>());
 }

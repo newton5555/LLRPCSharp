@@ -116,7 +116,7 @@ pub(crate) struct LiveMonitor{
     records:Vec<(Rect,String)>,
     exports:Vec<(Rect,super::table_copy::Format)>,
     tag_revision:Option<(u64,u64)>,
-    order:Option<TagOrder>,
+    order:Option<std::rc::Rc<TagOrder>>,
     notice:Option<&'static str>,
 }
 /// Read-only session state supplied by ReaderConsole, not device queries.
@@ -378,18 +378,18 @@ impl LiveMonitor{
             else{"Up/Down select | PgUp/PgDn | End latest | Enter detail | / filter | y copy | Esc back".into()};
         put(buf,area.bottom()-1,&hint,theme.muted());
     }
-    fn rows<'a>(&mut self,tags:&'a [TagRow])->Vec<&'a TagRow>{
+    fn ordered(&mut self,tags:&[TagRow])->std::rc::Rc<TagOrder>{
         let key=(self.tag_revision,self.sort,self.reverse,self.filter.clone());
         if self.tag_revision.is_none()||self.order.as_ref().is_none_or(|o|o.key!=key){
-            self.order=Some(TagOrder::build(tags,key));
+            self.order=Some(TagOrder::build(tags,key).into());
         }
-        self.order.as_ref().unwrap().indices.iter().map(|&i|&tags[i]).collect()
+        self.order.as_ref().unwrap().clone()
     }
     pub fn invalidate(&mut self){self.headers.clear();self.records.clear();self.exports.clear();self.painted=None;self.full_epc_visible=false;}
-    pub fn reset_epoch(&mut self){self.reset_selection();self.notice=Some("Inventory state changed; select EPC again");}
+    pub fn reset_epoch(&mut self){self.order=None;self.reset_selection();self.notice=Some("Inventory state changed; select EPC again");}
     pub fn observe(&mut self,tags:&[TagRow]){
         if self.selected.as_ref().is_some_and(|epc|!tags.iter().any(|t|&t.epc==epc)){
-            self.reset_selection();self.notice=Some("Selected EPC left sample; select again");
+            self.reset_selection();self.notice=Some("Selected EPC no longer available; select again");
         }
     }
     pub fn notice(&mut self,text:&'static str){self.notice=Some(text);}
@@ -437,15 +437,15 @@ impl LiveMonitor{
                 if action==Some(A::MonitorCopy){return MonitorAction::Copy(epc.clone());}
                 if !self.full_epc_visible{self.notice=Some("EPC clipped; widen for draft");return MonitorAction::Stay;}
                 if epc.is_empty()||epc.len()>1024||epc.len()%2!=0||!epc.bytes().all(|b|b.is_ascii_hexdigit()){
-                    self.notice=Some("Sample EPC is not a valid hex selector");return MonitorAction::Stay;
+                    self.notice=Some("EPC is not a valid hex selector");return MonitorAction::Stay;
                 }
                 let action=match action{Some(A::MonitorRead)=>"read",Some(A::MonitorTid)=>"read-tid",_=>"write"};
                 return MonitorAction::Draft(format!("tag {action} epc:{epc} "));
             },
             Some(A::Up|A::Down|A::PageUp|A::PageDown|A::Top|A::Bottom)=>{
-                let rows=self.rows(tags);
+                let order=self.ordered(tags);let rows=&order.indices;
                 if rows.is_empty(){self.reset_selection();return MonitorAction::Stay;}
-                let old=self.selected.as_ref().and_then(|epc|rows.iter().position(|t|&t.epc==epc));
+                let old=self.selected.as_ref().and_then(|epc|rows.iter().position(|&j|&tags[j].epc==epc));
                 let index=match key.code{
                     Home=>0,End=>rows.len()-1,
                     Up=>old.map_or(rows.len()-1,|i|i.saturating_sub(1)),
@@ -453,7 +453,7 @@ impl LiveMonitor{
                     PageUp=>old.map_or(0,|i|i.saturating_sub(self.visible.max(1))),
                     _=>old.map_or(0,|i|i.saturating_add(self.visible.max(1))),
                 }.min(rows.len()-1);
-                self.selected=Some(rows[index].epc.clone());self.painted=None;
+                self.selected=Some(tags[rows[index]].epc.clone());self.painted=None;
             },
             _=>{},
         }
@@ -477,12 +477,12 @@ impl LiveMonitor{
         };
         use unicode_width::UnicodeWidthStr;
         self.observe(tags);
-        let rows=self.rows(tags);
-        let selected=self.selected.as_ref().and_then(|epc|rows.iter().position(|t|&t.epc==epc));
+        let order=self.ordered(tags);let rows=&order.indices;
+        let selected=self.selected.as_ref().and_then(|epc|rows.iter().position(|&j|&tags[j].epc==epc));
         let values=tag_values;
         let bold=theme.primary().add_modifier(Modifier::BOLD);
         if let Some(i)=selected.filter(|_|self.detail){
-            let t=rows[i];
+            let t=&tags[rows[i]];
             self.painted=Some(t.epc.clone());
             put(buf,area.y,"Tag details",bold);
             let props=["EPC","Antenna","Reads","RSSI (dBm)"].into_iter().zip(values(t)).map(|(k,v)|vec![k.into(),v]).collect::<Vec<_>>();
@@ -531,7 +531,7 @@ impl LiveMonitor{
         let narrow=width<58;
         let widths=if narrow{vec![width-15,12]}else{
             // Preserve the common 96-bit EPC when the terminal is narrow.
-            let reads=rows.iter().map(|t|t.reads).max().unwrap_or(0).to_string().len().clamp(8,20);
+            let reads=order.reads_width;
             let reads=reads.max(if width>=70{13}else{8});
             vec![width-20-reads,7,reads,8]
         };
@@ -547,14 +547,15 @@ impl LiveMonitor{
             self.headers.push((Rect::new(x,head_y,w as u16,1),col));
             x+=w as u16+1;
         }
-        let rule=|parts:[&str;3]|{
-            let [l,m,r]=if ascii{["+","+","+"]}else{parts};
-            format!("{l}{}{r}",widths.iter().map(|w|if ascii{"-"}else{"─"}.repeat(*w)).collect::<Vec<_>>().join(m))
-        };
+        let rule=|parts|super::cell_table::grid_rule(&widths,0,ascii,parts);
+        use crate::result_layout::Column;
+        let types:Vec<_>=columns.iter().map(|col|match col{
+            Sort::Epc=>Column::Epc,Sort::Reads=>Column::Reads,Sort::Ant|Sort::Rssi=>Column::Number
+        }).collect();
         let paint=|buf:&mut Buffer,y,fields:&[String],style|{
             let row=Rect::new(area.x+1,y,area.width-2,1);
             buf.set_style(row,style);
-            super::cell_table::Line::fixed(&widths,fields).paint(buf,row,style);
+            super::cell_table::Line::fixed(&widths,fields,&types).paint(buf,row,style);
             let mut x=area.x;
             for n in std::iter::once(0).chain(widths.iter().map(|w|w+1)){
                 x+=n as u16;buf.set_string(x,y,if ascii{"|"}else{"│"},theme.muted());
@@ -568,6 +569,7 @@ impl LiveMonitor{
         let first=head_y+1+header_rule;
         for (i,t) in rows.iter().enumerate().skip(self.offset).take(self.visible){
             let active=selected==Some(i);
+            let t=&tags[*t];
             let mut fields=values(t);
             fields[0].insert_str(0,if active{"> "}else{"  "});
             if narrow{fields=vec![fields[0].clone(),fields[2].clone()];}
@@ -591,8 +593,8 @@ impl LiveMonitor{
             }
         }
         if let Some(i)=selected.filter(|i|*i>=self.offset&&*i<end){
-            self.painted=Some(rows[i].epc.clone());
-            self.full_epc_visible=rows[i].epc.width()<=epc_width;
+            self.painted=Some(tags[rows[i]].epc.clone());
+            self.full_epc_visible=tags[rows[i]].epc.width()<=epc_width;
         }
         let hint=if self.editing.is_some(){"Enter apply | Esc restore"}
             else if self.painted.is_some()&&!self.full_epc_visible{"EPC clipped | Enter details | y copy EPC"}
