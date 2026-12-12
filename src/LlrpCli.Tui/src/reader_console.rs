@@ -1011,8 +1011,8 @@ impl ReaderConsole {
             match action{
                 MonitorAction::Stay=>{},
                 MonitorAction::Close=>self.leave_fullscreen(t)?,
-                MonitorAction::Export(text)=>{
-                    let copied=grok_ui::block_viewer::copy_system(&text);
+                MonitorAction::Export(format,text)=>{
+                    let copied=format.copy(&text);
                     self.live_monitor.as_mut().unwrap().notice(if copied{"Filtered sample copied"}else{"System clipboard unavailable"});
                 },
                 MonitorAction::Copy(epc)=>{

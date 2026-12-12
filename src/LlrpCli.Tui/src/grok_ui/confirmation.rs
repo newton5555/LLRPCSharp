@@ -10,6 +10,7 @@ use unicode_width::UnicodeWidthChar;
 pub struct ConfirmationCard{
     command:String,token:String,phrase:Option<String>,started:Instant,
     approve_selected:bool,summary:String,details:String,expanded:bool,scroll:usize,
+    review:Option<crate::result_layout::OutputBlock>,
     resources:Option<(String,String,Vec<Vec<String>>)>,
     full_review:bool,reviewed_through:usize,painted_area:Option<Rect>,
 }
@@ -23,7 +24,7 @@ impl ConfirmationCard{
            phrase.is_some_and(|p|p.is_empty()||p.len()>512||p.chars().any(char::is_control))||command.encode_utf16().count()+80+phrase.map_or(0,|p|p.encode_utf16().count()+16)>16384{
             return None;
         }
-        let card=Self{resources:None,command:command.into(),token:token.into(),phrase:phrase.map(str::to_owned),started,approve_selected:false,summary:String::new(),details:String::new(),expanded:false,scroll:0,full_review:false,reviewed_through:0,painted_area:None};
+        let card=Self{review:None,resources:None,command:command.into(),token:token.into(),phrase:phrase.map(str::to_owned),started,approve_selected:false,summary:String::new(),details:String::new(),expanded:false,scroll:0,full_review:false,reviewed_through:0,painted_area:None};
         (!card.expired()).then_some(card)
     }
     pub fn ordinary(&self)->bool{self.phrase.is_none()}
@@ -58,6 +59,12 @@ impl ConfirmationCard{
     }
     pub fn set_resources(&mut self,data:&crate::protocol::ResultData){
         self.resources=data.resource_review();
+        use crate::protocol::ResultData::*;
+        if self.ordinary() && matches!(data,TagMutation{..}|GpioMutation{..}|ResourceDeletion{..}|ConfigurationMutation{..}){
+            let mut block=data.output_block();
+            block.sanitize(Some(&self.token));
+            self.review=Some(block);
+        }
         self.invalidate_review();
     }
     pub fn fit(&self,screen:Rect,sizing:&mut super::modal_window::ModalSizing){
@@ -88,12 +95,15 @@ impl ConfirmationCard{
                 let ascii=super::terminal_caps::TerminalCaps::detect().ascii;
                 let headers=["Resource","ID","State","Action"].map(String::from);
                 for line in super::cell_table::grid(&headers,rows,width,ascii,false){
-                    let mut text=String::new();
-                    for (x,value) in line.cells{
-                        text.push_str(&" ".repeat(x.saturating_sub(unicode_width::UnicodeWidthStr::width(text.as_str()))));
-                        text.push_str(&value);
-                    }
-                    lines.push(text);
+                    lines.push(line.plain());
+                }
+                return lines;
+            }
+            if let Some(block)=&self.review{
+                let mut lines=wrap_rows(&format!("Command: {}",self.command),width);
+                for row in block.detail_rows(width){
+                    if row.text.trim()=="Confirmation: --confirm [handled by console]"{continue;}
+                    lines.extend(wrap_rows(&row.text,width));
                 }
                 return lines;
             }

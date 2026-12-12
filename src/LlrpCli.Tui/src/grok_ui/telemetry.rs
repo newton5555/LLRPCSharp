@@ -77,7 +77,7 @@ impl Sort{
     fn label(self)->&'static str{match self{Self::Reads=>"Reads",Self::Rssi=>"RSSI",Self::Epc=>"EPC",Self::Ant=>"Ant"}}
 }
 #[derive(Debug,PartialEq,Eq)]
-pub(crate) enum MonitorAction{Stay,Close,Copy(String),Export(String),Draft(String)}
+pub(crate) enum MonitorAction{Stay,Close,Copy(String),Export(super::table_copy::Format,String),Draft(String)}
 #[derive(Clone,Copy,Default,Debug,PartialEq,Eq)]
 enum DashboardTab{#[default] Overview,Tags}
 impl DashboardTab{
@@ -226,8 +226,8 @@ impl LiveMonitor{
             }
             if let Some((_,format))=self.exports.iter().find(|(r,_)|r.contains(point)){
                 let headers=["EPC","Ant","Reads","RSSI"].map(String::from).to_vec();
-                let table=crate::result_layout::Section::Table{headers,rows:self.snapshot.clone()};
-                if let Some((text,_))=format.export(&table){return MonitorAction::Export(text);}
+                let table=crate::result_layout::Section::Table{columns:&[],headers,rows:self.snapshot.clone()};
+                if let Some((text,_))=format.export(&table){return MonitorAction::Export(*format,text);}
             }
         }
         self.click_tab(area,x,y);MonitorAction::Stay
@@ -308,12 +308,22 @@ impl LiveMonitor{
             let wide=body.width>=48 && body.height>=15;
             let y=body.y+if wide{8}else{0};
             let available=(body.bottom()-y) as usize;
-            let values=fields.into_iter().map(|(k,v)|vec![k.to_owned(),v]).collect::<Vec<_>>();
-            let lines=super::cell_table::grid(&["Property".into(),"Value".into()],&values,body.width as usize,ctx.ascii,false);
-            self.overview_max=lines.len().saturating_sub(available);
+            let mut values=fields.into_iter().map(|(k,v)|vec![k.to_owned(),v]).collect::<Vec<_>>();
+            let paired=wide && body.width>=80;
+            let right=if paired{values.split_off(3)}else{vec![]};
+            let col=if paired{(body.width-2)/2}else{body.width};
+            let mut tables=Vec::new();
+            for (i,data) in [values,right].iter().enumerate().filter(|(_,v)|!v.is_empty()){
+                let title=if i==0{"Property"}else{"Telemetry"};
+                tables.push(super::cell_table::grid(&[title.into(),"Value".into()],data,col as usize,ctx.ascii,false));
+            }
+            self.overview_max=tables.iter().map(Vec::len).max().unwrap_or(0).saturating_sub(available);
             self.overview_offset=self.overview_offset.min(self.overview_max);
-            for (i,line) in lines.iter().skip(self.overview_offset).take(available).enumerate(){
-                line.paint_grid(buf,Rect::new(body.x,y+i as u16,body.width,1),if line.heading{theme.primary().add_modifier(Modifier::BOLD)}else{theme.primary()},theme.muted());
+            for (j,lines) in tables.iter().enumerate(){
+                let x=body.x+(col+2)*j as u16;
+                for (i,line) in lines.iter().skip(self.overview_offset.min(lines.len().saturating_sub(available))).take(available).enumerate(){
+                    line.paint_grid(buf,Rect::new(x,y+i as u16,col,1),if line.heading{theme.primary().add_modifier(Modifier::BOLD)}else{theme.primary()},theme.muted());
+                }
             }
         }
     }
@@ -590,6 +600,20 @@ impl LiveMonitor{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn busy_sample_preserves_epc_across_reorders_and_resizes(){
+        let mut tags=(0..32).map(|i|TagRow{epc:format!("{i:024X}"),antenna:Some(1),reads:i,rssi:Some(-42)}).collect::<Vec<_>>();
+        let mut m=LiveMonitor::new_dashboard(true);
+        m.selected=Some(tags[12].epc.clone());
+        let theme=Theme::groknight();
+        for i in 0..512{
+            tags[i%32].reads+=128;
+            let area=Rect::new(0,0,[32,58,72,120][i%4],12+(i%16) as u16);
+            let t=TelemetryStatus{running:true,unique:10000,reads:100000,rate:4000,sample:32,untracked:0,dropped:0};
+            m.draw(&mut Buffer::empty(area),area,&theme,true,"",Some(t),&tags,&RateTrend::default(),i%3==0);
+            assert_eq!(m.painted.as_ref(),Some(&tags[12].epc));
+            assert_eq!(m.snapshot.len(),32);
+        }
+    }
     #[test]fn mouse_targets_painted_identity_and_exports_filtered_sample(){
         let tags=(0..4).map(|i|TagRow{epc:format!("AABB{i:02X}"),antenna:Some(2),reads:i,rssi:Some(-45)}).collect::<Vec<_>>();
         let mut m=LiveMonitor::new_dashboard(true);
@@ -607,7 +631,7 @@ mod tests{
         m.filter="AABB01".into();paint(&mut m);
         assert_eq!(m.exports.len(),4);
         for (r,_) in m.exports.clone(){
-            let MonitorAction::Export(data)=m.click(area,r.x,r.y) else{panic!()};
+            let MonitorAction::Export(_,data)=m.click(area,r.x,r.y) else{panic!()};
             assert!(data.contains("AABB01")&&!data.contains("AABB00"));
         }
         m.reset_epoch();assert!(m.records.is_empty()&&m.exports.is_empty());

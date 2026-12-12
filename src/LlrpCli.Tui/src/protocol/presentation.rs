@@ -1,6 +1,6 @@
 //! Presentation helpers consume typed Host data. Native output remains independently searchable.
 use super::{json_properties, InventoryIntent, ProtocolFrameView};
-use crate::result_layout::{OutputBlock, Role};
+use crate::result_layout::{OutputBlock, Role, Column::{Text as Txt,Number as Num}};
 use serde_json::Value;
 
 pub(super) fn hex(b: &mut OutputBlock, data: &str) {
@@ -151,13 +151,13 @@ pub(super) fn radio(b:&mut OutputBlock,scope:&str,i:&InventoryIntent){
     let idx=|v:Option<u16>|v.map_or_else(||"-".into(),|n|n.to_string());
     if !i.antenna_configurations.is_empty(){
         b.styled(Role::Heading,format!("{scope} / Antenna RF"));
-        b.table(&["Antenna","Rx index","Tx index","Hop table","Channel"],i.antenna_configurations.iter().map(|a|vec![
+        b.typed_table(&[Num,Num,Num,Num,Num],&["Antenna","Rx index","Tx index","Hop table","Channel"],i.antenna_configurations.iter().map(|a|vec![
             if a.antenna_id==0{"all".into()}else{a.antenna_id.to_string()},
             idx(a.receiver_sensitivity_index),idx(a.transmit_power_index),idx(a.hop_table_id),idx(a.channel_index)]).collect());
     }
     if !i.filters.is_empty(){
         b.styled(Role::Heading,format!("{scope} / Ordered filters"));
-        b.table(&["Index","Bank","Bit","Bits","Mask","Match","Miss","State action"],i.filters.iter().map(|f|vec![
+        b.typed_table(&[Num,Txt,Num,Num,Txt,Txt,Txt,Txt],&["Index","Bank","Bit","Bits","Mask","Match","Miss","State action"],i.filters.iter().map(|f|vec![
             f.index.to_string(),f.memory_bank.to_string(),f.bit_pointer.to_string(),f.bit_length.to_string(),
             f.mask_hex.clone(),f.match_action.clone(),f.non_match_action.clone(),
             f.state_aware_action.as_ref().map_or_else(||"-".into(),|a|format!("{} / {}",a.target,a.action))]).collect());

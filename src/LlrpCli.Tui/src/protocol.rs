@@ -402,7 +402,6 @@ impl ResultData{
             _=>None,
         }
     }
-    #[cfg(feature="grok-inline")]
     pub fn resource_review(&self)->Option<(String,String,Vec<Vec<String>>)>{
         let Self::ScopedClear{preview:p}=self else{return None};
         let mut rows=Vec::new();
@@ -430,11 +429,12 @@ impl ResultData{
     }
     /// Preserve the semantic sections before choosing a terminal width.
     pub fn output_block(&self)->crate::result_layout::OutputBlock{
+        use crate::result_layout::Column::{Text as Txt,Number as Num,Epc,Reads,ResourceId};
         use crate::result_layout::{OutputBlock,Role};
         let mut b=OutputBlock::default();
         let value=|v:Option<String>|v.unwrap_or_else(||"-".into());
         let resource_table=|b:&mut OutputBlock,items:&[ExpertResourceRow]|{
-            b.table(&["Resource","ID","State","Target ROSpec","Managed/reserved"],items.iter().map(|r|vec![
+            b.typed_table(&[Txt,ResourceId,Txt,Num,Txt],&["Resource","ID","State","Target ROSpec","Managed/reserved"],items.iter().map(|r|vec![
                 r.resource_type.clone(),r.id.to_string(),r.state.clone(),value(r.ro_spec_id.map(|n|n.to_string())),
                 if r.managed_or_reserved{"yes"}else{"no"}.into()]).collect());
         };
@@ -475,11 +475,11 @@ impl ResultData{
                     ("RF modes",vec!["Mode ID"],c.rf_modes.iter().map(|v|vec![v.mode_identifier.to_string()]).collect()),
                 ]{
                     b.styled(Role::Heading,title);
-                    if rows.is_empty(){b.text("Not reported");}else{b.table(&headers,rows);}
+                    if rows.is_empty(){b.text("Not reported");}else{b.typed_table(if headers.len()==1{&[Num]}else{&[Num,Num]},&headers,rows);}
                 }
                 for hop in &c.hop_tables{
                     b.styled(Role::Heading,format!("Hop table {}",hop.hop_table_id));
-                    b.table(&["Frequency (MHz)"],hop.frequencies.iter().map(|v|vec![format!("{:.3}",*v as f64/1000.0)]).collect());
+                    b.typed_table(&[Num],&["Frequency (MHz)"],hop.frequencies.iter().map(|v|vec![format!("{:.3}",*v as f64/1000.0)]).collect());
                 }
                 b.preserve_original(self.status_text());
             },
@@ -487,7 +487,7 @@ impl ResultData{
                 b.styled(Role::Heading,format!("GPIO {direction} ports"));
                 b.text(format!("Captured: {captured_at_utc}"));
                 if ports.is_empty(){b.text("No ports reported; hardware availability unknown.");}
-                b.table(&["Port","State","Configured"],ports.iter().map(|p|{
+                b.typed_table(&[Num,Txt,Txt],&["Port","State","Configured"],ports.iter().map(|p|{
                     let state=p.state.as_bool().map_or_else(||p.state.as_str().unwrap_or("Unknown"),|v|if v{"On"}else{"Off"});
                     vec![p.port.to_string(),state.into(),p.configured.map_or("-",|v|if v{"Yes"}else{"No"}).into()]
                 }).collect());
@@ -507,7 +507,7 @@ impl ResultData{
                 for (title,items) in [("Observed antennas",antennas),("GPI status",gpis)]{
                     b.styled(Role::Heading,title);
                     if items.is_empty(){b.text("Not reported");}
-                    else if !presentation::records(&mut b,items){b.table(&["Index","Property","Value"],items.iter().enumerate().flat_map(|(i,v)|json_properties(v).into_iter().map(move |r|vec![i.to_string(),r[0].clone(),r[1].clone()])).collect());}
+                    else if !presentation::records(&mut b,items){b.typed_table(&[Num,Txt,Txt],&["Index","Property","Value"],items.iter().enumerate().flat_map(|(i,v)|json_properties(v).into_iter().map(move |r|vec![i.to_string(),r[0].clone(),r[1].clone()])).collect());}
                 }
                 b.styled(Role::Heading,"Vendor status keys");
                 b.text(if vendor_status_keys.is_empty(){"Not reported".into()}else{vendor_status_keys.join(", ")});
@@ -541,11 +541,11 @@ impl ResultData{
             Self::TagTargets{total,candidates,live}=>{
                 b.styled(Role::Heading,format!("Observed tag candidates: {total} | Live: {} | Uniqueness not proven; explicit target required",if *live{"yes"}else{"no"}));
                 if !candidates.is_empty() && candidates.iter().all(|r|r.selector.strip_prefix("epc:")==Some(r.epc.as_str())){
-                    b.table(&["Selector","Ant","Reads","RSSI"],candidates.iter().map(|r|vec![
+                    b.typed_table(&[Txt,Num,Reads,Num],&["Selector","Ant","Reads","RSSI"],candidates.iter().map(|r|vec![
                         r.selector.clone(),value(r.antenna.map(|n|n.to_string())),r.reads.to_string(),value(r.rssi.map(|n|n.to_string()))]).collect());
                     b.preserve_original(self.status_text());
                 }else{
-                b.table(&["Selector","EPC","Ant","Reads","RSSI"],candidates.iter().map(|r|vec![
+                b.typed_table(&[Txt,Epc,Num,Reads,Num],&["Selector","EPC","Ant","Reads","RSSI"],candidates.iter().map(|r|vec![
                     r.selector.clone(),r.epc.clone(),value(r.antenna.map(|n|n.to_string())),r.reads.to_string(),value(r.rssi.map(|n|n.to_string()))]).collect());
                 }
                 if candidates.len()<*total{b.styled(Role::Warning,"Candidate list truncated.");}
@@ -622,7 +622,7 @@ impl ResultData{
             },
             Self::InventoryReports{total,reports}=>{
                 b.styled(Role::Heading,format!("Reader reports: {total} returned; showing {} (separate from live telemetry)",reports.len()));
-                b.table(&["EPC","TID","Ant","RSSI","Seen"],reports.iter().map(|r|vec![
+                b.typed_table(&[Epc,Txt,Num,Num,Num],&["EPC","TID","Ant","RSSI","Seen"],reports.iter().map(|r|vec![
                     r.epc.clone(),if r.tid.is_empty(){"-".into()}else{r.tid.clone()},value(r.antenna.map(|n|n.to_string())),
                     value(r.rssi.map(|n|n.to_string())),value(r.seen.map(|n|n.to_string()))]).collect());
             },
@@ -647,7 +647,7 @@ impl ResultData{
             Self::ProtocolFrame{frame:f}=>{
                 b.styled(Role::Heading,format!("Protocol {} | ID {}",f.action,f.message_id));
                 b.text(f.message.clone());
-                b.table(presentation::FRAME_COLUMNS,vec![presentation::frame_row("LLRP",f)]);
+                b.typed_table(&[Txt,Txt,Txt,Num,Num,Txt],presentation::FRAME_COLUMNS,vec![presentation::frame_row("LLRP",f)]);
                 if let Some(exact)=f.exact_roundtrip{b.styled(if exact{Role::Plain}else{Role::Warning},format!("Exact roundtrip: {}",if exact{"yes"}else{"no"}));}
                 if f.truncated{b.styled(Role::Warning,"Tree truncated; select a subtree path.");}
                 if !f.fields.is_empty(){b.text(format!("{} fields | t tree in details",f.fields.len()));}
@@ -666,7 +666,7 @@ impl ResultData{
                     rows.push(presentation::frame_row(if e.response_exact{"RX exact"}else{"RX re-encoded"},r));
                     if r.truncated{b.styled(Role::Warning,"Response tree truncated");}
                 }
-                b.table(presentation::FRAME_COLUMNS,rows);
+                b.typed_table(&[Txt,Txt,Txt,Num,Num,Txt],presentation::FRAME_COLUMNS,rows);
                 if let Some(status)=&e.status{b.text(format!("LLRPStatus: {} ({}) {}",status.name,status.code,status.description));}
                 if let Some(risk)=&e.risk{b.styled(Role::Warning,format!("Risk: {risk}"));}
                 b.text(format!("Observation: {}",e.observation));
@@ -725,20 +725,25 @@ impl ResultData{
                     d.severity.clone(),d.code.clone(),d.path.clone(),d.message.clone()]).collect());
                 b.preserve_original(self.status_text());
             },
-            Self::TagMutation{mutation:m} if m.confirmation.is_none() && !m.results.is_empty()=>{
+            Self::TagMutation{mutation:m} if m.authorization.is_none()=>{
                 b.styled(Role::Heading,format!("Tag {}: {}",m.action,m.outcome));
                 b.text(m.message.clone());
-                b.properties(vec![
+                let mut target=vec![
                     vec!["Target".into(),m.selector.clone()],
                     vec!["Requested antenna".into(),m.requested_antenna.to_string()],
-                    vec!["Actual EPC".into(),value(m.epc.clone())],
-                    vec!["TID".into(),value(m.tid.clone())],
-                    vec!["Antenna".into(),value(m.antenna.map(|n|n.to_string()))],
-                ]);
-                b.table(&["Index","Operation","Payload"],m.requested.iter().map(|op|vec![
+                ];
+                if let Some(epc)=&m.epc{target.push(vec!["Actual EPC".into(),epc.clone()]);}
+                if let Some(tid)=&m.tid{target.push(vec!["TID".into(),tid.clone()]);}
+                if let Some(antenna)=m.antenna{target.push(vec!["Antenna".into(),antenna.to_string()]);}
+                b.properties(target);
+                b.typed_table(&[Num,Txt,Txt],&["Index","Operation","Payload"],m.requested.iter().map(|op|vec![
                     op.index.to_string(),op.operation.clone(),op.payload.clone()]).collect());
-                b.styled(Role::Heading,format!("Results: {}/{}",m.results.len(),m.expected_count));
-                b.table(&["OpSpec ID","Status","Read hex","Words","Written","Error"],m.results.iter().map(|op|vec![
+                if m.confirmation.is_some()||m.outcome=="dry_run"{
+                    b.styled(Role::Warning,format!("Expected operations: {}",m.expected_count));
+                }else if m.expected_count>0 || !m.results.is_empty(){
+                    b.styled(Role::Heading,format!("Results: {}/{}",m.results.len(),m.expected_count));
+                }
+                b.typed_table(&[Num,Txt,Txt,Num,Num,Txt],&["OpSpec ID","Status","Read hex","Words","Written","Error"],m.results.iter().map(|op|vec![
                     op.op_spec_id.to_string(),if op.success{"SUCCESS"}else{"FAILED"}.into(),
                     format!("{}{}",op.read_data_hex,if op.truncated{" [truncated]"}else{""}),
                     op.total_words.to_string(),value(op.words_written.map(|n|n.to_string())),value(op.error.clone())]).collect());
@@ -774,9 +779,10 @@ impl ResultData{
                 let state=|v:Option<bool>|v.map_or("Not reported",|b|if b{"On"}else{"Off"});
                 b.styled(Role::Heading,format!("gpo.set: {outcome}"));
                 b.text(message.clone());
-                b.text(format!("Port {port}: {} -> {}",state(*before),state(Some(*requested))));
+                b.diff(vec![vec![format!("Port {port}"),state(*before).into(),state(Some(*requested)).into()]]);
                 if let Some(token)=confirmation{b.styled(Role::Warning,format!("Confirmation: --confirm {token}"));}
                 if readback.is_some(){b.text(format!("Readback: {}",state(*readback)));}
+                b.preserve_original(self.status_text());
             },
             Self::Plan{action,message,plan}=>{
                 b.styled(Role::Heading,format!("{action}: {message}"));
@@ -834,14 +840,14 @@ impl ResultData{
                 b.properties(vec![vec!["File".into(),file.clone()]]);
                 b.preserve_original(self.status_text());
             },
-            Self::ResourceDeletion{deletion:d} if d.confirmation.is_none()=>{
+            Self::ResourceDeletion{deletion:d}=>{
                 b.styled(Role::Heading,format!("{} {} delete: {}",d.target.resource_type,d.target.id,d.outcome));
                 b.text(d.message.clone());
                 resource_table(&mut b,std::slice::from_ref(&d.target));
                 if !d.related.is_empty(){b.styled(Role::Heading,"Related resources");resource_table(&mut b,&d.related);}
                 b.preserve_original(self.status_text());
             },
-            Self::BulkDeletion{deletion:d} if d.confirmation.is_none()=>{
+            Self::BulkDeletion{deletion:d} if d.authorization.is_none()=>{
                 b.styled(Role::Heading,format!("All standard resources: {}",d.outcome));
                 b.text(d.message.clone());
                 resource_table(&mut b,&d.resources);
@@ -849,7 +855,7 @@ impl ResultData{
                 b.preserve_original(self.status_text());
             },
             // Retain verbatim authorization, scope, payload and risk for review.
-            Self::ScopedClear{..}|Self::EmbeddedAccess{..}|Self::ResourceDeletion{..}|
+            Self::ScopedClear{..}|Self::EmbeddedAccess{..}|
             Self::BulkDeletion{..}|Self::TagMutation{..}=>{
                 let text=self.status_text();
                 let (head,body)=text.split_once('\n').unwrap_or((&text,""));
@@ -1376,4 +1382,30 @@ mod tests{
         let mut partial=io::Cursor::new(b"{\"type\":\"notice\",\"text\":\"ok\"}");
         assert!(read_event(&mut partial).is_err());
     }
+}
+
+#[cfg(all(test,feature="grok-inline"))]
+#[test]
+#[ignore = "tools/Test-TuiCatalog.py supplies temporary loopback responses"]
+fn catalog_replay(){
+    let input=std::fs::read_to_string(std::env::var("LLRP_TUI_REPLAY").unwrap()).unwrap();
+    let mut count=0;
+    for line in input.lines(){
+        let HostEvent::Result{data,text,..}=serde_json::from_str(line).unwrap() else{panic!()};
+        let mut block=crate::result_layout::OutputBlock::default();
+        let token=data.as_ref().and_then(|d|d.confirmation()).map(|c|c.0);
+        if let Some(d)=data.as_ref(){block=d.output_block();}else{block.text(text);}
+        block.sanitize(token);
+        for width in [32,64,120,180]{
+            let plain=block.render(width);
+            let (rows,indices)=block.indexed_detail(width);
+            assert_eq!(rows.len(),indices.len());
+            if let Some(t)=token{
+                assert!(!plain.contains(t)&&rows.iter().all(|r|!r.text.contains(t)));
+            }
+        }
+        count+=1;
+    }
+    assert!(count>=81);
+    println!("Replayed {count} responses at four widths");
 }

@@ -58,16 +58,16 @@ impl Transcript{
                         ordinal+=1;
                     }
                     let table=match section{
-                        Section::Table{headers,rows}=>Some((headers,rows)),
-                        Section::Diff{rows}=>Some((&diff,rows)),
+                        Section::Table{headers,rows,columns}=>Some((headers,rows,*columns)),
+                        Section::Diff{rows}=>Some((&diff,rows,&[][..])),
                         _=>None,
                     };
-                    if let Some((headers,rows))=table{
+                    if let Some((headers,rows,columns))=table{
                         // Explicit summaries already contain a bounded set of properties.
                         let preview=if snapshot.preview_end.is_some(){rows.len()}else{rows.len().min(12)};
                         let mut sub=0;
                         let mut last=None;
-                        for line in super::cell_table::grid(headers,&rows[..preview],available,ascii,self.roomy){
+                        for line in super::cell_table::typed_grid(headers,&rows[..preview],available,ascii,self.roomy,columns){
                             if last!=Some(line.record){sub=0;last=Some(line.record);}
                             self.rows.push(VisualRow{id,byte:((ordinal+line.record)<<20)+sub,
                                 role:if line.heading{Role::Heading}else{Role::Plain},table:Some(line),..Default::default()});
@@ -156,7 +156,7 @@ impl Transcript{
         let (_,id,index,fmt)=self.buttons.iter().find(|(area,..)|area.contains(pos.into()))?;
         let snapshot=log.semantic_at(log.index_of(*id)?)?;
         let (text,count)=fmt.export(snapshot.sections.get(*index)?)?;
-        Some(if super::block_viewer::copy_system(&text){
+        Some(if fmt.copy(&text){
             format!("Copied {count} rows as {}",fmt.name())
         }else{"System clipboard unavailable".into()})
     }

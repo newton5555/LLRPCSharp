@@ -11,6 +11,14 @@ pub struct Line {
     pub rule: bool,
 }
 impl Line {
+    pub fn plain(&self)->String{
+        let mut text=String::new();
+        for (offset,value) in &self.cells{
+            text.push_str(&" ".repeat(offset.saturating_sub(text.width())));
+            text.push_str(value);
+        }
+        text
+    }
     /// Interactive lists keep one painted line per selectable record.
     /// The caller owns full values and checks the displayed identifier width.
     pub fn fixed(widths:&[usize],values:&[String])->Self{
@@ -53,15 +61,15 @@ fn wrap(s:&str,width:usize)->Vec<String>{
     out
 }
 fn clean(s:&str)->String{s.chars().map(|c|if c.is_control(){' '}else{c}).collect()}
-pub fn layout(headers:&[String],rows:&[Vec<String>],width:usize,ascii:bool)->Vec<Line>{
+fn layout(headers:&[String],rows:&[Vec<String>],width:usize,ascii:bool,columns:&[crate::result_layout::Column])->Vec<Line>{
     let mut out=Vec::new();
     let n=headers.len();
     let mut sizes:Vec<_>=headers.iter().map(|s|s.width().max(1)).collect();
-    let mut numeric:Vec<_>=headers.iter().map(|h|matches!(h.to_ascii_lowercase().as_str(),"reads"|"ant"|"rssi"|"count"|"total"|"length"|"size"|"index"|"antenna"|"port"|"words"|"rate"|"seen"|"mode id"|"frequency (mhz)"|"power (dbm)"|"offset (db)")).collect();
+    let mut numeric:Vec<_>=(0..n).map(|i|columns.get(i).is_some_and(|c|c.numeric())).collect();
     for row in rows{
         for (i,s) in row.iter().take(n).enumerate(){
             sizes[i]=sizes[i].max(s.width());
-            numeric[i]&=s.parse::<f64>().is_ok() && !(s.len()>1&&s.starts_with('0')&&!s.starts_with("0."));
+            numeric[i]&=matches!(s.as_str(),""|"-") || s.parse::<f64>().is_ok() && !(s.len()>1&&s.starts_with('0')&&!s.starts_with("0."));
         }
     }
     let budget=width.saturating_sub(n.saturating_sub(1)*2);
@@ -108,9 +116,12 @@ pub fn layout(headers:&[String],rows:&[Vec<String>],width:usize,ascii:bool)->Vec
 }
 /// Width-constrained grid. Dense tables omit body rules to keep the summary visible.
 pub fn grid(headers:&[String],rows:&[Vec<String>],width:usize,ascii:bool,roomy:bool)->Vec<Line>{
+    typed_grid(headers,rows,width,ascii,roomy,&[])
+}
+pub fn typed_grid(headers:&[String],rows:&[Vec<String>],width:usize,ascii:bool,roomy:bool,columns:&[crate::result_layout::Column])->Vec<Line>{
     let n=headers.len();
-    let mut lines=layout(headers,rows,width.saturating_sub(n+3),ascii);
-    let Some(rule)=lines.iter().find(|l|l.record==1) else{return layout(headers,rows,width,ascii)};
+    let mut lines=layout(headers,rows,width.saturating_sub(n+3),ascii,columns);
+    let Some(rule)=lines.iter().find(|l|l.record==1) else{return layout(headers,rows,width,ascii,columns)};
     let starts=rule.cells.iter().map(|(x,_)|*x).collect::<Vec<_>>();
     let widths=rule.cells.iter().map(|(_,s)|s.width()).collect::<Vec<_>>();
     let (bar,dash)=if ascii{("|","-")}else{("│","─")};
@@ -140,9 +151,9 @@ pub fn grid(headers:&[String],rows:&[Vec<String>],width:usize,ascii:bool,roomy:b
     out
 }
 
-pub fn result(headers:&[String],rows:&[Vec<String>],width:usize,ascii:bool)->Vec<Line>{
-    if headers.len()<3{return layout(headers,rows,width,ascii);}
-    grid(headers,rows,width,ascii,true)
+pub fn result(headers:&[String],rows:&[Vec<String>],width:usize,ascii:bool,columns:&[crate::result_layout::Column])->Vec<Line>{
+    if headers.len()==1{return layout(headers,rows,width,ascii,columns);}
+    typed_grid(headers,rows,width,ascii,true,columns)
 }
 
 #[cfg(test)]
@@ -151,7 +162,7 @@ mod tests{
     #[test]fn grid_respects_display_width_and_wraps_continuations(){
         let h=["Field".into(),"Old".into(),"New".into()];
         for w in 12..55{
-            let lines=result(&h,&[vec!["a".into(),"001".into(),"测试 long value".into()]],w,false);
+            let lines=result(&h,&[vec!["a".into(),"001".into(),"测试 long value".into()]],w,false,&[]);
             for line in lines{
                 let mut end=0;
                 for (x,v) in line.cells{assert!(x>=end);end=x+v.width();assert!(end<=w);}
@@ -159,7 +170,7 @@ mod tests{
         }
     }
     #[test]fn wraps_and_aligns(){
-        let lines=layout(&["EPC".into(),"Reads".into()],&[vec!["中文012345678901".into(),"3".into()]],15,true);
+        let lines=layout(&["EPC".into(),"Reads".into()],&[vec!["中文012345678901".into(),"3".into()]],15,true,&[crate::result_layout::Column::Epc,crate::result_layout::Column::Reads]);
         assert_eq!(lines[2].cells[1].0,14);
         assert_eq!(lines[2..].iter().map(|r|r.cells[0].1.as_str()).collect::<String>(),"中文012345678901");
         assert!(lines[1].cells[0].1.contains('-'));

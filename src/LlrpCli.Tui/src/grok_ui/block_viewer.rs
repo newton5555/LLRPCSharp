@@ -176,6 +176,9 @@ impl BlockViewer{
         if self.state.matcher().is_some(){return "n next | Esc clear";}
         if self.tree.is_some(){return "Space fold | p copy path | Esc back";}
         if self.original.is_some(){
+            if self.state.selected_index().and_then(|i|self.rows.get(i)).is_some_and(|r|r.role==Role::Payload){
+                return "c copy hex | / search | Esc back";
+            }
             if self.has_historical_tree(){return "t tree | / search | Esc back";}
             if self.table_index().is_some(){return if direct{"[ ] groups | c copy table | Esc close"}else{"[ ] groups | c copy table | Esc back"};}
             return if direct{"[ ] groups | / search | Esc close"}else{"[ ] groups | / search | Esc back"};
@@ -202,7 +205,7 @@ impl BlockViewer{
         let sorted;
         let block=if self.sorted{sorted=b.sorted();&sorted}else{b.as_ref()};
         if let Some((text,count))=format.export(&block.sections[i]){
-            let dest=if copy_system(&text){"clipboard"}else{"internal only"};
+            let dest=if format.copy(&text){"clipboard"}else{"internal only"};
             self.status=Some(format!("{} | {count} rows | {dest}",format.name()));
             *self.capture.0.borrow_mut()=Some(text);
         }
@@ -250,7 +253,12 @@ impl BlockViewer{
             if k.code==KeyCode::Char('c') && self.original.is_some() && !self.state.visual_mode{
                 if self.state.matcher().is_some(){self.status=Some("Clear search/filter before copying a whole table".into());}
                 else if let Some(i)=self.table_index(){self.copy_menu=Some(i);}
-                else{self.status=Some("Move to a table to copy it".into());}
+                else if let Some(bytes)=self.section().and_then(|i|self.semantic.as_ref()?.hex_at(i)){
+                    let dest=if copy_system(&bytes){"clipboard"}else{"internal only"};
+                    self.status=Some(format!("Hex | {} bytes | {dest}",bytes.len()/2));
+                    *self.capture.0.borrow_mut()=Some(bytes);
+                }
+                else{self.status=Some("Move to a table or hex row to copy".into());}
                 return true;
             }
             if self.original.is_some() && matches!(k.code,KeyCode::Char('['|']'))
@@ -381,7 +389,10 @@ impl BlockViewer{
         let head=if self.copy_menu.is_some(){
             if area.width<72{" 1 TSV  2 MD  3 CSV  4 HTML".into()}else{" Copy whole table    1 Excel / TSV    2 Markdown    3 CSV    4 HTML".into()}
         }else if let Some(status)=&self.status{format!(" {status}")}
-        else if let Some(tree)=&self.tree{format!(" Parameter tree snapshot: {} | {pos} / {count}{warning}",tree.title)}
+        else if let Some(tree)=&self.tree{
+            let path=self.state.selected_index().and_then(|i|self.rows.get(i)).and_then(|r|r.path.as_deref()).unwrap_or(&tree.title);
+            format!(" Parameter tree snapshot: {} | {pos} / {count}{warning} | {path}",tree.title)
+        }
         else if self.direct && self.original.is_some(){
             format!(" {pos} / {count}   r original{warning}")
         }else{
@@ -424,6 +435,7 @@ mod tests{
         b.diff(vec![vec!["field".into(),"before".into(),"after".into()]]);
         let mut log=OutputLog::default();log.push_block(&b.render(80),Some(b));
         let mut v=BlockViewer::new(log,0,false);
+        v.area.width=40;
         v.key(key(KeyCode::Char('r')));
         let theme=Theme::groknight();
         v.apply_roles(&theme);
@@ -437,7 +449,7 @@ mod tests{
     }
     #[test]fn sorted_resource_view_restores_original_order(){
         let mut block=crate::result_layout::OutputBlock::default();
-        block.table(&["Resource","ID"],vec![vec!["first".into(),"10".into()],vec!["second".into(),"2".into()]]);
+        block.typed_table(&[crate::result_layout::Column::Text,crate::result_layout::Column::ResourceId],&["Resource","编号"],vec![vec!["first".into(),"10".into()],vec!["second".into(),"2".into()]]);
         let mut log=OutputLog::default();
         log.push_block(&block.render(80),Some(block));
         let mut v=BlockViewer::new(log,0,false);

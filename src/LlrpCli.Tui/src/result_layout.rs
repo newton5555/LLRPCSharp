@@ -6,12 +6,22 @@ use unicode_width::UnicodeWidthStr;
 pub enum Role{#[default] Plain,Heading,Metadata,Warning,Error,Before,After,Payload}
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub struct DetailRow{pub text:String,pub role:Role}
+/// Semantic roles are supplied by the producer, independent of display labels.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum Column { Text, Number, ResourceId, Epc, Reads }
+impl Column {
+    pub fn numeric(self)->bool{matches!(self,Self::Number|Self::ResourceId|Self::Reads)}
+    fn sort_key(columns:&[Self])->Option<(usize,Self)>{
+        [Self::Reads,Self::ResourceId,Self::Epc].into_iter()
+            .find_map(|key|columns.iter().position(|c|*c==key).map(|i|(i,key)))
+    }
+}
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub enum Section{
     Text(String),
     Styled{role:Role,text:String},
     Diff{rows:Vec<Vec<String>>},
-    Table{headers:Vec<String>,rows:Vec<Vec<String>>},
+    Table{columns:&'static [Column],headers:Vec<String>,rows:Vec<Vec<String>>},
 }
 #[derive(Clone,Debug,Default,PartialEq,Eq)]
 pub struct OutputBlock{pub(crate) preview_end:Option<usize>,pub(crate) sections:Vec<Section>,tree:Option<crate::protocol::TreeSnapshot>,original:Option<String>}
@@ -36,7 +46,11 @@ impl OutputBlock{
     }
     pub fn diff(&mut self,rows:Vec<Vec<String>>){if !rows.is_empty(){self.sections.push(Section::Diff{rows});}}
     pub fn table(&mut self,headers:&[&str],rows:Vec<Vec<String>>){
-        if !rows.is_empty(){self.sections.push(Section::Table{headers:headers.iter().map(|s|s.to_string()).collect(),rows});}
+        self.typed_table(&[],headers,rows);
+    }
+    pub fn typed_table(&mut self,columns:&'static [Column],headers:&[&str],rows:Vec<Vec<String>>){
+        debug_assert!(columns.is_empty()||columns.len()==headers.len());
+        if !rows.is_empty(){self.sections.push(Section::Table{columns,headers:headers.iter().map(|s|s.to_string()).collect(),rows});}
     }
     pub fn prepend_text(&mut self,text:String){
         if let Some(original)=self.original.as_mut(){*original=format!("{text}\n{original}");}
@@ -56,7 +70,7 @@ impl OutputBlock{
             match section{
                 Section::Text(s)|Section::Styled{text:s,..}=>clean(s),
                 Section::Diff{rows}=>{for r in rows{for v in r{clean(v);}}},
-                Section::Table{headers,rows}=>{
+                Section::Table{headers,rows,..}=>{
                     for h in headers{clean(h);}
                     for r in rows{for v in r{clean(v);}}
                 }
@@ -71,7 +85,7 @@ impl OutputBlock{
             bytes=bytes.saturating_add(match section{
                 Section::Text(s)|Section::Styled{text:s,..}=>s.capacity(),
                 Section::Diff{rows}=>row_bytes(rows),
-                Section::Table{headers,rows}=>{
+                Section::Table{headers,rows,..}=>{
                     headers.capacity().saturating_mul(size_of::<String>())
                         .saturating_add(headers.iter().map(String::capacity).sum::<usize>())
                         .saturating_add(row_bytes(rows))
@@ -94,7 +108,7 @@ impl OutputBlock{
                 Section::Text(text)=>(vec![text.clone()],Role::Plain,false),
                 Section::Styled{role,text}=>(vec![text.clone()],*role,false),
                 Section::Diff{rows}=>(table(&diff_headers(),rows,width),Role::Plain,true),
-                Section::Table{headers,rows}=>(table(headers,rows,width),Role::Plain,true),
+                Section::Table{headers,rows,..}=>(table(headers,rows,width),Role::Plain,true),
             };
             let aligned=tabular&&lines.get(1).is_some_and(|s|!s.is_empty()&&s.chars().all(|c|matches!(c,'-'|'+')));
             for (i,line) in lines.into_iter().enumerate(){
@@ -104,21 +118,40 @@ impl OutputBlock{
         }
         out
     }
+    /// Extract one contiguous byte group from semantic payload rows. Reject
+    /// missing offsets, non-byte payloads and metadata instead of copying fragments.
+    pub fn hex_at(&self,index:usize)->Option<String>{
+        let payload=|i:usize|matches!(self.sections.get(i),Some(Section::Styled{role:Role::Payload,..}));
+        if !payload(index){return None;}
+        let mut start=index;
+        while start>0&&payload(start-1){start-=1;}
+        let mut bytes=String::new();
+        for section in &self.sections[start..]{
+            let Section::Styled{role:Role::Payload,text}=section else{break};
+            let (offset,data)=text.split_once("  ")?;
+            if usize::from_str_radix(offset,16).ok()?!=bytes.len()/2{return None;}
+            for pair in data.split(' '){
+                if pair.len()!=2||!pair.bytes().all(|b|b.is_ascii_hexdigit()){return None;}
+                bytes.push_str(pair);
+            }
+        }
+        Some(bytes)
+    }
     pub fn sortable(&self)->bool{
-        self.sections.iter().any(|section|matches!(section,Section::Table{headers,rows}
-            if rows.len()>1&&headers.iter().any(|h|matches!(h.as_str(),"EPC"|"ID"|"Reads"))))
+        self.sections.iter().any(|section|matches!(section,Section::Table{columns,rows,..}
+            if rows.len()>1&&Column::sort_key(columns).is_some()))
     }
     /// Sort a temporary viewer projection. Never reorder the canonical corpus.
     pub fn sorted(&self)->Self{
         let mut view=self.clone();
         for section in &mut view.sections{
-            let Section::Table{headers,rows}=section else{continue};
-            let Some(i)=["Reads","ID","EPC"].iter().find_map(|key|headers.iter().position(|h|h==key)) else{continue};
+            let Section::Table{columns,rows,..}=section else{continue};
+            let Some((i,key))=Column::sort_key(columns) else{continue};
             rows.sort_by(|a,b|{
                 let (Some(x),Some(y))=(a.get(i),b.get(i)) else{return a.len().cmp(&b.len())};
-                if headers[i]=="EPC"{return x.cmp(y);}
+                if key==Column::Epc{return x.cmp(y);}
                 let order=x.parse::<u64>().ok().cmp(&y.parse::<u64>().ok());
-                if headers[i]=="Reads"{order.reverse()}else{order}
+                if key==Column::Reads{order.reverse()}else{order}
             });
         }
         view
@@ -158,15 +191,16 @@ impl OutputBlock{
             match section{
                 Section::Text(text)=>push(text.clone(),Role::Plain),
                 Section::Styled{role,text}=>push(text.clone(),*role),
-                Section::Table{headers,rows}=>{
+                Section::Table{headers,rows,columns}=>{
                     let ascii=crate::grok_ui::terminal_caps::TerminalCaps::detect().ascii;
-                    for line in crate::grok_ui::cell_table::result(headers,rows,width,ascii){
-                        let mut text=String::new();
-                        for (offset,value) in line.cells{
-                            text.push_str(&" ".repeat(offset.saturating_sub(unicode_width::UnicodeWidthStr::width(text.as_str()))));
-                            text.push_str(&value);
-                        }
-                        push(text,if line.heading{Role::Heading}else{Role::Plain});
+                    for line in crate::grok_ui::cell_table::result(headers,rows,width,ascii,columns){
+                        push(line.plain(),Role::Plain);
+                    }
+                },
+                Section::Diff{rows} if width>=54 && rows.iter().all(|r|r.len()==3)=>{
+                    let ascii=crate::grok_ui::terminal_caps::TerminalCaps::detect().ascii;
+                    for line in crate::grok_ui::cell_table::grid(&diff_headers(),rows,width,ascii,false){
+                        push(line.plain(),Role::Plain);
                     }
                 },
                 Section::Diff{rows}=>{
@@ -219,13 +253,22 @@ fn table(headers:&[String],rows:&[Vec<String>],width:usize)->Vec<String>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn hex_copy_stops_at_section_and_checks_offsets(){
+        let mut b=OutputBlock::default();
+        b.styled(Role::Payload,"0000  00 FF");
+        b.styled(Role::Payload,"0002  AA");
+        b.text("RX");
+        b.styled(Role::Payload,"0010  BB");
+        assert_eq!(b.hex_at(1).as_deref(),Some("00FFAA"));
+        assert_eq!(b.hex_at(3),None);
+    }
     #[test]fn console_multiline_cells_keep_columns_and_full_values(){
         let mut b=OutputBlock::default();
         b.table(&["Property","Value"],vec![vec!["endpoint".into(),"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".into()]]);
-        let Section::Table{headers,rows}=&b.sections[0] else{panic!()};
-        let lines=crate::grok_ui::cell_table::result(headers,rows,30,true);
+        let Section::Table{headers,rows,..}=&b.sections[0] else{panic!()};
+        let lines=crate::grok_ui::cell_table::result(headers,rows,30,true,&[]);
         assert!(lines.iter().all(|l|l.cells.iter().all(|(x,v)|x+v.width()<=30)));
-        let values=lines.iter().skip(2).flat_map(|l|&l.cells).filter(|(x,_)|*x>0).map(|(_,v)|v.as_str()).collect::<String>();
+        let values=lines.iter().filter(|l|!l.rule&&!l.heading).map(|l|l.plain()).map(|s|s.split('|').nth(2).unwrap().trim().to_owned()).collect::<String>();
         assert_eq!(values,"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
     }
     #[test]fn inline_roles_preserve_exact_transcript_and_blank_lines(){
@@ -254,6 +297,8 @@ mod tests{
         let mut b=OutputBlock::default();
         b.diff(vec![vec!["keepalive".into(),"1000".into(),"5000".into()],vec!["optional".into(),"<missing>".into(),"null".into()]]);
         assert!(b.render(80).starts_with("Field"));
+        let wide=b.detail_rows(100);
+        assert!(wide.iter().any(|r|r.text.contains("keepalive")&&r.text.contains("5000")));
         let rows=b.detail_rows(20);
         assert!(rows.iter().any(|r|r.role==Role::Before&&r.text=="- Before: <missing>"));
         assert!(rows.iter().any(|r|r.role==Role::After&&r.text=="+ After: 5000"));

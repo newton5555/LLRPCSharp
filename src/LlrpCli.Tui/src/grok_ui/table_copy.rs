@@ -4,6 +4,21 @@ use crate::result_layout::{diff_headers,Section};
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum Format { Tsv, Markdown, Csv, Html }
 impl Format {
+    pub fn copy(self,text:&str)->bool{
+        #[cfg(windows)]
+        if matches!(self,Self::Html|Self::Tsv){
+            if cfg!(test)||std::env::var_os("LLRP_TUI_NO_SYSTEM_CLIPBOARD").is_some(){return false;}
+            let markup=if self==Self::Html{text.to_owned()}else{
+                let mut html=String::from("<table>");
+                for line in text.lines(){
+                    html.push_str(&Self::Html.line(&line.split('\t').map(str::to_owned).collect::<Vec<_>>()));
+                }
+                html+"</table>"
+            };
+            return publish(text,&html_clipboard(&markup));
+        }
+        super::block_viewer::copy_system(text)
+    }
     pub fn name(self)->&'static str {
         match self { Self::Tsv=>"TSV",Self::Markdown=>"Markdown",Self::Csv=>"CSV",Self::Html=>"HTML" }
     }
@@ -35,7 +50,7 @@ impl Format {
     pub fn export(self,section:&Section)->Option<(String,usize)>{
         let diff;
         let (headers,rows)=match section{
-            Section::Table{headers,rows}=>(headers,rows),
+            Section::Table{headers,rows,..}=>(headers,rows),
             Section::Diff{rows}=>{diff=diff_headers();(&diff,rows)},
             _=>return None,
         };
@@ -50,12 +65,77 @@ impl Format {
         Some((lines.join("\r\n"),rows.len()))
     }
 }
+// CF_HTML offsets count UTF-8 bytes from the start of the complete payload.
+fn html_clipboard(table:&str)->String{
+    let head=|a,b,c,d|format!("Version:1.0\r\nStartHTML:{a:010}\r\nEndHTML:{b:010}\r\nStartFragment:{c:010}\r\nEndFragment:{d:010}\r\n");
+    let prefix="<html><head><meta charset=\"utf-8\"></head><body><!--StartFragment-->";
+    let suffix="<!--EndFragment--></body></html>";
+    // Protect identifiers and long decimal strings from Excel auto-conversion.
+    let table=table.replace("<td>",r#"<td style='mso-number-format:"\@"'>"#);
+    let start=head(0,0,0,0).len();
+    let first=start+prefix.len();
+    let end=first+table.len();
+    format!("{}{prefix}{table}{suffix}",head(start,end+suffix.len(),first,end))
+}
+
+#[cfg(windows)]
+fn publish(text:&str,html:&str)->bool{
+    use winapi::um::{winbase::*,wincon::GetConsoleWindow,winuser::*};
+    use std::{iter::once,ptr};
+    fn allocate(bytes:&[u8])->winapi::shared::minwindef::HGLOBAL{
+        // SAFETY: both callers supply non-empty, terminated buffers. GlobalAlloc
+        // reserves exactly the bytes copied. A failed lock retains ownership.
+        unsafe{
+            let h=GlobalAlloc(GMEM_MOVEABLE,bytes.len());
+            if h.is_null(){return h;}
+            let dest=GlobalLock(h);
+            if dest.is_null(){GlobalFree(h);return ptr::null_mut();}
+            ptr::copy_nonoverlapping(bytes.as_ptr(),dest.cast(),bytes.len());
+            GlobalUnlock(h);
+            h
+        }
+    }
+    let name:Vec<_>="HTML Format".encode_utf16().chain(once(0)).collect();
+    let plain:Vec<_>=text.encode_utf16().chain(once(0)).flat_map(u16::to_le_bytes).collect();
+    let rich:Vec<_>=html.bytes().chain(once(0)).collect();
+    // SAFETY: allocate both formats before clearing. Only successful SetClipboardData
+    // calls transfer ownership to Windows. Close exactly once after a successful open.
+    unsafe{
+        let owner=GetConsoleWindow();
+        let fmt=RegisterClipboardFormatW(name.as_ptr());
+        if owner.is_null()||fmt==0{return false;}
+        let a=allocate(&plain);
+        let b=allocate(&rich);
+        let mut plain_ok=false;
+        let mut rich_ok=false;
+        if !a.is_null()&&!b.is_null()&&OpenClipboard(owner)!=0{
+            if EmptyClipboard()!=0{
+                rich_ok=!SetClipboardData(fmt,b).is_null();
+                plain_ok=!SetClipboardData(CF_UNICODETEXT,a).is_null();
+            }
+            CloseClipboard();
+        }
+        if !plain_ok&&!a.is_null(){GlobalFree(a);}
+        if !rich_ok&&!b.is_null(){GlobalFree(b);}
+        plain_ok&&rich_ok
+    }
+}
+
 #[cfg(test)]
 mod tests{
     use super::*;
     #[test]
+    fn html_fragment_offsets_include_mixed_width_text(){
+        let payload=html_clipboard("<table><tr><td>标签001</td></tr></table>");
+        let bounds=payload.lines().skip(1).take(4).map(|l|l.split_once(':').unwrap().1.parse::<usize>().unwrap()).collect::<Vec<_>>();
+        assert_eq!(bounds[1],payload.len());
+        assert!(payload[bounds[0]..].starts_with("<html>"));
+        let part=&payload[bounds[2]..bounds[3]];
+        assert!(part.starts_with("<table>")&&part.ends_with("</table>")&&part.contains("标签001"));
+    }
+    #[test]
     fn export_escapes_cells_and_keeps_identifiers(){
-        let table=Section::Table{headers:vec!["ID".into(),"Value".into()],rows:vec![
+        let table=Section::Table{columns:&[],headers:vec!["ID".into(),"Value".into()],rows:vec![
             vec!["001".into(),"a|b,\"c\"".into()],vec!["-42".into(),"=1+1".into()]]};
         let (md,n)=Format::Markdown.export(&table).unwrap();
         assert_eq!(n,2);
