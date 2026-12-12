@@ -12,6 +12,51 @@ pub struct ActionDef{
  pub default_key:KeyShortcut,pub alt_keys:Vec<KeyShortcut>,pub context:When,
  pub hint_priority:Option<u8>,pub command:Option<&'static str>,
 }
+impl ActionDef{
+    pub fn label_local(&self)->&'static str{if crate::locale::chinese(){self.description_local()}else{self.label}}
+    pub fn description_local(&self)->&'static str{
+        if !crate::locale::chinese(){return self.description;}
+        match self.id{
+            ActionId::Palette=>"命令面板",
+            ActionId::Help=>"快捷键",
+            ActionId::History=>"搜索命令历史",
+            ActionId::Find=>"搜索输出",
+            ActionId::OpenBlock=>"打开结果详情",
+            ActionId::FocusOutput=>"聚焦历史输出",
+            ActionId::FocusPrompt=>"返回命令行",
+            ActionId::Complete=>"补全命令",
+            ActionId::AcceptGhost=>"接受建议",
+            ActionId::AcceptWord=>"接受下一个词",
+            ActionId::Question=>"查看参数提示",
+            ActionId::LiveMonitor=>"打开仪表盘",
+            ActionId::MonitorClose=>"关闭仪表盘",
+            ActionId::MonitorFilter=>"筛选标签",
+            ActionId::MonitorSort=>"排序标签",
+            ActionId::MonitorCopy=>"复制 EPC",
+            ActionId::MonitorRead=>"准备读取草稿",
+            ActionId::MonitorTid=>"准备读取 TID 草稿",
+            ActionId::MonitorWrite=>"准备写入草稿",
+            ActionId::Up=>"向上移动",
+            ActionId::Down=>"向下移动",
+            ActionId::Top=>"跳到开头",
+            ActionId::Bottom=>"跳到末尾",
+            ActionId::Exit=>"退出会话",
+            ActionId::Cancel=>"取消当前操作",
+            ActionId::Submit=>"提交命令",
+            ActionId::Dismiss=>"关闭提示",
+            ActionId::HistoricalTree=>"查看历史参数树",
+            ActionId::Fullscreen=>"切换全屏",
+            ActionId::CloseBlock=>"关闭详情",
+            ActionId::PanLeft=>"向左滚动",
+            ActionId::PanRight=>"向右滚动",
+            ActionId::NextMatch=>"下一个匹配项",
+            ActionId::PrevMatch=>"上一个匹配项",
+            ActionId::HalfUp=>"上移半页",
+            ActionId::HalfDown=>"下移半页",
+            ActionId::PageUp=>"向上翻页",ActionId::PageDown=>"向下翻页",
+        }
+    }
+}
 pub struct ActionRegistry{actions:Vec<ActionDef>}
 impl ActionRegistry{
     pub fn new(actions: Vec<ActionDef>) -> Self {

@@ -59,22 +59,22 @@ impl ReaderConsole {
     pub(super) fn footer(&self,owner:KeyOwner,show_confirmation:bool)->String {
         use grok_ui::action_registry::When;
         let text=match owner {
-            KeyOwner::Closing=>"Closing session...",
+            KeyOwner::Closing=>msg!(Closing),
             KeyOwner::Review=>if self.confirmation_card.as_ref().is_some_and(|c|c.usable(self.hit.aux)){"F2 details | PgUp/PgDn | Left/Right select | Enter | Esc cancel"}else{"Resize terminal | Esc cancel"},
             KeyOwner::HiddenModal=>"Resize terminal or press Esc to close panel",
-            KeyOwner::Picker=>if self.modal.palette().is_some_and(|p|p.tag_kind().is_some()){"Filter EPC | Enter prepare draft | Esc close"}else{"Type to filter | Enter insert | Esc close"},
+            KeyOwner::Picker=>if self.modal.palette().is_some_and(|p|p.tag_kind().is_some()){"Filter EPC | Enter prepare draft | Esc close"}else{msg!(HintInsert)},
             KeyOwner::Question=>"Answer inserts value only | Enter insert | Esc cancel",
-            KeyOwner::Help=>self.modal.help().map_or("Esc close",|help|help.footer()),
+            KeyOwner::Help=>self.modal.help().map_or(msg!(EscClose),|help|help.footer()),
             KeyOwner::BlockViewer=>if let Some(notice)=self.fullscreen_notice{notice}
                 else if let Some(p)=self.modal.output(){p.viewer_footer(self.can_enter_fullscreen())}
-                else{"Esc close"},
-            KeyOwner::OutputSearch=>"Enter accept | Esc dismiss",
+                else{msg!(EscClose)},
+            KeyOwner::OutputSearch=>msg!(AcceptSearch),
             KeyOwner::Output=>if self.modal.output().is_some_and(|p|p.has_search()){
                 "Up/Down match | Enter open | Esc clear"
-            }else{"Up/Down nav | Enter open | Esc close"},
+            }else{msg!(NavOpen)},
             KeyOwner::History|KeyOwner::Completion if self.selection_hidden(owner)=>"Resize to see candidates | Esc dismiss",
-            KeyOwner::History=>"Up/Down history | Enter insert | Esc restore draft",
-            KeyOwner::Completion=>if self.composer.visible_ghost().is_some(){"Up/Down select | Tab/Enter insert | Right accept | Esc dismiss"}else{"Up/Down select | Tab/Enter insert | Esc dismiss"},
+            KeyOwner::History=>msg!(HistoryKeys),
+            KeyOwner::Completion=>if self.composer.visible_ghost().is_some(){msg!(GhostKeys)}else{msg!(CompleteKeys)},
             KeyOwner::Prompt=>{
                 if self.cancel_hint.is_some(){self.activity.as_ref().map_or("Waiting for Host result",|a|a.cancel_hint())}
                 else if let Some(a)=self.activity.as_ref().filter(|_|self.sdk){a.editing_hint()}

@@ -22,12 +22,12 @@ impl Outcome {
     }
     pub fn label(self)->&'static str{
         match self{
-            Self::Completed=>"Request completed",
-            Self::ReviewRequired=>"Review required; operation not approved",
-            Self::CancelledOrTimedOut=>"Cancelled or timed out",
-            Self::Rejected=>"Request rejected",
-            Self::Failed=>"Request failed",
-            Self::Unknown=>"Outcome unknown; no final Host result",
+            Self::Completed=>msg!(CompletedRequest),
+            Self::ReviewRequired=>msg!(NeedsReview),
+            Self::CancelledOrTimedOut=>msg!(Timeout),
+            Self::Rejected=>msg!(Rejected),
+            Self::Failed=>msg!(FailedRequest),
+            Self::Unknown=>msg!(NoOutcome),
         }
     }
 }
@@ -59,28 +59,28 @@ impl Activity {
     }
     pub fn cancel_hint(&self)->&'static str{
         match self.phase{
-            Phase::AwaitingHost=>"Waiting for Host acknowledgement",
-            Phase::CancelRequested=>"Cancel requested | Waiting for final Host result",
-            Phase::WaitingForSafeCompletion=>"Waiting for device operation to finish safely",
-            Phase::Executing if self.cancellable=>"Press Ctrl+C to cancel",
-            Phase::Executing=>"Waiting for device operation to finish safely",
+            Phase::AwaitingHost=>msg!(AwaitAck),
+            Phase::CancelRequested=>msg!(WaitResult),
+            Phase::WaitingForSafeCompletion=>msg!(WaitSafe),
+            Phase::Executing if self.cancellable=>msg!(CtrlCancel),
+            Phase::Executing=>msg!(WaitSafe),
         }
     }
     pub fn editing_hint(&self)->&'static str{
         match self.phase{
-            Phase::AwaitingHost=>"Editing available | Waiting for Host acknowledgement",
-            Phase::CancelRequested=>"Editing available | Cancel requested; waiting for final Host result",
-            Phase::WaitingForSafeCompletion=>"Editing available | Waiting for device operation to finish safely",
-            Phase::Executing if self.cancellable=>"Editing available | Enter after current operation | Ctrl+C cancel when safe",
-            Phase::Executing=>"Editing available | Enter after current operation | Not cancellable",
+            Phase::AwaitingHost=>msg!(EditWait),
+            Phase::CancelRequested=>msg!(EditCancel),
+            Phase::WaitingForSafeCompletion=>msg!(EditSafe),
+            Phase::Executing if self.cancellable=>msg!(EditActive),
+            Phase::Executing=>msg!(EditNoCancel),
         }
     }
     pub fn phase_label(&self)->&'static str{
         match self.phase{
-            Phase::AwaitingHost=>"Waiting for Host",
-            Phase::Executing=>"Run",
-            Phase::CancelRequested=>"Cancel requested",
-            Phase::WaitingForSafeCompletion=>"Waiting for device",
+            Phase::AwaitingHost=>msg!(WaitHost),
+            Phase::Executing=>msg!(Execute),
+            Phase::CancelRequested=>msg!(Cancelling),
+            Phase::WaitingForSafeCompletion=>msg!(WaitDevice),
         }
     }
     fn safe_command(&self)->String{
@@ -102,7 +102,7 @@ pub fn draw(buf:&mut Buffer,area:Rect,activity:&Activity,theme:&Theme,mouse:bool
     let elapsed=activity.started.elapsed();
     let spinner=frames[(elapsed.as_millis()/133) as usize%frames.len()];
     let timer=format!("{:.1}s",elapsed.as_secs_f64());
-    let button=if mouse&&activity.can_cancel()&&area.width>=36 {" [stop]"}else{""};
+    let button=if mouse&&activity.can_cancel()&&area.width>=36 {msg!(StopButton)}else{""};
     let right=format!("{timer}{button}");
     let rw=right.width() as u16;
     let phase_time=if area.width>=80&&activity.phase!=Phase::AwaitingHost{

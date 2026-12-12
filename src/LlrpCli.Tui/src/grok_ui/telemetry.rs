@@ -15,7 +15,7 @@ pub(crate) fn draw_telemetry(buf:&mut Buffer,status_area:Rect,tags_area:Rect,the
     if table_height>0 {
         let narrow=tags_area.width<54;
         let shown=tags.len().min(crate::MAX_TAG_ROWS).min(table_height.saturating_sub(1) as usize);
-        let heading=if inventory_running{"EPC (sample)"}else{"EPC (last sample)"};
+        let heading=if inventory_running{msg!(SampleEpc)}else{msg!(LastEpc)};
         let heading=if tags_area.width>=72{format!("{heading} {shown}/{}",tags.len())}else{heading.to_owned()};
         let epc_width=if narrow{tags_area.width.saturating_sub(11)}else{tags_area.width.saturating_sub(26)};
         let table_rows=tags.iter().take(crate::MAX_TAG_ROWS.min(table_height.saturating_sub(1) as usize)).map(|tag|{
@@ -24,8 +24,8 @@ pub(crate) fn draw_telemetry(buf:&mut Buffer,status_area:Rect,tags_area:Rect,the
                 Row::new(vec![epc,tag.antenna.map_or("-".into(),|v|v.to_string()),tag.reads.to_string(),tag.rssi.map_or("-".into(),|v|v.to_string())])
             }
         });
-        let (headers,widths)=if narrow{(vec![heading.as_str(),"Reads"],vec![Constraint::Min(12),Constraint::Length(10)])}else{
-            (vec![heading.as_str(),"Ant","Reads","RSSI"],vec![Constraint::Min(12),Constraint::Length(5),Constraint::Length(10),Constraint::Length(8)])
+        let (headers,widths)=if narrow{(vec![heading.as_str(),msg!(Reads)],vec![Constraint::Min(12),Constraint::Length(10)])}else{
+            (vec![heading.as_str(),msg!(Ant),msg!(Reads),"RSSI"],vec![Constraint::Min(12),Constraint::Length(5),Constraint::Length(10),Constraint::Length(8)])
         };
         let table=Table::new(table_rows,widths).header(Row::new(headers).style(Style::default().fg(theme.text_secondary).add_modifier(Modifier::BOLD))).column_spacing(1);
         table.render(tags_area,buf);
@@ -52,14 +52,14 @@ impl RateTrend{
         while self.points.len()>Self::MAX{self.points.pop_front();}
     }
     fn summary(&self,width:usize,ascii:bool)->String{
-        if self.points.is_empty(){return "Rate trend: awaiting samples".into();}
-        let prefix=if self.last.is_some_and(|t|t.running){"Rate trend"}else{"Last rate trend"};
+        if self.points.is_empty(){return msg!(AwaitTrend).into();}
+        let prefix=if self.last.is_some_and(|t|t.running){msg!(Trend)}else{msg!(LastTrend)};
         let max=self.points.iter().map(|(_,r)|*r).max().unwrap_or(0);
         let span=self.points.back().unwrap().0.saturating_duration_since(self.points.front().unwrap().0).as_secs();
         let steady=self.points.iter().all(|(_,r)|*r==max);
-        let label=if steady{format!("{prefix} ({} samples / {span}s, steady {max}/s): ",self.points.len())}
-            else{format!("{prefix} ({} samples / {span}s, max {max}/s): ",self.points.len())};
-        let count=width.saturating_sub(label.len()).min(self.points.len());
+        let label=if steady{msg!(TrendSteady,self.points.len(),prefix=prefix,span=span,max=max)}
+            else{msg!(TrendMax,self.points.len(),prefix=prefix,span=span,max=max)};
+        let count=width.saturating_sub(unicode_width::UnicodeWidthStr::width(label.as_str())).min(self.points.len());
         if steady{return super::truncate_str(&(label+&if ascii{"-"}else{"\u{2500}"}.repeat(count)),width);}
         let glyphs=if ascii{['.','1','2','3','4','5','6','7']}else{['\u{2581}','\u{2582}','\u{2583}','\u{2584}','\u{2585}','\u{2586}','\u{2587}','\u{2588}']};
         let graph=self.points.iter().skip(self.points.len()-count).map(|(_,rate)|{
@@ -74,7 +74,7 @@ impl RateTrend{
 enum Sort {#[default] Reads,Rssi,Epc,Ant}
 impl Sort{
     fn next(self)->Self{match self{Self::Reads=>Self::Rssi,Self::Rssi=>Self::Epc,Self::Epc|Self::Ant=>Self::Reads}}
-    fn label(self)->&'static str{match self{Self::Reads=>"Reads",Self::Rssi=>"RSSI",Self::Epc=>"EPC",Self::Ant=>"Ant"}}
+    fn label(self)->&'static str{match self{Self::Reads=>msg!(Reads),Self::Rssi=>"RSSI",Self::Epc=>"EPC",Self::Ant=>msg!(Ant)}}
 }
 #[derive(Debug,PartialEq,Eq)]
 pub(crate) enum MonitorAction{Capture(bool),Stay,Close,Copy(String),Export(super::table_copy::Format,String),Draft(String)}
@@ -143,7 +143,7 @@ impl LiveMonitor{
         }
     }
     pub fn footer(&self)->&'static str{
-        if self.tab==DashboardTab::Tags{""}else if self.overview_max>0{"Up/Down scroll | Tab tags | Esc close"}else{"Tab tags | d Diagnostics | Esc close"}
+        if self.tab==DashboardTab::Tags{""}else if self.overview_max>0{msg!(OverviewKeys)}else{msg!(OverviewShort)}
     }
     pub fn tags_open(&self)->bool{self.tab==DashboardTab::Tags}
 
@@ -183,9 +183,9 @@ impl LiveMonitor{
                     KeyCode::Enter if usable=>self.diagnostic_view.open_detail(),
                     KeyCode::Char('y') if usable=>{
                         self.event_notice=Some(match self.diagnostic_view.copy_text(){
-                            Some(text) if super::block_viewer::copy_system(text)=>"Selected line copied",
-                            Some(_)=>"Clipboard unavailable",
-                            None=>"No visible event",
+                            Some(text) if super::block_viewer::copy_system(text)=>msg!(LineCopied),
+                            Some(_)=>msg!(Clipboard),
+                            None=>msg!(EmptyEvent),
                         });
                     },
                     KeyCode::PageUp if usable=>self.diagnostic_view.page(true),
@@ -234,7 +234,7 @@ impl LiveMonitor{
                 return MonitorAction::Stay;
             }
             if let Some((_,format))=self.exports.iter().find(|(r,_)|r.contains(point)){
-                let headers=["EPC","Ant","Reads","RSSI"].map(String::from).to_vec();
+                let headers=["EPC",msg!(Ant),msg!(Reads),"RSSI"].map(String::from).to_vec();
                 let Some(order)=&self.order else{return MonitorAction::Stay;};
                 let rows=order.indices.iter().map(|&i|tag_values(&tags[i])).collect();
                 let table=crate::result_layout::Section::Table{columns:&[],headers,rows};
@@ -262,7 +262,7 @@ impl LiveMonitor{
         self.invalidate();
         if area.width<24||area.height<12{
             self.diagnostic_view.invalidate();
-            Paragraph::new("Resize terminal | F2/Esc close").style(theme.muted()).render(area,buf);return;
+            Paragraph::new(msg!(ResizeDashboard)).style(theme.muted()).render(area,buf);return;
         }
         let put=|buf:&mut Buffer,y:u16,s:&str,style:Style|{
             if y<area.bottom(){buf.set_stringn(area.x,y,s,area.width as usize,style);}
@@ -288,25 +288,25 @@ impl LiveMonitor{
             self.tag_revision=ctx.tag_revision;
             self.draw(buf,body,theme,ctx.sdk,ctx.endpoint,ctx.status,ctx.tags,ctx.trend,ctx.ascii);
         }else{
-            let no_data="Not reported".to_owned();
+            let no_data=msg!(NotReported).to_owned();
             let mut fields:Vec<(&str,String)>=vec![];
-            fields.push(("Mode",if ctx.sdk{"SDK"}else{"Simulation"}.into()));
-            fields.push(("Reader",if ctx.sdk&&ctx.endpoint.is_empty(){"Disconnected".into()}else if ctx.sdk{ctx.endpoint.into()}else{"Simulation (no device access)".into()}));
-            fields.push(("Inventory",if ctx.inventory_running{"Running"}else{"Idle"}.into()));
-            fields.push(("Tracked EPCs",ctx.status.map_or_else(||no_data.clone(),|t|t.unique.to_string())));
-            fields.push(("Total reads",ctx.status.map_or_else(||no_data.clone(),|t|t.reads.to_string())));
-            fields.push(("Reads/s",ctx.status.map_or_else(||no_data.clone(),|t|t.rate.to_string())));
-            fields.push(("Retained sample",ctx.status.map_or_else(||no_data.clone(),|t|t.sample.to_string())));
+            fields.push((msg!(Mode),if ctx.sdk{"SDK"}else{msg!(SimMode)}.into()));
+            fields.push((msg!(Reader),if ctx.sdk&&ctx.endpoint.is_empty(){msg!(Offline).into()}else if ctx.sdk{ctx.endpoint.into()}else{msg!(SimNote).into()}));
+            fields.push((msg!(Inventory),if ctx.inventory_running{msg!(Running)}else{msg!(Idle)}.into()));
+            fields.push((msg!(Epcs),ctx.status.map_or_else(||no_data.clone(),|t|t.unique.to_string())));
+            fields.push((msg!(ReadsTotal),ctx.status.map_or_else(||no_data.clone(),|t|t.reads.to_string())));
+            fields.push((msg!(Rate),ctx.status.map_or_else(||no_data.clone(),|t|t.rate.to_string())));
+            fields.push((msg!(Retained),ctx.status.map_or_else(||no_data.clone(),|t|t.sample.to_string())));
             if let Some(t)=ctx.status{
-                fields.push(("Untracked reads",t.untracked.to_string()));
-                fields.push(("Dropped reports",t.dropped.to_string()));
+                fields.push((msg!(Missed),t.untracked.to_string()));
+                fields.push((msg!(Dropped),t.dropped.to_string()));
             }
-            fields.push(("Frame observation",if ctx.frames{"On"}else{"Off"}.into()));
+            fields.push((msg!(Observe),if ctx.capture.active||ctx.frames{msg!(On)}else{msg!(Off)}.into()));
             // Keep a compact lossless table on short/narrow terminals.
             if body.width>=48&&body.height>=15{
-                let status=if ctx.inventory_running{"Inventory running"}else{"Inventory idle"};
+                let status=if ctx.inventory_running{msg!(InvRun)}else{msg!(InvIdle)};
                 put(buf,body.y+1,status,if ctx.inventory_running{theme.primary().fg(theme.accent_success).add_modifier(Modifier::BOLD)}else{theme.primary().add_modifier(Modifier::BOLD)});
-                let metrics=[("Tracked EPCs",fields[3].1.as_str()),("Total reads",fields[4].1.as_str()),("Reads/s",fields[5].1.as_str())];
+                let metrics=[(msg!(Epcs),fields[3].1.as_str()),(msg!(ReadsTotal),fields[4].1.as_str()),(msg!(Rate),fields[5].1.as_str())];
                 let w=body.width/3;
                 for (i,(label,value)) in metrics.iter().enumerate(){
                     let x=body.x+i as u16*w;
@@ -314,7 +314,7 @@ impl LiveMonitor{
                     buf.set_stringn(x,body.y+4,*value,w.saturating_sub(1) as usize,theme.primary().add_modifier(Modifier::BOLD));
                 }
                 put(buf,body.y+6,&ctx.trend.summary(body.width as usize,ctx.ascii),theme.primary().fg(theme.running));
-                put(buf,body.y+7,"Session",theme.primary().add_modifier(Modifier::BOLD));
+                put(buf,body.y+7,msg!(Session),theme.primary().add_modifier(Modifier::BOLD));
                 fields.drain(2..6);
             }
             let wide=body.width>=48 && body.height>=15;
@@ -326,8 +326,8 @@ impl LiveMonitor{
             let col=if paired{(body.width-2)/2}else{body.width};
             let mut tables=Vec::new();
             for (i,data) in [values,right].iter().enumerate().filter(|(_,v)|!v.is_empty()){
-                let title=if i==0{"Property"}else{"Telemetry"};
-                tables.push(super::cell_table::grid(&[title.into(),"Value".into()],data,col as usize,ctx.ascii,false));
+                let title=if i==0{msg!(Property)}else{msg!(Telemetry)};
+                tables.push(super::cell_table::grid(&[title.into(),msg!(Value).into()],data,col as usize,ctx.ascii,false));
             }
             self.overview_max=tables.iter().map(Vec::len).max().unwrap_or(0).saturating_sub(available);
             self.overview_offset=self.overview_offset.min(self.overview_max);
@@ -346,21 +346,21 @@ impl LiveMonitor{
             buf.set_stringn(area.x,y,s,area.width as usize,style);
         };
         let sep=if ctx.ascii{"-"}else{"\u{2500}"};
-        put(buf,area.y,if ctx.capture.available{if ctx.capture.active{"Diagnostics  ·  c stop  ·  x clear"}else{"Diagnostics  ·  c start  ·  x clear"}}else{"Diagnostics"},theme.primary().add_modifier(Modifier::BOLD));
+        put(buf,area.y,if ctx.capture.available{if ctx.capture.active{msg!(StopCapture)}else{msg!(StartCapture)}}else{msg!(Diagnostics)},theme.primary().add_modifier(Modifier::BOLD));
         put(buf,area.y+1,&sep.repeat(area.width as usize),theme.muted());
         let fields=[
-            ("Host",if ctx.ready{"Ready"}else{"Starting"}.to_owned()),
-            ("Frame observation",if ctx.capture.available{if ctx.capture.active{"On · remains on after Esc"}else{"Off"}}else if ctx.sdk{"Unavailable"}else if ctx.frames{"On (SIM)"}else{"Off (SIM)"}.to_owned()),
-            if ctx.capture.available{("Wire capture",ctx.capture.summary.clone())}else{("Diagnostic active",if ctx.diagnostic{"Yes"}else{"No"}.to_owned())},
-            ("Pending commands",ctx.pending.to_string()),
-            ("Untracked EPCs",ctx.status.map_or_else(||"Not reported".into(),|v|v.untracked.to_string())),
-            ("Dropped reports",ctx.status.map_or_else(||"Not reported".into(),|v|v.dropped.to_string())),
+            ("Host",if ctx.ready{msg!(Ready)}else{msg!(Starting)}.to_owned()),
+            (msg!(Observe),if ctx.capture.available{if ctx.capture.active{msg!(CaptureOn)}else{msg!(Off)}}else if ctx.sdk{msg!(Unavailable)}else if ctx.frames{"On (SIM)"}else{"Off (SIM)"}.to_owned()),
+            if ctx.capture.available{(msg!(Capture),ctx.capture.summary.clone())}else{(msg!(ActiveDiagnostic),if ctx.diagnostic{msg!(Yes)}else{msg!(No)}.to_owned())},
+            (msg!(Pending),ctx.pending.to_string()),
+            (msg!(Untracked),ctx.status.map_or_else(||msg!(NotReported).into(),|v|v.untracked.to_string())),
+            (msg!(Dropped),ctx.status.map_or_else(||msg!(NotReported).into(),|v|v.dropped.to_string())),
         ];
         let label_width=area.width.saturating_sub(8).min(22);
         for (i,(label,value)) in fields.iter().enumerate(){
             let y=area.y+2+i as u16;
             buf.set_stringn(area.x,y,*label,label_width as usize,theme.muted());
-            let style=if i>=4&&value!="0"&&value!="Not reported"{theme.primary().fg(theme.warning)}else{theme.primary()};
+            let style=if i>=4&&value!="0"&&value!=msg!(NotReported){theme.primary().fg(theme.warning)}else{theme.primary()};
             buf.set_stringn(area.x+label_width,y,value,area.width.saturating_sub(label_width) as usize,style);
         }
         let filtered;
@@ -368,19 +368,19 @@ impl LiveMonitor{
             filtered=ctx.diagnostic_log.matching(&self.event_filter);&filtered
         };
         let spacing=u16::from(area.height>=16);
-        let heading=format!("Event stream | {} retained lines | UTC | filter: {}",events.len(),if self.event_filter.is_empty(){"all"}else{&self.event_filter});
+        let heading=msg!(Events,events.len(),if self.event_filter.is_empty(){msg!(All)}else{&self.event_filter});
         put(buf,area.y+8+spacing,&heading,theme.primary().add_modifier(Modifier::BOLD));
         let log=Rect::new(area.x,area.y+9+spacing,area.width,area.height.saturating_sub(10+spacing));
         self.diagnostic_view.invalidate();
         if events.len()==0&&!self.diagnostic_view.in_detail(){
-            put(buf,log.y,if self.event_filter.is_empty()&&ctx.capture.available&&!ctx.capture.active{"c start capture | May include sensitive tag data"}else if self.event_filter.is_empty(){"No diagnostic events received"}else{"No matching events"},theme.muted());
+            put(buf,log.y,if self.event_filter.is_empty()&&ctx.capture.available&&!ctx.capture.active{msg!(StartHint)}else if self.event_filter.is_empty(){msg!(NoDiagnostic)}else{msg!(NoMatching)},theme.muted());
         }else{
             self.diagnostic_view.draw(events,buf,log,theme,ctx.ascii);
         }
-        let hint=if let Some(q)=&self.event_edit{format!("Filter: {q}_ | Enter apply | Esc cancel")}
+        let hint=if let Some(q)=&self.event_edit{msg!(FilterQuery,q=q)}
             else if let Some(msg)=self.event_notice{msg.to_owned()}
-            else if self.diagnostic_view.in_detail(){"PgUp/PgDn scroll | y copy line | Esc back".into()}
-            else if ctx.capture.available{"Up/Down pause | End follow | Enter detail | / filter | Esc back".into()}
+            else if self.diagnostic_view.in_detail(){msg!(DetailKeys).into()}
+            else if ctx.capture.available{msg!(WireKeys).into()}
             else{"Up/Down select | PgUp/PgDn | End latest | Enter detail | / filter | y copy | Esc back".into()};
         put(buf,area.bottom()-1,&hint,theme.muted());
     }
@@ -392,10 +392,10 @@ impl LiveMonitor{
         self.order.as_ref().unwrap().clone()
     }
     pub fn invalidate(&mut self){self.headers.clear();self.records.clear();self.exports.clear();self.painted=None;self.full_epc_visible=false;}
-    pub fn reset_epoch(&mut self){self.order=None;self.reset_selection();self.notice=Some("Inventory state changed; select EPC again");}
+    pub fn reset_epoch(&mut self){self.order=None;self.reset_selection();self.notice=Some(msg!(ResetSelect));}
     pub fn observe(&mut self,tags:&[TagRow]){
         if self.selected.as_ref().is_some_and(|epc|!tags.iter().any(|t|&t.epc==epc)){
-            self.reset_selection();self.notice=Some("Selected EPC no longer available; select again");
+            self.reset_selection();self.notice=Some(msg!(Gone));
         }
     }
     pub fn notice(&mut self,text:&'static str){self.notice=Some(text);}
@@ -438,12 +438,12 @@ impl LiveMonitor{
             Some(A::MonitorSort)=>{self.sort=self.sort.next();self.reverse=false;self.invalidate();return MonitorAction::Stay;},
             Some(A::MonitorCopy|A::MonitorRead|A::MonitorTid|A::MonitorWrite) if key.kind==KeyEventKind::Press=>{
                 let Some(epc)=self.selected.as_ref().filter(|s|self.painted.as_ref()==Some(*s)&&tags.iter().any(|t|&t.epc==*s))else{
-                    self.notice=Some("Select a visible EPC first");return MonitorAction::Stay;
+                    self.notice=Some(msg!(SelectFirst));return MonitorAction::Stay;
                 };
                 if action==Some(A::MonitorCopy){return MonitorAction::Copy(epc.clone());}
-                if !self.full_epc_visible{self.notice=Some("EPC clipped; widen for draft");return MonitorAction::Stay;}
+                if !self.full_epc_visible{self.notice=Some(msg!(Widen));return MonitorAction::Stay;}
                 if epc.is_empty()||epc.len()>1024||epc.len()%2!=0||!epc.bytes().all(|b|b.is_ascii_hexdigit()){
-                    self.notice=Some("EPC is not a valid hex selector");return MonitorAction::Stay;
+                    self.notice=Some(msg!(InvalidEpc));return MonitorAction::Stay;
                 }
                 let action=match action{Some(A::MonitorRead)=>"read",Some(A::MonitorTid)=>"read-tid",_=>"write"};
                 return MonitorAction::Draft(format!("tag {action} epc:{epc} "));
@@ -474,7 +474,7 @@ impl LiveMonitor{
     pub fn draw(&mut self,buf:&mut Buffer,area:Rect,theme:&Theme,sdk:bool,endpoint:&str,status:Option<TelemetryStatus>,tags:&[TagRow],trend:&RateTrend,ascii:bool){
         self.visible=0;self.invalidate();
         if area.width<24||area.height<8{
-            Paragraph::new("Resize terminal | F2/Esc close").style(theme.muted()).render(area,buf);
+            Paragraph::new(msg!(ResizeDashboard)).style(theme.muted()).render(area,buf);
             return;
         }
         let width=area.width as usize;
@@ -490,33 +490,33 @@ impl LiveMonitor{
         if let Some(i)=selected.filter(|_|self.detail){
             let t=&tags[rows[i]];
             self.painted=Some(t.epc.clone());
-            put(buf,area.y,"Tag details",bold);
-            let props=["EPC","Antenna","Reads","RSSI (dBm)"].into_iter().zip(values(t)).map(|(k,v)|vec![k.into(),v]).collect::<Vec<_>>();
-            let lines=super::cell_table::grid(&["Property".into(),"Value".into()],&props,width,ascii,false);
+            put(buf,area.y,msg!(TagDetails),bold);
+            let props=["EPC",msg!(Antenna),msg!(Reads),"RSSI (dBm)"].into_iter().zip(values(t)).map(|(k,v)|vec![k.into(),v]).collect::<Vec<_>>();
+            let lines=super::cell_table::grid(&[msg!(Property).into(),msg!(Value).into()],&props,width,ascii,false);
             let room=area.height as usize-2;
             for (j,line) in lines.iter().take(room).enumerate(){
                 line.paint_grid(buf,Rect::new(area.x,area.y+1+j as u16,area.width,1),theme.primary(),theme.muted());
             }
-            put(buf,area.bottom()-1,self.notice.unwrap_or(if lines.len()>room{"Resize | y copy EPC | Esc back"}else{"y copy EPC | Esc back"}),theme.muted());
+            put(buf,area.bottom()-1,self.notice.unwrap_or(if lines.len()>room{"Resize | y copy EPC | Esc back"}else{msg!(BackEpc)}),theme.muted());
             return;
         }
         let live=status.is_some_and(|t|t.running);
-        let sample=if live{"Live sample"}else{"Last sample"};
+        let sample=if live{msg!(LiveSample)}else{msg!(LastSample)};
         let title=match status{
             Some(t) if self.tag_revision.is_some()=>{
-                let title=if live{"Live inventory"}else{"Last inventory"};
-                let warning=if t.unique>=10_000{"  |  Tracking limit reached"}else{""};
-                if tags.len()<t.unique as usize{format!("{title}  |  {} tracked  |  Updating ({}){warning}",t.unique,tags.len())}
-                else{format!("{title}  |  {} tracked EPCs{warning}",tags.len())}
+                let title=if live{msg!(LiveInventory)}else{msg!(LastInventory)};
+                let warning=if t.unique>=10_000{msg!(TrackLimit)}else{""};
+                if tags.len()<t.unique as usize{msg!(TagUpdating,t.unique,tags.len(),title=title,warning=warning)}
+                else{msg!(TagTracked,tags.len(),title=title,warning=warning)}
             }
-            Some(t)=>format!("{sample}  |  {} sampled / {} tracked EPCs",tags.len(),t.unique),
-            None=>"Awaiting telemetry".into(),
+            Some(t)=>msg!(TagSample,tags.len(),t.unique,sample=sample),
+            None=>msg!(AwaitData).into(),
         };
         put(buf,area.y,&title,bold);
         let summary=if status.is_some_and(TelemetryStatus::warning){
-            status_text(if sdk{"SDK inventory idle"}else{"SIM inventory idle"},sdk,status,endpoint,false,false,width)
-        }else if let Some(s)=status{format!("{} reads/s   |   {} total reads",s.rate,s.reads)}
-        else{"Start inventory to populate this view".into()};
+            status_text(if sdk{msg!(SdkIdle)}else{msg!(SimIdle)},sdk,status,endpoint,false,false,width)
+        }else if let Some(s)=status{msg!(ReadRate,s.rate,s.reads)}
+        else{msg!(StartInv).into()};
         let style=if status.is_some_and(TelemetryStatus::warning){theme.primary().fg(theme.warning)}else if live{theme.primary().fg(theme.accent_success)}else{theme.muted()};
         put(buf,area.y+1,&summary,style);
         put(buf,area.y+2,&trend.summary(width,ascii),theme.primary().fg(theme.running));
@@ -530,9 +530,9 @@ impl LiveMonitor{
         }
         self.offset=self.offset.min(rows.len().saturating_sub(self.visible));
         let end=self.offset.saturating_add(self.visible).min(rows.len());
-        let filter=if self.filter.is_empty(){"all"}else{&self.filter};
-        let query=if self.editing.is_some(){format!("Filter: {}_",self.filter)}
-            else{format!("{} of {}  |  sort {}  |  filter {filter}",rows.len(),tags.len(),self.sort.label())};
+        let filter=if self.filter.is_empty(){msg!(All)}else{&self.filter};
+        let query=if self.editing.is_some(){msg!(Filter,self.filter)}
+            else{msg!(TagQuery,rows.len(),tags.len(),self.sort.label(),filter=filter)};
         put(buf,area.y+3,&query,theme.muted());
         let narrow=width<58;
         let widths=if narrow{vec![width-15,12]}else{
@@ -584,14 +584,14 @@ impl LiveMonitor{
             paint(buf,y,&fields,style);
             self.records.push((Rect::new(area.x,y,area.width,1),t.epc.clone()));
         }
-        if rows.is_empty(){put(buf,first,if tags.is_empty()&&self.tag_revision.is_some(){"No tracked EPCs yet"}else if tags.is_empty(){"No sampled EPCs"}else{"No matching EPCs"},theme.muted());}
+        if rows.is_empty(){put(buf,first,if tags.is_empty()&&self.tag_revision.is_some(){msg!(EmptyTags)}else if tags.is_empty(){msg!(EmptySample)}else{msg!(EmptyFilter)},theme.muted());}
         let last=first+(end-self.offset).max(1) as u16;
         if framed{put(buf,last,&rule(["└","┴","┘"]),theme.muted());}
         if export{
             use super::table_copy::Format;
             let mut x=area.x;
             for format in [Format::Tsv,Format::Csv,Format::Html,Format::Markdown]{
-                let label=if width>=50{format!("[Copy {}]",format.name())}else{format!("[{}]",format.name())};
+                let label=if width>=50{msg!(Copy,format.name())}else{format!("[{}]",format.name())};
                 let w=label.width() as u16;
                 if x+w>area.right(){break;}
                 buf.set_string(x,last+1,&label,theme.muted());
@@ -602,11 +602,11 @@ impl LiveMonitor{
             self.painted=Some(tags[rows[i]].epc.clone());
             self.full_epc_visible=tags[rows[i]].epc.width()<=epc_width;
         }
-        let hint=if self.editing.is_some(){"Enter apply | Esc restore"}
-            else if self.painted.is_some()&&!self.full_epc_visible{"EPC clipped | Enter details | y copy EPC"}
-            else if self.painted.is_some(){"Enter details | y copy EPC | Esc close"}
-            else if tags.is_empty(){"Tab overview | Esc close"}
-            else{"Up/Down select | / filter | Esc close"};
+        let hint=if self.editing.is_some(){msg!(Apply)}
+            else if self.painted.is_some()&&!self.full_epc_visible{msg!(Clipped)}
+            else if self.painted.is_some(){msg!(SelectedKeys)}
+            else if tags.is_empty(){msg!(TabOverview)}
+            else{msg!(ChooseEpc)};
         put(buf,area.bottom()-1,self.notice.unwrap_or(hint),theme.muted());
     }
 }

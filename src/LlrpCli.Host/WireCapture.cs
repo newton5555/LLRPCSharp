@@ -18,6 +18,7 @@ internal sealed class WireCapture
     private sealed record Entry(long Sequence, long Session, long Stream, DateTimeOffset Utc,
         string Direction, int Length, byte[] Data);
 
+    public bool Active => enabled;
     public ILlrpFrameObserver NewConnection() => new Observer(this, Interlocked.Increment(ref generation));
 
     private sealed class Observer(WireCapture owner, long session) : ILlrpFrameObserver

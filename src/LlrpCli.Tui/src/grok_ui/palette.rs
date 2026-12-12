@@ -23,7 +23,7 @@ pub struct Palette{
 pub enum Outcome{Stay,Close,Choose(String)}
 // Adapt the grouped list used by Grok's command/shortcut pickers. The
 // actual command string remains authoritative; category/label are presentation.
-const GROUPS:[&str;8]=["Reader","Inventory","Tag Access","Configuration","Resources & Plans","Protocol & Diagnostics","Console","Other"];
+fn groups()->[&'static str;8]{[msg!(Reader),msg!(Inventory),msg!(TagAccess),msg!(Configuration),msg!(Plans),msg!(Protocol),msg!(Console),msg!(Other)]}
 fn group(command:&str)->usize{
     match command.split_whitespace().next().unwrap_or(""){
         "reader"|"connect"|"disconnect"|"caps"|"status"=>0,
@@ -37,22 +37,25 @@ fn group(command:&str)->usize{
     }
 }
 fn command_label(command:&str)->String{
+    if crate::locale::chinese(){
+        if let Some(label)=crate::locale::description(command){return label.into();}
+    }
     match command{
-        "connect"|"reader connect"=>"Connect reader".into(),
-        "disconnect"|"reader disconnect"=>"Disconnect reader".into(),
-        "caps"|"reader caps"=>"Reader capabilities".into(),
-        "status"|"reader status"=>"Reader status".into(),
-        "/commands"=>"Commands".into(),
-        "/dashboard"=>"Dashboard".into(),
-        "/diagnostics"=>"Diagnostics".into(),
-        "/keys"=>"Keyboard shortcuts".into(),
-        "/history"=>"Command history".into(),
-        "/find"=>"Search output".into(),
-        "/tags"=>"Choose tag for read".into(),
-        "/tags write"=>"Choose tag for write".into(),
-        "/tree"=>"Parameter tree".into(),
-        "/confirm"=>"Prepare confirmation".into(),
-        "/dismiss-confirmation"=>"Dismiss confirmation".into(),
+        "connect"|"reader connect"=>msg!(ReaderOpen).into(),
+        "disconnect"|"reader disconnect"=>msg!(ReaderClose).into(),
+        "caps"|"reader caps"=>msg!(ReaderCaps).into(),
+        "status"|"reader status"=>msg!(ReaderStatus).into(),
+        "/commands"=>msg!(Commands).into(),
+        "/dashboard"=>msg!(Dash).into(),
+        "/diagnostics"=>msg!(Diagnostics).into(),
+        "/keys"=>msg!(Shortcuts).into(),
+        "/history"=>msg!(History).into(),
+        "/find"=>msg!(Find).into(),
+        "/tags"=>msg!(PickRead).into(),
+        "/tags write"=>msg!(PickWrite).into(),
+        "/tree"=>msg!(Tree).into(),
+        "/confirm"=>msg!(Confirm).into(),
+        "/dismiss-confirmation"=>msg!(Dismiss).into(),
         other=>{
             let mut text=other.trim_start_matches('/').replace('-', " ");
             if let Some(first)=text.get_mut(..1){first.make_ascii_uppercase();}
@@ -63,7 +66,7 @@ fn command_label(command:&str)->String{
 #[derive(Clone,Copy)]
 enum DisplayRow{Gap,Header(usize),Item(usize)}
 fn config()->PickerConfig<'static>{
-    PickerConfig{title:Some("Commands"),show_search_hint:false,expandable:false,esc_clears_query:false,
+    PickerConfig{title:Some(msg!(Commands)),show_search_hint:false,expandable:false,esc_clears_query:false,
         non_selectable:&[],non_selectable_clickable:&[],tabs:None,active_tab:0,filter_label:None,filter_key_hint:None,filter_active:false,
         header_note:None,action_keys:&[],disable_search:false,compact_bottom_bar:true,search_only_on_slash:false,vim_normal_first:false}
 }
@@ -87,14 +90,14 @@ impl Palette{
         let mut entries:Vec<Entry>=commands.iter().map(|c|Entry{command:c.clone(),description:hints.get(c).cloned().unwrap_or_default()}).collect();
         for action in super::action_registry::REGISTRY.all(){
             if let Some(command)=action.command{
-                entries.push(Entry{command:command.into(),description:format!("{} ({})",action.description,action.keys())});
+                entries.push(Entry{command:command.into(),description:format!("{} ({})",action.description_local(),action.keys())});
             }
         }
-        entries.push(Entry{command:"/tags".into(),description:"Choose observed EPC for a read draft".into()});
-        entries.push(Entry{command:"/tags write".into(),description:"Choose observed EPC for a write draft (review required)".into()});
-        entries.push(Entry{command:"/tree".into(),description:"Browse latest typed parameter tree snapshot".into()});
-        entries.push(Entry{command:"/confirm".into(),description:"Prepare current confirmation draft; does not execute".into()});
-        entries.push(Entry{command:"/dismiss-confirmation".into(),description:"Hide current confirmation helper".into()});
+        entries.push(Entry{command:"/tags".into(),description:msg!(PickTag).into()});
+        entries.push(Entry{command:"/tags write".into(),description:msg!(PickWriteTag).into()});
+        entries.push(Entry{command:"/tree".into(),description:msg!(LatestTree).into()});
+        entries.push(Entry{command:"/confirm".into(),description:msg!(PrepareConfirm).into()});
+        entries.push(Entry{command:"/dismiss-confirmation".into(),description:msg!(HideConfirm).into()});
         // Stable order within categories retains Host order and canonical command identity.
         let mut seen=std::collections::BTreeSet::new();
         entries.retain(|e|seen.insert(e.command.clone()));
@@ -135,7 +138,7 @@ impl Palette{
         pattern.reparse(0,query,CaseMatching::Smart,Normalization::Smart,false);
         let mut scores=Vec::new();
         for (i,e) in self.entries.iter().enumerate(){
-            let hay=if self.tag_mode.is_some(){format!("{} {}",e.command,e.description)}else{format!("{} {} {} {}",e.command,e.description,command_label(&e.command),GROUPS[group(&e.command)])};
+            let hay=if self.tag_mode.is_some(){format!("{} {}",e.command,e.description)}else{format!("{} {} {} {}",e.command,e.description,command_label(&e.command),groups()[group(&e.command)])};
             let text=Utf32String::from(hay.as_str());
             if let Some(score)=pattern.score(std::slice::from_ref(&text),&mut matcher){scores.push((i,score));}
         }
@@ -165,15 +168,15 @@ impl Palette{
     }
     pub fn modal_title(&self)->&'static str{
         match self.tag_mode{
-            Some(TagDraftKind::Read)=>"Tag sample snapshot | Read draft",
-            Some(TagDraftKind::Write)=>"Tag sample snapshot | Write draft",
-            None=>"Command palette",
+            Some(TagDraftKind::Read)=>msg!(ReadDraft),
+            Some(TagDraftKind::Write)=>msg!(WriteDraft),
+            None=>msg!(Palette),
         }
     }
     pub fn modal_footer(&self)->&'static str{
-        if self.tag_mode.is_some(){"Enter prepare draft | Esc close"}
-        else if super::terminal_caps::TerminalCaps::detect().ascii{"Up/Down nav | Enter select | Esc close"}
-        else{"\u{2191}/\u{2193} nav | Enter select | Esc close"}
+        if self.tag_mode.is_some(){msg!(DraftKeys)}
+        else if super::terminal_caps::TerminalCaps::detect().ascii{msg!(SelectKeys)}
+        else{msg!(ArrowKeys)}
     }
     /// Inline panel keeps the split header. Fullscreen dialogs use [`draw_in_modal`].
     pub fn draw(&mut self,buf:&mut Buffer,area:Rect,theme:&Theme)->Option<(u16,u16)>{
@@ -201,7 +204,7 @@ impl Palette{
             return (0..self.filtered.len()).map(DisplayRow::Item).collect();
         }
         let mut rows=Vec::new();
-        for g in 0..GROUPS.len(){
+        for g in 0..groups().len(){
             let items=self.filtered.iter().enumerate().filter(|(_,i)|group(&self.entries[**i].command)==g).map(|(i,_)|i).collect::<Vec<_>>();
             if !items.is_empty(){
                 if !rows.is_empty(){rows.push(DisplayRow::Gap);}
@@ -217,7 +220,7 @@ impl Palette{
         let query_width=content.width.saturating_sub(20) as usize;
         let view=self.state.query_viewport(query_width);
         let query=self.state.query().get(view.visible_byte_range).unwrap_or("");
-        buf.set_string(content.x,content.y," search: ",theme.muted());
+        buf.set_string(content.x,content.y,msg!(SearchBox),theme.muted());
         buf.set_stringn(content.x+9,content.y,query,query_width,theme.primary());
         let count=format!("{}/{}",self.filtered.len(),self.entries.len());
         buf.set_string(content.right().saturating_sub(count.width() as u16+1),content.y,count,theme.muted());
@@ -237,7 +240,7 @@ impl Palette{
             match *row{
                 DisplayRow::Gap=>{},
                 DisplayRow::Header(g)=>{
-                    let heading=format!(" {} ",GROUPS[g]);
+                    let heading=format!(" {} ",groups()[g]);
                     buf.set_stringn(rect.x,y,&heading,width as usize,theme.primary().add_modifier(Modifier::BOLD));
                     let n=heading.width().min(width as usize) as u16;
                     buf.set_string(rect.x+n,y,line.repeat(width.saturating_sub(n) as usize),theme.muted());
@@ -275,7 +278,7 @@ impl Palette{
         // Same canonical query editor and viewport as upstream Grok.
         let view=self.state.query_viewport(query_width);
         let visible=self.state.query().get(view.visible_byte_range).unwrap_or("");
-        buf.set_string(content.x,content.y," search: ",theme.muted());
+        buf.set_string(content.x,content.y,msg!(SearchBox),theme.muted());
         buf.set_string(content.x+9,content.y,visible,theme.primary());
         if reserve>0{buf.set_string(content.right()-reserve+1,content.y,&counter,theme.muted());}
         // Optional divider, reclaim its row at minimal usable height.

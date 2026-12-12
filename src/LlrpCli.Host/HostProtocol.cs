@@ -85,8 +85,9 @@ internal sealed class HostProtocol
             }),
         };
 
-    public static object Result(long id, string code, string text, object? data = null) =>
-        new { type = "result", id, code, text, data };
+    public static object Result(long id, string code, string text, object? data = null, string? messageId = null) =>
+        messageId is null ? new { type = "result", id, code, text, data } :
+            new { type = "result", id, code, text, data, messageId };
 
     public static object InvalidRequest() => new { type = "protocol_error", text = "Invalid host request" };
 }

@@ -55,7 +55,7 @@ impl Capture{
                 f.direction,f.length,f.session,f.stream,f.sequence,f.utc,malformed,truncated,f.hex));
             self.retired+=(before+1-log.len()) as u64;
         }
-        self.summary=format!("{} dropped · {} evicted · {} queued · {} expired",b.dropped,b.evicted,b.pending,self.retired);
+        self.summary=msg!(CaptureCounts,b.dropped,b.evicted,b.pending,self.retired);
         Ok(())
     }
 }

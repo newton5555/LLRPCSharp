@@ -306,7 +306,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
         reportTask = ReadReportsAsync(session, reportCancellation.Token);
     }
 
-    private sealed record OperationResult(long Id, string Code, string Text, object? Data = null);
+    private sealed record OperationResult(long Id, string Code, string Text, object? Data = null, string? MessageId = null);
 
     private static OperationResult ExpertSessionResult(long id, string action, InventorySession session, string message) =>
         new(id, "ok", message, new { kind = "expert_session", action, mode = session.Mode.ToString(),
@@ -991,9 +991,9 @@ internal sealed partial class SdkSession : IAsyncDisposable
                     ? ReaderStatusSnapshot.Capture(connected, connected.Options.Host, connected.Options.Port)
                     : null;
                 data = new HostProtocol.StatusData("status", false, snapshot is not null, endpoint,
-                    snapshot?.OperationState ?? "Idle", false, snapshot);
+                    snapshot?.OperationState ?? "Idle", capture.Active, snapshot);
             }
-            return new(id, "ok", text, data);
+            return new(id, "ok", text, data, spec.Id);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -1049,7 +1049,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
                         activeTask = null;
                         activeCancellation?.Dispose();
                         activeCancellation = null;
-                        Send(HostProtocol.Result(result.Id, result.Code, result.Text, result.Data));
+                        Send(HostProtocol.Result(result.Id, result.Code, result.Text, result.Data, result.MessageId));
                         if (exiting && result.Code == "ok")
                         {
                             break;

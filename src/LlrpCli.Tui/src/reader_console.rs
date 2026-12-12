@@ -227,8 +227,8 @@ impl ReaderConsole {
             || self.modal.active() || self.composer.history.is_active() || self.composer.suggestions.dropdown.open
             || !self.composer.editor.text().is_empty() || !self.transcript.following(){return None;}
         if let Some(message)=self.copy_feedback.as_deref(){return Some(message);}
-        if self.sdk && self.endpoint.is_empty(){return Some("connect <host> [port]  |  Default port 5084");}
-        if self.inventory.running{return Some("F2 dashboard  |  inventory status  |  inventory stop");}
+        if self.sdk && self.endpoint.is_empty(){return Some(msg!(ConnectTip));}
+        if self.inventory.running{return Some(msg!(RunningTip));}
         self.guidance
     }
     fn reader_changed(&mut self,connected:bool){

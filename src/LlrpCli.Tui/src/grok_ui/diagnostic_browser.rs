@@ -88,7 +88,7 @@ impl Browser{
             }
             self.detail_lines=lines.len();self.detail_height=area.height.saturating_sub(1) as usize;
             self.detail_offset=self.detail_offset.min(lines.len().saturating_sub(self.detail_height));
-            buf.set_stringn(area.x,area.y,format!("Retained line detail | {}/{} rows",self.detail_offset+1,lines.len()),width,theme.primary().add_modifier(Modifier::BOLD));
+            buf.set_stringn(area.x,area.y,msg!(DetailLine,self.detail_offset+1,lines.len()),width,theme.primary().add_modifier(Modifier::BOLD));
             for (i,line) in lines.iter().skip(self.detail_offset).take(self.detail_height).enumerate(){
                 buf.set_stringn(area.x,area.y+1+i as u16,line,width,theme.primary());
             }
@@ -109,7 +109,7 @@ impl Browser{
         let start=index.saturating_sub(self.visible.saturating_sub(1)).min(self.ids.len().saturating_sub(self.visible));
         let wide=area.width>=42;
         let widths=if wide{vec![8,7,area.width.saturating_sub(17) as usize]}else{vec![area.width as usize]};
-        let names=if wide{vec!["UTC".into(),"Source".into(),"Event".into()]}else{vec!["Event (Enter for detail)".into()]};
+        let names=if wide{vec!["UTC".into(),msg!(Source).into(),msg!(Event).into()]}else{vec!["Event (Enter for detail)".into()]};
         let paint=|buf:&mut Buffer,y:u16,values:&[String],style| {
             // Event text is left-aligned. Unlike numeric live-tag columns,
             // arbitrary text must not shift to the far right of the pane.

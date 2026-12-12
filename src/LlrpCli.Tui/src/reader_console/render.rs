@@ -6,21 +6,21 @@ impl ReaderConsole {
         let nav=if self.caps.ascii{"Up/Down nav"}else{"\u{2191}/\u{2193} nav"};
         let hovered=self.dialog_close_hovered;
         if self.confirmation_card.as_ref().is_some_and(|c|c.ordinary()){
-            ("Confirm operation",String::new(),grok_ui::modal_window::ModalSizing::wide(),hovered)
+            (msg!(PromptReview),String::new(),grok_ui::modal_window::ModalSizing::wide(),hovered)
         }else if let Some(p)=self.modal.palette(){
             (p.modal_title(),p.modal_footer().to_owned(),grok_ui::modal_window::ModalSizing::commands(),hovered)
         }else if self.modal.question().is_some(){
-            ("Parameter",format!("{nav} | Enter insert | Esc cancel"),grok_ui::modal_window::ModalSizing::shortcuts(),hovered)
+            (msg!(Param),format!("{nav} | Enter insert | Esc cancel"),grok_ui::modal_window::ModalSizing::shortcuts(),hovered)
         }else if let Some(help)=self.modal.help(){
-            ("Keyboard shortcuts",help.footer().into(),grok_ui::modal_window::ModalSizing::shortcuts(),hovered)
+            (msg!(Shortcuts),help.footer().into(),grok_ui::modal_window::ModalSizing::shortcuts(),hovered)
         }else{
             let owner=if self.modal.output().is_some_and(|p|p.viewing_block()){KeyOwner::BlockViewer}
                 else if self.modal.output().is_some_and(|p|p.search_composing()){KeyOwner::OutputSearch}else{KeyOwner::Output};
             let hint=self.footer(owner,false);
             if owner==KeyOwner::BlockViewer{
-                ("Result details",hint,grok_ui::modal_window::ModalSizing::result(),hovered)
+                (msg!(ResultViewer),hint,grok_ui::modal_window::ModalSizing::result(),hovered)
             }else{
-                ("scrollback (snapshot)",hint,grok_ui::modal_window::ModalSizing::wide(),hovered)
+                (msg!(Snapshot),hint,grok_ui::modal_window::ModalSizing::wide(),hovered)
             }
         }
     }
@@ -50,9 +50,9 @@ impl ReaderConsole {
                     v_margin:(area.height/12).min(area.height.saturating_sub(15)/2),
                     h_pad:if area.width<50{1}else{2},v_pad:0,footer_lines:u16::from(!self.live_monitor.as_ref().unwrap().tags_open()),
                 };
-                let Some(frame)=grok_ui::modal_window::render(buf,area,&self.theme,"Dashboard",
+                let Some(frame)=grok_ui::modal_window::render(buf,area,&self.theme,msg!(Dash),
                     self.live_monitor.as_ref().unwrap().footer(),sizing,false) else{
-                    Paragraph::new("Resize terminal | Esc close").render(area,buf);return None;
+                    Paragraph::new(msg!(ResizeClose)).render(area,buf);return None;
                 };
                 self.hit.dialog_close=Some(frame.close);
                 area=frame.content;
@@ -93,7 +93,7 @@ impl ReaderConsole {
         let theme=self.theme;
         buf.set_style(screen,theme.primary().bg(theme.bg_base));
         if screen.height<8||screen.width<12{
-            Paragraph::new("Resize terminal").render(screen,buf);
+            Paragraph::new(msg!(Resize)).render(screen,buf);
             return None;
         }
         let area=grok_ui::console_layout::content_area(screen);
@@ -102,7 +102,7 @@ impl ReaderConsole {
         let tip=self.prompt_tip().filter(|_|area.height>=20 && area.width>=44).map(str::to_owned);
         let frame=grok_ui::console_layout::agent_frame(area,prompt_h,self.activity.is_some()||tip.is_some());
         if frame.prompt.height<3||frame.prompt.width<6{
-            Paragraph::new("Resize terminal").render(screen,buf);return None;
+            Paragraph::new(msg!(Resize)).render(screen,buf);return None;
         }
         let ordinary=self.confirmation_card.as_ref().is_some_and(|c|c.ordinary());
         let dialog=self.modal.active()||(plan.show_confirmation&&ordinary);
@@ -127,9 +127,11 @@ impl ReaderConsole {
         log_area.height=log_area.height.saturating_sub(tag_h);
         let mut status=frame.status_bar;
         if self.can_enter_monitor()&&status.width>=42{
-            let target=Rect::new(status.right()-11,status.y,11,1);
-            status.width-=13;
-            buf.set_string(target.x,target.y,"[Dashboard]",theme.primary());
+            let label=msg!(DashButton);
+            let w=unicode_width::UnicodeWidthStr::width(label) as u16;
+            let target=Rect::new(status.right()-w,status.y,w,1);
+            status.width-=w+2;
+            buf.set_string(target.x,target.y,label,theme.primary());
             self.hit.dashboard=Some(target);
         }
         draw_telemetry(buf,status,tags_area,&theme,&self.stats,self.sdk,self.inventory.status,&self.endpoint,self.running_monitor,self.diagnostic.is_some(),self.inventory.running,&self.inventory.sample,self.show_tags);
@@ -139,14 +141,14 @@ impl ReaderConsole {
         if let Some(message)=tip{
             let a=frame.turn_status;
             if a.width>10 && a.height>0{
-                buf.set_string(a.x+2,a.y,"Tip: ",theme.primary().add_modifier(ratatui::style::Modifier::BOLD));
+                buf.set_string(a.x+2,a.y,msg!(Tip),theme.primary().add_modifier(ratatui::style::Modifier::BOLD));
                 buf.set_string(a.x+7,a.y,grok_ui::truncate_str(&message,a.width.saturating_sub(9) as usize),theme.muted());
             }
         }
         if let Some(a)=self.activity.as_ref(){self.hit.stop=activity::draw(buf,frame.turn_status,a,&theme,self.caps.mouse);}
         let ta=prompt::text_area(frame.prompt);
         self.hit.editor=ta;
-        let info=if !self.sdk{"SIM | no device access".to_owned()}else if self.endpoint.is_empty(){"SDK | disconnected".to_owned()}else{format!("SDK | {}",self.endpoint)};
+        let info=if !self.sdk{msg!(SimOnly).to_owned()}else if self.endpoint.is_empty(){msg!(NoReader).to_owned()}else{format!("SDK | {}",self.endpoint)};
         // The shortcut line is painted before the popup. Predict the content rect
         // so a fitted dialog is not announced as "resize" on the same frame.
         let mut dialog_spec=dialog.then(||self.dialog_spec());
@@ -193,7 +195,7 @@ impl ReaderConsole {
         let mut footer=self.footer(owner,plan.show_confirmation);
         if matches!(owner,KeyOwner::Prompt|KeyOwner::Completion){
             if let Some(notice)=self.fullscreen_notice{footer=notice.into();}
-            else if self.can_enter_monitor(){footer=format!("F2 dashboard | {footer}");}
+            else if self.can_enter_monitor(){footer=format!("F2 {} | {footer}",msg!(DashboardKey));}
         }
         // The normal idle dock has a small set of discoverable entry points.
         // Active/confirmation/dirty context notices retain their full text.
@@ -201,11 +203,11 @@ impl ReaderConsole {
             && !self.draft_context_changed&&!plan.show_confirmation&&self.fullscreen_notice.is_none(){
             footer=if self.composer.editor.text().is_empty(){
                 self.transcript.position_hint().unwrap_or_else(||{
-                    let base="Ctrl+P commands | F1 shortcuts";
-                    if self.output_log.has_results(){format!("Ctrl+P commands | {}",crate::locale::tr(crate::locale::Key::LatestResult))}else{base.into()}
+                    let base=msg!(PromptKeys);
+                    if self.output_log.has_results(){msg!(PromptResult,crate::locale::tr(crate::locale::Key::LatestResult))}else{base.into()}
                 })
-            }else{"Enter submit | Tab complete | F1 shortcuts".into()};
-            if self.can_enter_monitor(){footer=format!("F2 dashboard | {footer}");}
+            }else{msg!(PromptEdit).into()};
+            if self.can_enter_monitor(){footer=format!("F2 {} | {footer}",msg!(DashboardKey));}
         }
         // The modal owns its own shortcut line. Do not repeat it beneath
         // the composer, except for the hidden-modal resize notice.
@@ -305,7 +307,7 @@ impl ReaderConsole {
         self.hit=FrameHitAreas::default();
         buf.set_style(area,self.theme.primary().bg(self.theme.bg_base));
         if area.height < 5 || area.width < 12 {
-            Paragraph::new("Resize terminal").render(area,buf);
+            Paragraph::new(msg!(Resize)).render(area,buf);
             return None;
         }
         let area=grok_ui::console_layout::content_area(area);
@@ -348,7 +350,7 @@ impl ReaderConsole {
         let mut footer=self.footer(owner,plan.show_confirmation);
         if matches!(owner,KeyOwner::Prompt|KeyOwner::Completion){
             if let Some(notice)=self.fullscreen_notice{footer=notice.into();}
-            else if self.can_enter_monitor(){footer=format!("F2 dashboard | {footer}");}
+            else if self.can_enter_monitor(){footer=format!("F2 {} | {footer}",msg!(DashboardKey));}
         }
         Paragraph::new(grok_ui::truncate_str(&footer,regions.footer.width as usize)).style(self.theme.muted()).render(regions.footer,buf);
         cursor

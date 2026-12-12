@@ -17,12 +17,22 @@ impl ParameterCompletion{
     }
     pub fn annotate_hints(&self,base:&BTreeMap<String,String>)->BTreeMap<String,String>{
         let mut hints=base.clone();
+        if crate::locale::chinese(){
+            for (path,hint) in &mut hints{
+                if path.starts_with('/') {if let Some(zh)=crate::locale::description(path){*hint=zh.into();}}
+            }
+        }
         for op in &self.operations{
             let unavailable=op.requires_connection&&!self.connected;
-            let risk=match op.risk_policy.as_str(){"review"=>"[Review] ","strong"=>"[Strong confirmation] ","dynamic"=>"[Context-dependent] ",_=>""};
+            let risk=match op.risk_policy.as_str(){"review"=>msg!(ReviewRisk),"strong"=>msg!(StrongRisk),"dynamic"=>msg!(ContextRisk),_=>""};
             for path in std::iter::once(&op.path).chain(op.aliases.iter()){
                 if let Some(hint)=hints.get_mut(path){
-                    *hint=format!("{}{}{}",if unavailable{"[Connect first] "}else{""},risk,hint);
+                    if crate::locale::chinese(){
+                        if let Some(zh)=crate::locale::description(&op.path){
+                            *hint=hint.split_once("; ").map_or_else(||zh.into(),|(usage,_)|format!("{usage} · {zh}"));
+                        }
+                    }
+                    *hint=format!("{}{}{}",if unavailable{msg!(ConnectFirst)}else{""},risk,hint);
                 }
             }
         }

@@ -1,5 +1,9 @@
 # 当前状态
 
+## V3 TUI language switching (2026-12-12)
+
+Use /language to toggle or /language zh-CN and /language en-US to persist a choice. Precedence: --lang, LLRP_TUI_LANG, saved preference, English. LLRP_TUI_CONFIG_DIR isolates the preference file. Canonical SDK commands, options, protocol names, raw details and authorization phrases stay intact. Localized SDK catalog descriptions, control labels, Dashboard, review choices, common results and capture controls are in place. Earlier history retains its original language. Some Host prose, technical details and secondary prompts remain English. ConPTY verifies runtime switch, Chinese search, saved setting and launch override.
+
 ## V3 TUI wire diagnostics (2026-12-12)
 
 [Capture controls, bounds, known gaps](agents/v3-tui-diagnostics.md). SDK observer and typed IPC available. Default Rust tests 425 passed. Three virtual protocol versions passed wire and tracked-view checks. Hardware load qualification remains separate.

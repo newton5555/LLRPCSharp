@@ -89,18 +89,18 @@ impl ConfirmationCard{
         if self.expanded && self.ordinary() && width>=31 {
             if let Some((action,message,rows))=&self.resources{
                 let heading=if action==&format!("{} takeover",self.command.replace(' ',".")){
-                    format!("{}  |  Resource takeover",self.command)
+                    msg!(Takeover,self.command)
                 }else{format!("{}  |  {}",self.command,action)};
                 let mut lines=wrap_rows(&format!("{heading}\n{message}\n"),width);
                 let ascii=super::terminal_caps::TerminalCaps::detect().ascii;
-                let headers=["Resource","ID","State","Action"].map(String::from);
+                let headers=[msg!(Resource),"ID",msg!(State),msg!(Action)].map(String::from);
                 for line in super::cell_table::grid(&headers,rows,width,ascii,false){
                     lines.push(line.plain());
                 }
                 return lines;
             }
             if let Some(block)=&self.review{
-                let mut lines=wrap_rows(&format!("Command: {}",self.command),width);
+                let mut lines=wrap_rows(&msg!(Command,self.command),width);
                 for row in block.detail_rows(width){
                     if row.text.trim()=="Confirmation: --confirm [handled by console]"{continue;}
                     lines.extend(wrap_rows(&row.text,width));
@@ -108,9 +108,9 @@ impl ConfirmationCard{
                 return lines;
             }
         }
-        let mut text=format!("Command: {}",self.command);
+        let mut text=msg!(Command,self.command);
         if let Some(phrase)=&self.phrase{
-            text.push_str(&format!("\nRequired phrase: {phrase}"));
+            text.push_str(&msg!(Phrase,phrase));
         }else{
             text.push('\n');
             // The centered review covers the log row. Keep the committed headline in the dialog.
@@ -120,7 +120,7 @@ impl ConfirmationCard{
                     text.push('\n');
                 }
             }
-            text.push_str(if self.summary.is_empty(){"Review the proposed changes above before continuing."}else{&self.summary});
+            text.push_str(if self.summary.is_empty(){msg!(ReviewHint)}else{&self.summary});
             if self.expanded&&!self.details.is_empty(){for line in self.details.lines().filter(|l|l.trim()!="Confirmation: --confirm [handled by console]"){
                 text.push('\n');text.push_str(line);
             }}
@@ -189,7 +189,7 @@ impl ConfirmationCard{
         if self.full_review&&self.painted_area!=Some(area){self.invalidate_review();}
         if area.width<20||area.height<2{return;}
         let strong=!self.ordinary();
-        let title=if strong{"Strong confirmation required"}else{"Review required - not executed"};
+        let title=if strong{msg!(StrongRequired)}else{msg!(ReviewRequired)};
         let base=theme.primary().bg(theme.bg_light);
         let muted=theme.muted().bg(theme.bg_light);
         let accent=base.fg(theme.warning).add_modifier(Modifier::BOLD);
@@ -199,7 +199,7 @@ impl ConfirmationCard{
         let c=Self::content(area);
         buf.set_string(c.x,c.y,truncate_str(title,c.width as usize),accent);
         if !strong&&!self.usable(area){
-            buf.set_string(c.x,c.y+1,truncate_str("Resize to review; Esc cancels",c.width as usize),muted);
+            buf.set_string(c.x,c.y+1,truncate_str(msg!(ResizeReview),c.width as usize),muted);
             return;
         }
         let rows=self.body(c.width as usize);
@@ -218,25 +218,25 @@ impl ConfirmationCard{
             }
         }
         if strong{
-            let hint=if more{"Full phrase in preview above | /confirm; type manually"}else{"/confirm prepares draft | Type exact phrase manually"};
+            let hint=if more{"Full phrase in preview above | /confirm; type manually"}else{msg!(ManualReview)};
             buf.set_string(c.x,c.bottom()-1,truncate_str(hint,c.width as usize),muted);
             return;
         }
         let (yes,no)=Self::options(area);
         let allowed=self.can_approve(area);
         let takeover=self.resources.as_ref().is_some_and(|(a,_,rows)|a.starts_with("inventory.start")&&rows.iter().any(|r|r[3]=="Remove"));
-        let yes_text=if !allowed{"  Yes (review)"}else if takeover{if self.approve_selected{"> Remove & start"}else{"  Remove & start"}}else if self.approve_selected{"> Yes, continue"}else{"  Yes, continue"};
-        let no_text=if !self.approve_selected{"> Cancel"}else{"  Cancel"};
+        let yes_text=if !allowed{msg!(ReviewFirst)}else if takeover{if self.approve_selected{msg!(RemoveStart)}else{msg!(RemoveStartOther)}}else if self.approve_selected{msg!(Continue)}else{msg!(ContinueOther)};
+        let no_text=if !self.approve_selected{msg!(Cancel)}else{msg!(CancelOther)};
         let selected=base.bg(theme.bg_visual).add_modifier(Modifier::BOLD);
-        buf.set_string(yes.x,yes.y,format!("{yes_text:18}"),if self.approve_selected{selected}else{muted});
-        buf.set_string(no.x,no.y,format!("{no_text:12}"),if self.approve_selected{muted}else{selected});
+        buf.set_string(yes.x,yes.y,yes_text,if self.approve_selected{selected}else{muted});
+        buf.set_string(no.x,no.y,no_text,if self.approve_selected{muted}else{selected});
         buf.set_style(if self.approve_selected{yes}else{no},theme.selection_overlay());
         let hint=if !allowed{
-                if self.details.trim().is_empty(){"No Host preview | Esc cancel".into()}
-                else if !self.expanded{"F2 full preview | Esc cancel".into()}
-                else{format!("PgDn review {}/{} | Esc cancel",self.reviewed_through,rows.len())}
-            }else if more{format!("PgUp/PgDn {}/{} | F2 {} | Esc cancel",start+1,rows.len(),if self.expanded{"summary"}else{"details"})}
-            else{format!("F2 {} | Left/Right | Enter | Esc cancel",if self.expanded{"summary"}else{"details"})};
+                if self.details.trim().is_empty(){msg!(NoPreview).into()}
+                else if !self.expanded{msg!(FullPreview).into()}
+                else{msg!(PageReview,self.reviewed_through,rows.len())}
+            }else if more{msg!(PreviewNav,start+1,rows.len(),if self.expanded{msg!(Summary)}else{msg!(Details)})}
+            else{msg!(PreviewKeys,if self.expanded{msg!(Summary)}else{msg!(Details)})};
         buf.set_string(c.x,c.bottom()-1,truncate_str(&hint,c.width as usize),muted);
     }
 }

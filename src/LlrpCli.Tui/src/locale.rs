@@ -1,18 +1,34 @@
 //! Presentation-only language resources. Canonical command/data values remain unchanged.
-use std::sync::OnceLock;
+use std::{sync::atomic::{AtomicBool,Ordering},path::PathBuf,fs};
 #[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
 pub enum Language{#[default] English,Chinese}
 impl Language{
     pub fn parse(s:&str)->Option<Self>{match s{"en-US"=>Some(Self::English),"zh-CN"=>Some(Self::Chinese),_=>None}}
 }
-static LANGUAGE:OnceLock<Language>=OnceLock::new();
+static CHINESE:AtomicBool=AtomicBool::new(false);
+pub fn chinese()->bool{CHINESE.load(Ordering::Relaxed)}
+pub fn current()->Language{if chinese(){Language::Chinese}else{Language::English}}
+fn preference()->Option<PathBuf>{
+    if let Some(root)=std::env::var_os("LLRP_TUI_CONFIG_DIR"){return Some(PathBuf::from(root).join("language"));}
+    let root=std::env::var_os("APPDATA").or_else(||std::env::var_os("XDG_CONFIG_HOME")).map(PathBuf::from)
+        .or_else(||std::env::var_os("HOME").map(|h|PathBuf::from(h).join(".config")))?;
+    Some(root.join("LLRPCSharp").join("language"))
+}
 pub fn initialize(explicit:Option<Language>){
     let env=std::env::var("LLRP_TUI_LANG").ok().and_then(|s|Language::parse(&s));
-    let _=LANGUAGE.set(explicit.or(env).unwrap_or_default());
+    let saved=preference().and_then(|p|fs::read_to_string(p).ok()).and_then(|s|Language::parse(s.trim()));
+    CHINESE.store(explicit.or(env).or(saved).unwrap_or_default()==Language::Chinese,Ordering::Relaxed);
 }
+pub fn switch(language:Language)->bool{
+    CHINESE.store(language==Language::Chinese,Ordering::Relaxed);
+    let Some(path)=preference() else{return false;};
+    fs::create_dir_all(path.parent().unwrap()).and_then(|_|fs::write(path,if chinese(){"zh-CN"}else{"en-US"})).is_ok()
+}
+mod commands;
+pub use commands::description;
 #[derive(Clone,Copy,Debug)]
 pub enum Key{LatestResult,Property,Value,OverviewTab,TagsTab,Unknown,Yes,No,None,CallerPlan,OrdinarySettings,InventoryStatus,PendingChanges,PendingChangesLabel,Operation,ResourceMode,Observation,ForeignResources,AppliedGraph,ObservedState,SessionState,Completed,DroppedReports,SessionMode,SessionRospec,CurrentIntent,AppliedIntent,NotInitialized,Tag,Success,Failed,Error,ReadTruncated,Target,Bank,Word,Count,RequestedAntenna,Antenna,WordsReturned,WordsShown,ReadData,Valid,Population,ReportEvery,Priority,Current,Applied,Unverified,AdvancedParameters}
-pub fn tr(key:Key)->&'static str{text_for(LANGUAGE.get().copied().unwrap_or_default(),key)}
+pub fn tr(key:Key)->&'static str{text_for(current(),key)}
 pub fn text_for(lang:Language,key:Key)->&'static str{
     let (en,zh)=match key{
         Key::LatestResult=>("F4 details","F4 最近结果"),

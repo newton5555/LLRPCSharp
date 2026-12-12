@@ -170,16 +170,16 @@ impl BlockViewer{
         self.rebuild_tree(Some(id));
     }
     pub fn footer(&self,fullscreen:bool,direct:bool)->&'static str{
-        if self.copy_menu.is_some(){return "Esc cancel";}
-        if self.composing(){return "Enter accept | Esc cancel";}
-        if self.state.visual_mode{return "y copy | Esc cancel";}
-        if self.state.matcher().is_some(){return "n next | Esc clear";}
-        if self.tree.is_some(){return "Space fold | p copy path | Esc back";}
+        if self.copy_menu.is_some(){return msg!(EscCancel);}
+        if self.composing(){return msg!(AcceptKeys);}
+        if self.state.visual_mode{return msg!(CopyKeys);}
+        if self.state.matcher().is_some(){return msg!(NextKeys);}
+        if self.tree.is_some(){return msg!(TreeKeys);}
         if self.original.is_some(){
             if self.state.selected_index().and_then(|i|self.rows.get(i)).is_some_and(|r|r.role==Role::Payload){
-                return "c copy hex | / search | Esc back";
+                return msg!(HexKeys);
             }
-            if self.has_historical_tree(){return "t tree | / search | Esc back";}
+            if self.has_historical_tree(){return msg!(ViewTree);}
             if self.table_index().is_some(){return if direct{"[ ] groups | c copy table | Esc close"}else{"[ ] groups | c copy table | Esc back"};}
             return if direct{"[ ] groups | / search | Esc close"}else{"[ ] groups | / search | Esc back"};
         }

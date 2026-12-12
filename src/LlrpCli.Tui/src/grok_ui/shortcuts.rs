@@ -16,11 +16,11 @@ pub fn global_for(k:KeyEvent,empty:bool,scrollback:bool,overlay:bool)->Option<Gl
 pub fn footer(contexts:&[When])->String{
     REGISTRY.hints(contexts).iter()
         .filter(|a|REGISTRY.bubble(&a.default_key.to_key_event(),contexts)==Some(a.id))
-        .map(|a|format!("{} {}",a.default_key.display_pretty(),a.label)).collect::<Vec<_>>().join(" | ")
+        .map(|a|format!("{} {}",a.default_key.display_pretty(),a.label_local())).collect::<Vec<_>>().join(" | ")
 }
 // Adapted from Grok views/shortcuts_help.rs (registry categories, folds,
 // filter and detail mode). All actions remain descriptive, never dispatched.
-const GROUPS:[&str;3]=["Essentials","Input","Scrollback"];
+fn groups()->[&'static str;3]{[msg!(Essentials),msg!(Input),msg!(Scrollback)]}
 fn category(when:When)->Option<usize>{
     match when{
         When::Always=>Some(0),
@@ -61,14 +61,14 @@ impl Help{
         self.rows.clear();
         let query=self.state.query().to_lowercase();
         let searching=!query.is_empty();
-        for (g,title) in GROUPS.iter().enumerate(){
+        for (g,title) in groups().iter().enumerate(){
             let mut seen=std::collections::BTreeSet::new();
             let matches=REGISTRY.all().iter().enumerate().filter(|(_,a)|{
                 if category(a.context)!=Some(g)||!advertised(a){return false;}
                 // Dedup exact descriptions in a context, but do not erase a
                 // different binding just because its key is reused elsewhere.
-                let key=format!("{}|{}",a.default_key.display_pretty(),a.description);
-                let hay=format!("{title} {} {} {}",a.default_key.display_pretty(),a.label,a.description).to_lowercase();
+                let key=format!("{}|{}",a.default_key.display_pretty(),a.description_local());
+                let hay=format!("{title} {} {} {}",a.default_key.display_pretty(),a.label_local(),a.description_local()).to_lowercase();
                 hay.contains(&query)&&seen.insert(key)
             }).map(|(i,_)|i).collect::<Vec<_>>();
             if matches.is_empty(){continue;}
@@ -79,13 +79,13 @@ impl Help{
         self.state.scroll_offset=None;self.state.hovered=None;self.state.hit_areas=None;
     }
     fn config()->PickerConfig<'static>{
-        PickerConfig{title:Some("Keyboard Shortcuts"),show_search_hint:false,expandable:false,esc_clears_query:false,
+        PickerConfig{title:Some(msg!(HelpTitle)),show_search_hint:false,expandable:false,esc_clears_query:false,
             non_selectable:&[],non_selectable_clickable:&[],tabs:None,active_tab:0,filter_label:None,filter_key_hint:None,filter_active:false,
             header_note:None,action_keys:&[],disable_search:false,compact_bottom_bar:true,search_only_on_slash:false,vim_normal_first:false}
     }
     pub fn footer(&self)->&'static str{
-        if self.detail.is_some(){"Esc back"}
-        else{"Up/Down nav | Enter details | Esc close"}
+        if self.detail.is_some(){msg!(Back)}
+        else{msg!(NavDetails)}
     }
     /// Return true only when the help modal should close.
     pub fn handle(&mut self,event:&Event)->bool{
@@ -138,7 +138,7 @@ impl Help{
         if let Some(i)=self.detail{
             if let Some(a)=REGISTRY.all().get(i){
                 let width=area.width as usize;
-                let lines=[a.default_key.display_pretty(),a.description.to_owned(),format!("Context: {}",GROUPS[category(a.context).unwrap_or(0)]),
+                let lines=[a.default_key.display_pretty(),a.description_local().to_owned(),msg!(KeysContext,groups()[category(a.context).unwrap_or(0)]),
                     a.command.map_or(String::new(),|c|format!("Command: {c}"))];
                 let mut y=area.y;
                 for (i,line) in lines.iter().enumerate(){
@@ -155,7 +155,7 @@ impl Help{
         let search=Rect::new(area.x,area.y,area.width,1);
         let width=area.width.saturating_sub(10) as usize;
         let view=self.state.query_viewport(width);
-        buf.set_string(area.x,area.y," search: ",theme.muted());
+        buf.set_string(area.x,area.y,msg!(SearchBox),theme.muted());
         buf.set_stringn(area.x+9,area.y,self.state.query().get(view.visible_byte_range).unwrap_or(""),width,theme.primary());
         let sep=if super::terminal_caps::TerminalCaps::detect().ascii{"-"}else{"\u{2500}"};
         buf.set_string(area.x,area.y+1,sep.repeat(area.width as usize),theme.muted());
@@ -174,7 +174,7 @@ impl Help{
                 HelpRow::Section(g)=>{
                     let folded=self.state.query().is_empty()&&self.collapsed[g];
                     let marker=if super::terminal_caps::TerminalCaps::detect().ascii{if folded{">"}else{"v"}}else if folded{"\u{25b8}"}else{"\u{25be}"};
-                    let label=format!(" {marker} {} ",GROUPS[g]);
+                    let label=format!(" {marker} {} ",groups()[g]);
                     buf.set_stringn(rect.x,y,&label,row_w as usize,theme.primary().add_modifier(Modifier::BOLD));
                     let n=label.width().min(row_w as usize) as u16;
                     buf.set_string(rect.x+n,y,sep.repeat(row_w.saturating_sub(n) as usize),theme.muted());
@@ -182,7 +182,7 @@ impl Help{
                 HelpRow::Action(j)=>{
                     let a=&REGISTRY.all()[j];
                     let key=truncate_str(&a.default_key.display_pretty(),(row_w as usize/2).max(1));
-                    let desc=truncate_str(a.description,(row_w as usize).saturating_sub(key.width()+5));
+                    let desc=truncate_str(a.description_local(),(row_w as usize).saturating_sub(key.width()+5));
                     buf.set_stringn(rect.x+2,y,desc,row_w.saturating_sub(2) as usize,theme.primary());
                     buf.set_string(rect.right().saturating_sub(key.width() as u16+1),y,key,theme.primary().add_modifier(Modifier::BOLD));
                 }

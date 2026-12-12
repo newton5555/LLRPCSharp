@@ -177,14 +177,14 @@ impl Transcript{
             }
             if let Some(index)=row.actions{
                 let wide=area.width>=66;
-                let label=if wide{"table  "}else{"Copy "};
+                let label=if wide{msg!(TableName)}else{msg!(CopyLabel)};
                 let mut left=x;
                 buf.set_string(left,y,label,theme.muted());
-                left+=label.len() as u16;
+                left+=unicode_width::UnicodeWidthStr::width(label) as u16;
                 for format in FORMATS{
                     let name=if !wide && format==Format::Markdown{"MD"}else{format.name()};
-                    let button=if wide{format!("[Copy {name}]")}else{format!("[{name}]")};
-                    let w=button.len() as u16;
+                    let button=if wide{msg!(Copy,name)}else{format!("[{name}]")};
+                    let w=unicode_width::UnicodeWidthStr::width(button.as_str()) as u16;
                     if left+w>area.right(){break;}
                     buf.set_string(left,y,&button,theme.muted().add_modifier(Modifier::BOLD));
                     self.buttons.push((Rect::new(left,y,w,1),row.id,index,format));

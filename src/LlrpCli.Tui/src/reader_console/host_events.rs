@@ -2,6 +2,25 @@
 use super::*;
 
 impl ReaderConsole {
+    fn localized_result(&self,key:&str,raw:&str)->Option<result_layout::OutputBlock>{
+        let mut block=result_layout::OutputBlock::default();
+        match key{
+            "help"=>{
+                let rows=self.composer.parameters.operations.iter().map(|op|{
+                    vec![op.path.clone(),self.hints.get(&op.path).cloned().unwrap_or_default()]
+                }).collect();
+                block.table(&["命令","用法与说明"],rows);
+            },
+            "reader.connect"|"reader.reconnect"=>block.text(format!("已连接读卡器 {}\n{raw}",self.endpoint)),
+            "reader.disconnect"=>block.text("SDK 已断开连接"),
+            "inventory.stop"=>block.text("已停止盘点"),
+            "exit"=>block.text("SDK 会话已关闭"),
+            _=>return None,
+        }
+        block.preserve_original(raw.into());
+        Some(block)
+    }
+
     pub(super) fn apply_host_event(&mut self,event:HostEvent,t:&mut Term)->Result<bool>{
         // Passive updates must never dismiss an observer and expose the draft to its keys.
         let passive=matches!(&event,HostEvent::Capture(_)|HostEvent::TagView(_)|HostEvent::Inventory{..}|HostEvent::Frame{..}|HostEvent::Monitor{..})
@@ -21,10 +40,12 @@ impl ReaderConsole {
                 self.base_hints.insert("/dashboard".into(),"View current reader Dashboard".into());
                 if !self.commands.iter().any(|s|s=="/diagnostics"){self.commands.push("/diagnostics".into());}
                 self.base_hints.insert("/diagnostics".into(),"Open independent diagnostic event viewer".into());
+                self.commands.push("/language".into());
+                self.base_hints.insert("/language".into(),"Switch language and save preference [zh-CN|en-US]".into());
                 self.ready=true;
                 self.composer.parameters.operations=operations.unwrap_or_default();
                 self.hints=self.composer.parameters.annotate_hints(&self.base_hints);
-                self.stats=if self.sdk {"SDK inventory idle"} else {"SIM inventory idle"}.to_string();
+                self.stats=if self.sdk {msg!(SdkIdle)} else {msg!(SimIdle)}.to_string();
                 if self.modal.question().is_some(){self.modal.close();}if let Some(p)=self.modal.palette_mut(){p.sync_operations(&self.commands,&self.hints,&self.composer.parameters.operations);}
             }
             HostEvent::Capture(batch)=>self.capture.apply(batch,&mut self.diagnostic_log)?,
@@ -45,10 +66,10 @@ impl ReaderConsole {
                     m.observe(self.inventory.dashboard_rows());
                 }
             }
-            HostEvent::Connection{connected,endpoint:address}=>{if self.capture.active{self.diagnostic_log.push_event("SDK",if connected{"Connected"}else{"Disconnected"});}
+            HostEvent::Connection{connected,endpoint:address}=>{if self.capture.active{self.diagnostic_log.push_event("SDK",if connected{"Connected"}else{msg!(Offline)});}
                 self.reader_changed(connected);self.confirmation_card=None;self.last_tree=None;self.inventory=Default::default();
                 if self.modal.palette().is_some_and(|p|p.tag_kind().is_some()){self.modal.close();}
-                if self.sdk{self.stats=if connected{"SDK inventory idle".into()}else{"SDK disconnected".into()};}if self.sdk&&!self.composer.editor.text().is_empty(){self.draft_context_changed=true;}self.composer.parameters.connection(connected);self.hints=self.composer.parameters.annotate_hints(&self.base_hints);if self.modal.question().is_some(){self.modal.close();}if let Some(p)=self.modal.palette_mut(){p.sync_operations(&self.commands,&self.hints,&self.composer.parameters.operations);}self.composer.suggestions.invalidate_draft();self.endpoint=if connected{clean_paste(&address)}else{String::new()};}
+                if self.sdk{self.stats=if connected{msg!(SdkIdle).into()}else{msg!(SdkOff).into()};}if self.sdk&&!self.composer.editor.text().is_empty(){self.draft_context_changed=true;}self.composer.parameters.connection(connected);self.hints=self.composer.parameters.annotate_hints(&self.base_hints);if self.modal.question().is_some(){self.modal.close();}if let Some(p)=self.modal.palette_mut(){p.sync_operations(&self.commands,&self.hints,&self.composer.parameters.operations);}self.composer.suggestions.invalidate_draft();self.endpoint=if connected{clean_paste(&address)}else{String::new()};}
             HostEvent::Monitor{frames}=>self.running_monitor=frames,
             HostEvent::Started{id,text,cancellable}=>{
                 if !self.pending.contains(&id){return Err("Unmatched host start".into());}
@@ -61,7 +82,7 @@ impl ReaderConsole {
                     self.record(t,&text,Color::Cyan)?;
                 }
             }
-            HostEvent::Result{id,code,text,data}=>{
+            HostEvent::Result{id,code,text,data,message_id}=>{
                 if !self.pending.remove(&id){return Err("Unmatched or duplicate host result".into());}
                 if self.diagnostic==Some(id){
                     self.diagnostic_log.push_event("Host",&clean_history(&text));self.diagnostic=None;
@@ -97,7 +118,15 @@ impl ReaderConsole {
                 let strong=data.as_ref().and_then(|d|d.confirmation()).is_some_and(|(_,p)|p.is_some());
                 let width=t.size()?.width as usize;
                 let outcome=activity::Outcome::from_result(&code,data.as_ref().is_some_and(|d|d.confirmation().is_some()));
+                let text=if crate::locale::chinese()&&!ok{
+                    format!("{}\n{text}",outcome.label())
+                }else{text};
                 let mut block=data.as_ref().map(|d|d.output_block());
+                if crate::locale::chinese()&&ok&&data.is_none(){
+                    if let Some(key)=message_id.as_deref(){
+                        block=self.localized_result(key,&text);
+                    }
+                }
                 if let Some(b)=block.as_mut(){
                     if !ok{b.prepend_text(format!("{:?}: {text}",code));}
                     b.sanitize(hidden_token.as_deref());
@@ -118,9 +147,9 @@ impl ReaderConsole {
                 if ok && self.confirmation_card.is_none(){
                     match data.as_ref(){
                         Some(protocol::ResultData::InventoryIntent{pending:true,..})=>
-                            self.guidance=Some("Pending changes  |  inventory get  |  inventory validate"),
+                            self.guidance=Some(msg!(PendingTip)),
                         _ if block.as_ref().is_some_and(|b|b.tree().is_some())=>
-                            self.guidance=Some("F4 then t opens the parameter tree."),
+                            self.guidance=Some(msg!(OpenTree)),
                         _=>{}
                     }
                 }

@@ -22,6 +22,8 @@ use ratatui::{
 };
 use serde_json::{json, Value};
 use xai_ratatui_textarea::{TextArea, TextAreaState};
+#[macro_use]
+mod messages;
 mod grok_ui;
 mod locale;
 mod protocol;
@@ -46,7 +48,9 @@ const MAX_COMMAND_CHARS: usize = 16384;
 const MAX_TAG_ROWS: usize = 5;
 mod inventory_view;
 mod capture;
-use inventory_view::{TagRow,tag_rows};
+use inventory_view::TagRow;
+#[cfg(test)]
+use inventory_view::tag_rows;
 #[cfg(test)] use inventory_view::MAX_TAG_SAMPLE;
 fn hidden_selection(history:bool,history_rows:u16,dropdown:bool,menu_rows:u16)->bool{
     (history&&history_rows==0)||(dropdown&&menu_rows==0)

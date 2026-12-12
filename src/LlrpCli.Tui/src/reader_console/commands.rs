@@ -28,6 +28,28 @@ impl ReaderConsole {
             self.dirty=true;return Ok(false);
         }
         self.welcome_visible=false;
+        if text.split_whitespace().next()==Some("/language"){
+            use crate::locale::{self,Language};
+            let mut args=text.split_whitespace().skip(1);
+            let next=match args.next(){
+                None=>Some(if locale::chinese(){Language::English}else{Language::Chinese}),
+                Some(code)=>Language::parse(code),
+            };
+            if let Some(lang)=next.filter(|_|args.next().is_none()){
+                let saved=locale::switch(lang);
+                self.hints=self.composer.parameters.annotate_hints(&self.base_hints);
+                self.composer.suggestions.invalidate_draft();
+                self.stats=if self.sdk{if self.endpoint.is_empty(){msg!(SdkOff)}else{msg!(SdkIdle)}}else{msg!(SimIdle)}.into();
+                self.copy_feedback=None;
+                self.record(t,match (locale::chinese(),saved){
+                    (true,true)=>"界面语言已保存为简体中文",
+                    (true,false)=>"已切换为简体中文，无法保存偏好",
+                    (false,true)=>"Language saved: English",
+                    (false,false)=>"English active. Could not save preference.",
+                },Color::Cyan)?;
+            }else{self.record(t,"/language [zh-CN|en-US]",Color::Yellow)?;}
+            self.dirty=true;return Ok(false);
+        }
         // Former local UI commands must not fall through to the reader.
         if matches!(text.split_whitespace().next(),Some("/theme"|"/t")){
             self.record(t,"Interactive theme switching removed; appearance follows startup configuration.",Color::Cyan)?;

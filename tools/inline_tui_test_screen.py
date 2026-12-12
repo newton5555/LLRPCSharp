@@ -80,7 +80,11 @@ def visible_text(data, rows=32, cols=120):
                 x = 0
                 y = min(rows-1,y+1)
             cells[y][x] = token
-            x += 2 if unicodedata.east_asian_width(token) in ('W','F') else 1
+            # A wide glyph replaces both columns, including old narrow text.
+            wide = unicodedata.east_asian_width(token) in ('W','F')
+            if wide and x+1 < cols:
+                cells[y][x+1] = ''
+            x += 2 if wide else 1
     return '\n'.join(''.join(row) for row in cells)
 
 def expect_ready(transcript, needle, rows=32, cols=120, timeout=15):

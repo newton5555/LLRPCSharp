@@ -20,7 +20,7 @@ impl ResultData {
                 parts.join(" | ")
             },
             Self::ResourceDeletion{deletion:d}=>format!("{} {}: {}",d.target.resource_type,d.target.id,d.target.state),
-            Self::GpioMutation{port,before,requested,..}=>format!("GPO {port}: {} -> {}",before.map_or("unknown",|v|if v{"On"}else{"Off"}),if *requested{"On"}else{"Off"}),
+            Self::GpioMutation{port,before,requested,..}=>format!("GPO {port}: {} -> {}",before.map_or("unknown",|v|if v{msg!(On)}else{msg!(Off)}),if *requested{msg!(On)}else{msg!(Off)}),
             _=>String::new(),
         }
     }
@@ -34,88 +34,88 @@ impl ResultData {
         let mut b=OutputBlock::default();
         let value=|v:Option<String>|v.unwrap_or_else(||"-".into());
         let resource_table=|b:&mut OutputBlock,items:&[ExpertResourceRow]|{
-            b.typed_table(&[Txt,ResourceId,Txt,Num,Txt],&["Resource","ID","State","Target ROSpec","Managed/reserved"],items.iter().map(|r|vec![
+            b.typed_table(&[Txt,ResourceId,Txt,Num,Txt],&[msg!(Resource),"ID",msg!(State),msg!(TargetRo),msg!(Managed)],items.iter().map(|r|vec![
                 r.resource_type.clone(),r.id.to_string(),r.state.clone(),value(r.ro_spec_id.map(|n|n.to_string())),
                 if r.managed_or_reserved{"yes"}else{"no"}.into()]).collect());
         };
         match self{
             Self::Status{simulated,connected,endpoint,inventory,frames}=>{
-                b.styled(Role::Heading,if *simulated{"SIMULATED host | Reader status"}else if *connected{"SDK connected | Reader status"}else{"SDK disconnected | Reader status"});
+                b.styled(Role::Heading,if *simulated{msg!(SimStatus)}else if *connected{msg!(SdkStatus)}else{msg!(SdkInactive)});
                 b.properties(vec![
-                    vec!["Mode".into(),if *simulated{"Simulation"}else{"SDK"}.into()],
-                    vec!["Connection".into(),if *simulated{"No device access"}else if *connected{"Connected"}else{"Disconnected"}.into()],
-                    vec!["Reader".into(),if endpoint.is_empty(){"-".into()}else{endpoint.clone()}],
-                    vec!["Inventory".into(),inventory.clone()],
-                    vec!["Frame observation".into(),if *frames{"On"}else{"Off"}.into()],
+                    vec![msg!(Mode).into(),if *simulated{msg!(SimMode)}else{"SDK"}.into()],
+                    vec![msg!(Connection).into(),if *simulated{msg!(NoDevice)}else if *connected{msg!(Connected)}else{msg!(Offline)}.into()],
+                    vec![msg!(Reader).into(),if endpoint.is_empty(){"-".into()}else{endpoint.clone()}],
+                    vec![msg!(Inventory).into(),inventory.clone()],
+                    vec![msg!(Observe).into(),if *frames{msg!(On)}else{msg!(Off)}.into()],
                 ]);
                 b.preserve_original(self.status_text());
             },
             Self::Capabilities{capabilities:c}=>{
-                b.styled(Role::Heading,"Reader capabilities");
-                let yn=|v:bool|if v{"Yes".to_owned()}else{"No".to_owned()};
+                b.styled(Role::Heading,msg!(ReaderCaps));
+                let yn=|v:bool|if v{msg!(Yes).to_owned()}else{msg!(No).to_owned()};
                 b.properties(vec![
-                    vec!["Max antennas".into(),c.max_number_of_antennas.to_string()],
-                    vec!["Set antenna properties".into(),yn(c.can_set_antenna_properties)],
-                    vec!["UTC clock".into(),yn(c.has_utc_clock_capability)],
-                    vec!["Max Rx sensitivity".into(),value(c.maximum_receive_sensitivity_dbm.map(|v|format!("{v} dBm")))],
-                    vec!["Max ROSpecs".into(),value(c.resource_limits.max_ro_specs.map(|v|v.to_string()))],
-                    vec!["Max AccessSpecs".into(),value(c.resource_limits.max_access_specs.map(|v|v.to_string()))],
-                    vec!["Max OpSpecs/AccessSpec".into(),value(c.resource_limits.max_op_specs.map(|v|v.to_string()))],
-                    vec!["Max select filters".into(),value(c.resource_limits.max_select_filters.map(|v|v.to_string()))],
-                    vec!["Additional parameters".into(),c.additional_parameter_count.to_string()],
+                    vec![msg!(MaxAnt).into(),c.max_number_of_antennas.to_string()],
+                    vec![msg!(SetAnt).into(),yn(c.can_set_antenna_properties)],
+                    vec![msg!(Clock).into(),yn(c.has_utc_clock_capability)],
+                    vec![msg!(MaxRx).into(),value(c.maximum_receive_sensitivity_dbm.map(|v|format!("{v} dBm")))],
+                    vec![msg!(MaxRo).into(),value(c.resource_limits.max_ro_specs.map(|v|v.to_string()))],
+                    vec![msg!(MaxAccess).into(),value(c.resource_limits.max_access_specs.map(|v|v.to_string()))],
+                    vec![msg!(MaxOps).into(),value(c.resource_limits.max_op_specs.map(|v|v.to_string()))],
+                    vec![msg!(MaxFilters).into(),value(c.resource_limits.max_select_filters.map(|v|v.to_string()))],
+                    vec![msg!(Additional).into(),c.additional_parameter_count.to_string()],
                 ]);
                 b.text(format!("TX power {}  |  RX sensitivity {}  |  Frequencies {}",
                     c.tx_powers.len(),c.rx_sensitivities.len(),c.tx_frequencies.len()));
                 b.text(format!("RF modes {}  |  Hop tables {}",c.rf_modes.len(),c.hop_tables.len()));
                 b.preview_end=Some(b.sections.len());
                 for (title,headers,rows) in [
-                    ("Transmit power",vec!["Index","Power (dBm)"],c.tx_powers.iter().map(|v|vec![v.index.to_string(),format!("{:.2}",v.transmit_power_dbm)]).collect::<Vec<_>>()),
-                    ("Receive sensitivity",vec!["Index","Offset (dB)"],c.rx_sensitivities.iter().map(|v|vec![v.index.to_string(),v.receive_sensitivity_db.to_string()]).collect()),
-                    ("Frequencies",vec!["Frequency (MHz)"],c.tx_frequencies.iter().map(|v|vec![format!("{:.3}",*v as f64/1000.0)]).collect()),
-                    ("RF modes",vec!["Mode ID"],c.rf_modes.iter().map(|v|vec![v.mode_identifier.to_string()]).collect()),
+                    (msg!(TxPower),vec![msg!(Index),msg!(Power)],c.tx_powers.iter().map(|v|vec![v.index.to_string(),format!("{:.2}",v.transmit_power_dbm)]).collect::<Vec<_>>()),
+                    (msg!(Sensitivity),vec![msg!(Index),msg!(Offset)],c.rx_sensitivities.iter().map(|v|vec![v.index.to_string(),v.receive_sensitivity_db.to_string()]).collect()),
+                    (msg!(Frequencies),vec![msg!(Frequency)],c.tx_frequencies.iter().map(|v|vec![format!("{:.3}",*v as f64/1000.0)]).collect()),
+                    (msg!(RfModes),vec![msg!(ModeId)],c.rf_modes.iter().map(|v|vec![v.mode_identifier.to_string()]).collect()),
                 ]{
                     b.styled(Role::Heading,title);
-                    if rows.is_empty(){b.text("Not reported");}else{b.typed_table(if headers.len()==1{&[Num]}else{&[Num,Num]},&headers,rows);}
+                    if rows.is_empty(){b.text(msg!(NotReported));}else{b.typed_table(if headers.len()==1{&[Num]}else{&[Num,Num]},&headers,rows);}
                 }
                 for hop in &c.hop_tables{
                     b.styled(Role::Heading,format!("Hop table {}",hop.hop_table_id));
-                    b.typed_table(&[Num],&["Frequency (MHz)"],hop.frequencies.iter().map(|v|vec![format!("{:.3}",*v as f64/1000.0)]).collect());
+                    b.typed_table(&[Num],&[msg!(Frequency)],hop.frequencies.iter().map(|v|vec![format!("{:.3}",*v as f64/1000.0)]).collect());
                 }
                 b.preserve_original(self.status_text());
             },
             Self::GpioPorts{direction,captured_at_utc,ports}=>{
                 b.styled(Role::Heading,format!("GPIO {direction} ports"));
                 b.text(format!("Captured: {captured_at_utc}"));
-                if ports.is_empty(){b.text("No ports reported; hardware availability unknown.");}
-                b.typed_table(&[Num,Txt,Txt],&["Port","State","Configured"],ports.iter().map(|p|{
-                    let state=p.state.as_bool().map_or_else(||p.state.as_str().unwrap_or("Unknown"),|v|if v{"On"}else{"Off"});
-                    vec![p.port.to_string(),state.into(),p.configured.map_or("-",|v|if v{"Yes"}else{"No"}).into()]
+                if ports.is_empty(){b.text(msg!(NoPorts));}
+                b.typed_table(&[Num,Txt,Txt],&[msg!(Port),msg!(State),msg!(Configured)],ports.iter().map(|p|{
+                    let state=p.state.as_bool().map_or_else(||p.state.as_str().unwrap_or(msg!(Unknown)),|v|if v{msg!(On)}else{msg!(Off)});
+                    vec![p.port.to_string(),state.into(),p.configured.map_or("-",|v|if v{msg!(Yes)}else{msg!(No)}).into()]
                 }).collect());
                 b.preserve_original(self.status_text());
             },
             Self::ConfigurationRead{settings,captured_at_utc,antennas,gpis,vendor_status_keys,vendor_parameters}=>{
-                b.styled(Role::Heading,"Reader configuration");
+                b.styled(Role::Heading,msg!(ReaderConfig));
                 b.text(format!("Captured: {captured_at_utc}"));
                 b.properties(vec![
-                    vec!["Observed antennas".into(),antennas.len().to_string()],
-                    vec!["GPI status entries".into(),gpis.len().to_string()],
-                    vec!["Vendor parameters".into(),vendor_parameters.len().to_string()],
+                    vec![msg!(ObservedAnt).into(),antennas.len().to_string()],
+                    vec![msg!(GpiEntries).into(),gpis.len().to_string()],
+                    vec![msg!(VendorParams).into(),vendor_parameters.len().to_string()],
                 ]);
-                b.text("Settings by domain");
+                b.text(msg!(SettingsDomain));
                 b.preview_end=Some(b.sections.len());
                 presentation::settings(&mut b,settings);
-                for (title,items) in [("Observed antennas",antennas),("GPI status",gpis)]{
+                for (title,items) in [(msg!(ObservedAnt),antennas),(msg!(GpiStatus),gpis)]{
                     b.styled(Role::Heading,title);
-                    if items.is_empty(){b.text("Not reported");}
-                    else if !presentation::records(&mut b,items){b.typed_table(&[Num,Txt,Txt],&["Index","Property","Value"],items.iter().enumerate().flat_map(|(i,v)|json_properties(v).into_iter().map(move |r|vec![i.to_string(),r[0].clone(),r[1].clone()])).collect());}
+                    if items.is_empty(){b.text(msg!(NotReported));}
+                    else if !presentation::records(&mut b,items){b.typed_table(&[Num,Txt,Txt],&[msg!(Index),msg!(Property),msg!(Value)],items.iter().enumerate().flat_map(|(i,v)|json_properties(v).into_iter().map(move |r|vec![i.to_string(),r[0].clone(),r[1].clone()])).collect());}
                 }
-                b.styled(Role::Heading,"Vendor status keys");
-                b.text(if vendor_status_keys.is_empty(){"Not reported".into()}else{vendor_status_keys.join(", ")});
+                b.styled(Role::Heading,msg!(VendorKeys));
+                b.text(if vendor_status_keys.is_empty(){msg!(NotReported).into()}else{vendor_status_keys.join(", ")});
                 if !vendor_parameters.is_empty(){
-                    b.styled(Role::Heading,"Vendor parameters");
-                    b.table(&["Vendor","Field","Value","Reported","Access","Syntax"],vendor_parameters.iter().map(|v|vec![
-                        v.vendor.clone(),v.field.clone(),v.value.to_string(),if v.reported{"Yes"}else{"No"}.into(),
-                        if v.writable{"Editable via SDK"}else{"Read-only"}.into(),v.syntax.clone()
+                    b.styled(Role::Heading,msg!(VendorParams));
+                    b.table(&[msg!(Vendor),msg!(Field),msg!(Value),msg!(Reported),msg!(Access),msg!(Syntax)],vendor_parameters.iter().map(|v|vec![
+                        v.vendor.clone(),v.field.clone(),v.value.to_string(),if v.reported{msg!(Yes)}else{msg!(No)}.into(),
+                        if v.writable{msg!(Editable)}else{msg!(ReadOnly)}.into(),v.syntax.clone()
                     ]).collect());
                 }
                 b.preserve_original(self.status_text());
@@ -128,32 +128,32 @@ impl ResultData {
             Self::ExpertResources{resource,total,items,observed_state}=>{
                 b.styled(Role::Heading,format!("{resource}: {total} item(s) | Observation: {observed_state}"));
                 resource_table(&mut b,items);
-                if items.len()<*total{b.styled(Role::Warning,"List truncated.");}
+                if items.len()<*total{b.styled(Role::Warning,msg!(Truncated));}
             },
             Self::ExpertReview{pending,review_required,observed_state,ro_specs,access_specs,message}=>{
                 b.text(message.clone());b.styled(if *review_required{Role::Warning}else{Role::Plain},format!("Review required: {} | Observation: {observed_state}",if *review_required{"yes"}else{"no"}));
                 if let Some(p)=pending{b.text(format!("Previous action: {} {} {}",p.resource,p.id,p.action));}
                 for list in [ro_specs,access_specs]{
                     b.styled(Role::Heading,format!("{}: {} item(s)",list.resource,list.total));resource_table(&mut b,&list.items);
-                    if list.items.len()<list.total{b.styled(Role::Warning,"List truncated.");}
+                    if list.items.len()<list.total{b.styled(Role::Warning,msg!(Truncated));}
                 }
             },
             Self::TagTargets{total,candidates,live}=>{
                 b.styled(Role::Heading,format!("Observed tag candidates: {total} | Live: {} | Uniqueness not proven; explicit target required",if *live{"yes"}else{"no"}));
                 if !candidates.is_empty() && candidates.iter().all(|r|r.selector.strip_prefix("epc:")==Some(r.epc.as_str())){
-                    b.typed_table(&[Txt,Num,Reads,Num],&["Selector","Ant","Reads","RSSI"],candidates.iter().map(|r|vec![
+                    b.typed_table(&[Txt,Num,Reads,Num],&[msg!(Selector),msg!(Ant),msg!(Reads),"RSSI"],candidates.iter().map(|r|vec![
                         r.selector.clone(),value(r.antenna.map(|n|n.to_string())),r.reads.to_string(),value(r.rssi.map(|n|n.to_string()))]).collect());
                     b.preserve_original(self.status_text());
                 }else{
-                b.typed_table(&[Txt,Epc,Num,Reads,Num],&["Selector","EPC","Ant","Reads","RSSI"],candidates.iter().map(|r|vec![
+                b.typed_table(&[Txt,Epc,Num,Reads,Num],&[msg!(Selector),"EPC",msg!(Ant),msg!(Reads),"RSSI"],candidates.iter().map(|r|vec![
                     r.selector.clone(),r.epc.clone(),value(r.antenna.map(|n|n.to_string())),r.reads.to_string(),value(r.rssi.map(|n|n.to_string()))]).collect());
                 }
-                if candidates.len()<*total{b.styled(Role::Warning,"Candidate list truncated.");}
+                if candidates.len()<*total{b.styled(Role::Warning,msg!(Candidates));}
             },
             Self::InventoryIntent{intent,applied,pending,is_valid,diagnostics,..}=>{
                 use crate::locale::{tr,Key};
                 let original=self.status_text();
-                b.styled(Role::Heading,original.lines().next().unwrap_or("Inventory intent"));
+                b.styled(Role::Heading,original.lines().next().unwrap_or(msg!(Intent)));
                 b.styled(if *pending{Role::Warning}else{Role::Plain},format!("{}: {}",tr(Key::PendingChangesLabel),if *pending{tr(Key::Yes)}else{tr(Key::No)}));
                 if let Some(valid)=is_valid{b.styled(if *valid{Role::Plain}else{Role::Error},format!("{}: {}",tr(Key::Valid),if *valid{tr(Key::Yes)}else{tr(Key::No)}));}
                 if let Some(diagnostics)=diagnostics{
@@ -222,7 +222,7 @@ impl ResultData {
             },
             Self::InventoryReports{total,reports}=>{
                 b.styled(Role::Heading,format!("Reader reports: {total} returned; showing {} (separate from live telemetry)",reports.len()));
-                b.typed_table(&[Epc,Txt,Num,Num,Num],&["EPC","TID","Ant","RSSI","Seen"],reports.iter().map(|r|vec![
+                b.typed_table(&[Epc,Txt,Num,Num,Num],&["EPC","TID",msg!(Ant),"RSSI",msg!(Seen)],reports.iter().map(|r|vec![
                     r.epc.clone(),if r.tid.is_empty(){"-".into()}else{r.tid.clone()},value(r.antenna.map(|n|n.to_string())),
                     value(r.rssi.map(|n|n.to_string())),value(r.seen.map(|n|n.to_string()))]).collect());
             },
@@ -232,13 +232,13 @@ impl ResultData {
                 b.diff(changes.iter().map(|c|vec![c.path.clone(),val(&c.before),val(&c.after)]).collect());
                 for d in diagnostics{b.styled(diagnostic_role(d),d.render());}
                 if let Some(token)=confirmation{
-                    b.styled(Role::Warning,"Full supported configuration write (not a sparse write).");
+                    b.styled(Role::Warning,msg!(FullWrite));
                     b.text(format!("Current: {}",serde_json::to_string(before).unwrap_or_default()));
                     b.text(format!("Candidate: {}",serde_json::to_string(candidate).unwrap_or_default()));
                     b.text(format!("Confirmation: --confirm {token}"));
                 }
                 if let Some(actual)=readback{
-                    b.styled(Role::Heading,"Readback");
+                    b.styled(Role::Heading,msg!(Readback));
                     if confirmation.is_none(){b.preview_end=Some(b.sections.len());}
                     presentation::settings(&mut b,actual);
                     b.preserve_original(self.status_text());
@@ -249,12 +249,12 @@ impl ResultData {
                 b.text(f.message.clone());
                 b.typed_table(&[Txt,Txt,Txt,Num,Num,Txt],presentation::FRAME_COLUMNS,vec![presentation::frame_row("LLRP",f)]);
                 if let Some(exact)=f.exact_roundtrip{b.styled(if exact{Role::Plain}else{Role::Warning},format!("Exact roundtrip: {}",if exact{"yes"}else{"no"}));}
-                if f.truncated{b.styled(Role::Warning,"Tree truncated; select a subtree path.");}
+                if f.truncated{b.styled(Role::Warning,msg!(ShortTree));}
                 if !f.fields.is_empty(){b.text(format!("{} fields | t tree in details",f.fields.len()));}
                 b.preview_end=Some(b.sections.len());
-                b.styled(Role::Heading,"Frame bytes");
+                b.styled(Role::Heading,msg!(FrameBytes));
                 presentation::hex(&mut b,&f.raw_hex);
-                if !f.fields.is_empty(){b.styled(Role::Heading,"Decoded fields");}
+                if !f.fields.is_empty(){b.styled(Role::Heading,msg!(Decoded));}
                 for line in tree_lines(&f.fields){b.text(line);}
                 b.preserve_original(self.status_text());
             },
@@ -263,14 +263,14 @@ impl ResultData {
                 b.text(e.message.clone());
                 let mut rows=vec![presentation::frame_row("TX",&e.request)];
                 if let Some(r)=&e.response{
-                    rows.push(presentation::frame_row(if e.response_exact{"RX exact"}else{"RX re-encoded"},r));
-                    if r.truncated{b.styled(Role::Warning,"Response tree truncated");}
+                    rows.push(presentation::frame_row(if e.response_exact{msg!(Exact)}else{msg!(Reencoded)},r));
+                    if r.truncated{b.styled(Role::Warning,msg!(ResponseTree));}
                 }
                 b.typed_table(&[Txt,Txt,Txt,Num,Num,Txt],presentation::FRAME_COLUMNS,rows);
                 if let Some(status)=&e.status{b.text(format!("LLRPStatus: {} ({}) {}",status.name,status.code,status.description));}
                 if let Some(risk)=&e.risk{b.styled(Role::Warning,format!("Risk: {risk}"));}
                 b.text(format!("Observation: {}",e.observation));
-                if e.review_required{b.styled(Role::Warning,"Resource review required.");}
+                if e.review_required{b.styled(Role::Warning,msg!(ReviewResources));}
                 b.preview_end=Some(b.sections.len());
                 for (label,frame) in [("TX",Some(&e.request)),("RX",e.response.as_ref())]{
                     if let Some(f)=frame{
@@ -295,7 +295,7 @@ impl ResultData {
                 if let Some(c)=&e.confirmation{b.styled(Role::Warning,if let Some(a)=&e.authorization{format!("Strong confirmation: --authorize \"{a}\" --confirm {c}")}else{format!("Confirmation: --confirm {c}")});}
                 if let Some(status)=&e.status{b.styled(Role::Heading,format!("LLRPStatus: {} ({}) {}",status.name,status.code,status.description));}
                 b.text(format!("Observation: {}",e.observation));
-                if e.review_required{b.styled(Role::Warning,"Resource review required.");}
+                if e.review_required{b.styled(Role::Warning,msg!(ReviewResources));}
             },
             Self::TagRead{read}=>{
                 use crate::locale::{tr,Key};
@@ -321,7 +321,7 @@ impl ResultData {
             },
             Self::SettingsValidation{action,is_valid,diagnostics}=>{
                 b.styled(if *is_valid{Role::Heading}else{Role::Error},format!("{} validation: {}",action,if *is_valid{"valid"}else{"failed"}));
-                b.table(&["Severity","Code","Field","Reason"],diagnostics.iter().map(|d|vec![
+                b.table(&[msg!(Severity),msg!(Code),msg!(Field),msg!(Reason)],diagnostics.iter().map(|d|vec![
                     d.severity.clone(),d.code.clone(),d.path.clone(),d.message.clone()]).collect());
                 b.preserve_original(self.status_text());
             },
@@ -329,31 +329,31 @@ impl ResultData {
                 b.styled(Role::Heading,format!("Tag {}: {}",m.action,m.outcome));
                 b.text(m.message.clone());
                 let mut target=vec![
-                    vec!["Target".into(),m.selector.clone()],
-                    vec!["Requested antenna".into(),m.requested_antenna.to_string()],
+                    vec![msg!(Target).into(),m.selector.clone()],
+                    vec![msg!(RequestedAnt).into(),m.requested_antenna.to_string()],
                 ];
-                if let Some(epc)=&m.epc{target.push(vec!["Actual EPC".into(),epc.clone()]);}
+                if let Some(epc)=&m.epc{target.push(vec![msg!(ActualEpc).into(),epc.clone()]);}
                 if let Some(tid)=&m.tid{target.push(vec!["TID".into(),tid.clone()]);}
-                if let Some(antenna)=m.antenna{target.push(vec!["Antenna".into(),antenna.to_string()]);}
+                if let Some(antenna)=m.antenna{target.push(vec![msg!(Antenna).into(),antenna.to_string()]);}
                 b.properties(target);
-                b.typed_table(&[Num,Txt,Txt],&["Index","Operation","Payload"],m.requested.iter().map(|op|vec![
+                b.typed_table(&[Num,Txt,Txt],&[msg!(Index),msg!(Operation),msg!(Payload)],m.requested.iter().map(|op|vec![
                     op.index.to_string(),op.operation.clone(),op.payload.clone()]).collect());
                 if m.confirmation.is_some()||m.outcome=="dry_run"{
                     b.styled(Role::Warning,format!("Expected operations: {}",m.expected_count));
                 }else if m.expected_count>0 || !m.results.is_empty(){
                     b.styled(Role::Heading,format!("Results: {}/{}",m.results.len(),m.expected_count));
                 }
-                b.typed_table(&[Num,Txt,Txt,Num,Num,Txt],&["OpSpec ID","Status","Read hex","Words","Written","Error"],m.results.iter().map(|op|vec![
-                    op.op_spec_id.to_string(),if op.success{"SUCCESS"}else{"FAILED"}.into(),
+                b.typed_table(&[Num,Txt,Txt,Num,Num,Txt],&["OpSpec ID",msg!(Status),msg!(ReadHex),msg!(Words),msg!(Written),msg!(Error)],m.results.iter().map(|op|vec![
+                    op.op_spec_id.to_string(),if op.success{msg!(Success)}else{msg!(Failed)}.into(),
                     format!("{}{}",op.read_data_hex,if op.truncated{" [truncated]"}else{""}),
                     op.total_words.to_string(),value(op.words_written.map(|n|n.to_string())),value(op.error.clone())]).collect());
                 if let Some(risk)=&m.risk{b.styled(Role::Warning,format!("Risk: {risk}"));}
-                if m.review_required{b.styled(Role::Warning,"Tag review required; inspect before retrying.");}
+                if m.review_required{b.styled(Role::Warning,msg!(ReviewTag));}
                 b.preserve_original(self.status_text());
             },
             Self::PlanTree{fields,truncated}=>{
-                b.styled(Role::Heading,"Local Plan parameter tree (zero-based collection indexes)");
-                if *truncated{b.styled(Role::Warning,"Tree truncated; use plan tree <path> to inspect a subtree.");}
+                b.styled(Role::Heading,msg!(PlanTree));
+                if *truncated{b.styled(Role::Warning,msg!(Subtree));}
                 for (index,line) in tree_lines(fields).into_iter().enumerate(){
                     if index==6{
                         b.text(format!("6 / {} fields",fields.len()));
@@ -365,7 +365,7 @@ impl ResultData {
             },
             Self::ExpertTree{scope,resource,resource_id,fields,truncated}=>{
                 b.styled(Role::Heading,format!("{scope} {resource} parameter tree | ID: {}",resource_id.map_or_else(||"unknown".into(),|v|v.to_string())));
-                if *truncated{b.styled(Role::Warning,"Tree truncated; select a subtree path.");}
+                if *truncated{b.styled(Role::Warning,msg!(ShortTree));}
                 for (index,line) in tree_lines(fields).into_iter().enumerate(){
                     if index==6{
                         b.text(format!("6 / {} fields",fields.len()));
@@ -376,7 +376,7 @@ impl ResultData {
                 b.preserve_original(self.status_text());
             },
             Self::GpioMutation{outcome,port,requested,before,readback,confirmation,message}=>{
-                let state=|v:Option<bool>|v.map_or("Not reported",|b|if b{"On"}else{"Off"});
+                let state=|v:Option<bool>|v.map_or(msg!(NotReported),|b|if b{msg!(On)}else{msg!(Off)});
                 b.styled(Role::Heading,format!("gpo.set: {outcome}"));
                 b.text(message.clone());
                 b.diff(vec![vec![format!("Port {port}"),state(*before).into(),state(Some(*requested)).into()]]);
@@ -387,71 +387,71 @@ impl ResultData {
             Self::Plan{action,message,plan}=>{
                 b.styled(Role::Heading,format!("{action}: {message}"));
                 b.properties(vec![
-                    vec!["Operation".into(),plan.operation_state.clone()],
-                    vec!["Confirmed deployment".into(),if plan.confirmed_deployment{"yes"}else{"no"}.into()],
-                    vec!["Authority".into(),value(plan.authority.clone())],
-                    vec!["Applied ROSpec".into(),value(plan.applied_ro_spec_id.map(|id|id.to_string()))],
-                    vec!["Lifetime".into(),value(plan.lifetime.clone())],
+                    vec![msg!(Operation).into(),plan.operation_state.clone()],
+                    vec![msg!(Deployment).into(),if plan.confirmed_deployment{"yes"}else{"no"}.into()],
+                    vec![msg!(Authority).into(),value(plan.authority.clone())],
+                    vec![msg!(AppliedRo).into(),value(plan.applied_ro_spec_id.map(|id|id.to_string()))],
+                    vec![msg!(Lifetime).into(),value(plan.lifetime.clone())],
                 ]);
                 if let Some(d)=&plan.definition{
                     b.styled(Role::Heading,format!("Local Plan: {} | {} | {} AccessSpecs",d.protocol_version,d.ro_spec_type,d.access_spec_count));
                     if action=="plan.show"{
                         b.preview_end=Some(b.sections.len());
-                        b.styled(Role::Heading,"ROSpec bytes");
+                        b.styled(Role::Heading,msg!(RospecBytes));
                         presentation::hex(&mut b,&d.ro_spec_hex);
                         for (n,h) in d.access_spec_hex.iter().enumerate(){
                             b.styled(Role::Heading,format!("AccessSpec {} bytes",n+1));
                             presentation::hex(&mut b,h);
                         }
                     }
-                }else{b.text("No local Plan");}
+                }else{b.text(msg!(NoPlan));}
                 b.preserve_original(self.status_text());
             },
             Self::ExpertDefinition{action,message,definition:d}=>{
                 b.styled(Role::Heading,format!("{} draft {action}: {message}",d.resource));
                 b.properties(vec![
-                    vec!["Protocol".into(),d.protocol_version.clone()],
-                    vec!["Local definition ID".into(),value(d.id.map(|n|n.to_string()))],
-                    vec!["Target ROSpec".into(),value(d.ro_spec_id.map(|n|n.to_string()))],
-                    vec!["Definition bytes".into(),value(d.parameter_hex.as_ref().map(|h|(h.len()/2).to_string()))],
+                    vec![msg!(ProtocolLabel).into(),d.protocol_version.clone()],
+                    vec![msg!(LocalId).into(),value(d.id.map(|n|n.to_string()))],
+                    vec![msg!(TargetRo).into(),value(d.ro_spec_id.map(|n|n.to_string()))],
+                    vec![msg!(DefBytes).into(),value(d.parameter_hex.as_ref().map(|h|(h.len()/2).to_string()))],
                 ]);
-                if d.id.is_none(){b.text("No local definition");}
+                if d.id.is_none(){b.text(msg!(NoDef));}
                 b.preserve_original(self.status_text());
             },
             Self::ExpertSession{action,mode,ro_spec_id,state,completed,message}=>{
                 b.styled(Role::Heading,format!("ROSpec {ro_spec_id}: {action}"));
                 b.text(message.clone());
                 b.properties(vec![
-                    vec!["Session mode".into(),mode.clone()],vec!["State".into(),state.clone()],
-                    vec!["Completed".into(),if *completed{"yes"}else{"no"}.into()],
+                    vec![msg!(SessionMode).into(),mode.clone()],vec![msg!(State).into(),state.clone()],
+                    vec![msg!(Completed).into(),if *completed{"yes"}else{"no"}.into()],
                 ]);
                 b.preserve_original(self.status_text());
             },
             Self::ExpertMutation{resource,action,id,ro_spec_id,managed_or_reserved,observed_state,message}=>{
                 b.styled(Role::Heading,format!("{resource} {id}: {action}"));
                 b.text(message.clone());
-                b.properties(vec![vec!["Observation".into(),observed_state.clone()],
-                    vec!["Target ROSpec".into(),value(ro_spec_id.map(|n|n.to_string()))]]);
-                if *managed_or_reserved{b.styled(Role::Warning,"Managed/reserved resource; inspect SDK authority.");}
+                b.properties(vec![vec![msg!(Observation).into(),observed_state.clone()],
+                    vec![msg!(TargetRo).into(),value(ro_spec_id.map(|n|n.to_string()))]]);
+                if *managed_or_reserved{b.styled(Role::Warning,msg!(ManageHint));}
                 b.preserve_original(self.status_text());
             },
             Self::ConfigurationSaved{file}=>{
-                b.styled(Role::Heading,"Configuration saved");
-                b.properties(vec![vec!["File".into(),file.clone()]]);
+                b.styled(Role::Heading,msg!(ConfigSaved));
+                b.properties(vec![vec![msg!(File).into(),file.clone()]]);
                 b.preserve_original(self.status_text());
             },
             Self::ResourceDeletion{deletion:d}=>{
                 b.styled(Role::Heading,format!("{} {} delete: {}",d.target.resource_type,d.target.id,d.outcome));
                 b.text(d.message.clone());
                 resource_table(&mut b,std::slice::from_ref(&d.target));
-                if !d.related.is_empty(){b.styled(Role::Heading,"Related resources");resource_table(&mut b,&d.related);}
+                if !d.related.is_empty(){b.styled(Role::Heading,msg!(Related));resource_table(&mut b,&d.related);}
                 b.preserve_original(self.status_text());
             },
             Self::BulkDeletion{deletion:d} if d.authorization.is_none()=>{
                 b.styled(Role::Heading,format!("All standard resources: {}",d.outcome));
                 b.text(d.message.clone());
                 resource_table(&mut b,&d.resources);
-                if d.review_required{b.styled(Role::Warning,"Resource review required.");}
+                if d.review_required{b.styled(Role::Warning,msg!(ReviewResources));}
                 b.preserve_original(self.status_text());
             },
             // Retain verbatim authorization, scope, payload and risk for review.

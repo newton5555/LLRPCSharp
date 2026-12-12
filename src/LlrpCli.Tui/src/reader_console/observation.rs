@@ -131,15 +131,15 @@ impl ReaderConsole {
                 self.live_monitor.as_mut().unwrap().notice(if copied{"EPC copied to clipboard"}else{"System clipboard unavailable; EPC not copied"});
             },
             MonitorAction::Draft(draft)=>{
-                if !self.sdk||self.endpoint.is_empty(){self.live_monitor.as_mut().unwrap().notice("Tag operations require connected SDK mode");}
+                if !self.sdk||self.endpoint.is_empty(){self.live_monitor.as_mut().unwrap().notice(msg!(NeedReader));}
                 else if !self.composer.editor.text().is_empty(){self.live_monitor.as_mut().unwrap().notice("Existing draft preserved; clear it in prompt first");}
                 else if !self.pending.is_empty()||self.activity.is_some()||self.confirmation_card.is_some(){self.live_monitor.as_mut().unwrap().notice("Operation pending; draft unavailable");}
                 else{
                     self.leave_fullscreen(t)?;
                     self.composer.put(&draft);self.editor_state=TextAreaState::default();
                     self.draft_context_changed=false;
-                    let note=if self.inventory.running{"Tracked EPC selected; complete parameters and press Enter explicitly. Uniqueness not proven."}
-                        else{"Tracked EPC selected from previous inventory; presence not verified. Complete parameters and press Enter explicitly. Uniqueness not proven."};
+                    let note=if self.inventory.running{msg!(TrackedDraft)}
+                        else{msg!(StoppedDraft)};
                     self.record(t,note,Color::Cyan)?;
                 }
             }
