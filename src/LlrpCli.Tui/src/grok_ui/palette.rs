@@ -30,7 +30,7 @@ fn group(command:&str)->usize{
         "inventory"=>1,
         "tag"|"/tags"=>2,
         "configuration"|"gpi"|"gpo"=>3,
-        "rospec"|"accessspec"|"plan"=>4,
+        "rospec"|"accessspec"|"plan"|"resources"=>4,
         "protocol"|"frame"|"frames"|"diagnostics"|"expert"|"/diagnostics"=>5,
         c if c.starts_with('/')||matches!(c,"help"|"exit"|"quit")=>6,
         _=>7,
@@ -68,6 +68,21 @@ fn config()->PickerConfig<'static>{
         header_note:None,action_keys:&[],disable_search:false,compact_bottom_bar:true,search_only_on_slash:false,vim_normal_first:false}
 }
 impl Palette{
+    pub fn catalog(commands:&[String],hints:&BTreeMap<String,String>,ops:&[crate::protocol::CommandMetadata])->Self{
+        let mut p=Self::new(commands,hints);
+        // Preserve SIM and legacy entries when no canonical path was advertised.
+        for op in ops{
+            if !commands.contains(&op.path){continue;}
+            p.entries.retain(|e|e.command==op.path || !op.aliases.contains(&e.command));
+            if let Some(entry)=p.entries.iter_mut().find(|e|e.command==op.path){
+                for alias in &op.aliases{
+                    if commands.contains(alias){entry.description.push(' ');entry.description.push_str(alias);}
+                }
+            }
+        }
+        p.refresh();
+        p
+    }
     pub fn new(commands:&[String],hints:&BTreeMap<String,String>)->Self{
         let mut entries:Vec<Entry>=commands.iter().map(|c|Entry{command:c.clone(),description:hints.get(c).cloned().unwrap_or_default()}).collect();
         for action in super::action_registry::REGISTRY.all(){
@@ -95,10 +110,14 @@ impl Palette{
     fn selected_command(&self)->Option<&str>{
         self.filtered.get(self.state.selected).and_then(|&i|self.entries.get(i)).map(|e|e.command.as_str())
     }
+    #[cfg(test)]
     pub fn sync_catalog(&mut self,commands:&[String],hints:&BTreeMap<String,String>){
+        self.sync_operations(commands,hints,&[]);
+    }
+    pub fn sync_operations(&mut self,commands:&[String],hints:&BTreeMap<String,String>,ops:&[crate::protocol::CommandMetadata]){
         if self.tag_mode.is_some(){return;}
         let selected=self.selected_command().map(str::to_owned);
-        self.entries=Self::new(commands,hints).entries;
+        self.entries=Self::catalog(commands,hints,ops).entries;
         self.refresh();
         if let Some(command)=selected.filter(|_|!self.entries.iter().any(|e|e.command==self.state.query())){
             if let Some(i)=self.filtered.iter().position(|&i|self.entries[i].command==command){self.state.selected=i;}
@@ -319,6 +338,13 @@ mod tests{
     fn paint(p:&mut Palette,area:Rect){
         let mut b=Buffer::empty(area);
         p.draw(&mut b,area,&Theme::groknight());
+    }
+    #[test]fn advertised_alias_is_searchable_without_a_duplicate_row(){
+        let ops=serde_json::from_str::<Vec<crate::protocol::CommandMetadata>>(r#"[{"path":"reader capabilities","aliases":["caps"],"requiresConnection":true}]"#).unwrap();
+        let mut p=Palette::catalog(&["caps".into(),"reader capabilities".into()],&BTreeMap::new(),&ops);
+        assert_eq!(p.entries.iter().filter(|e|!e.command.starts_with('/')).count(),1);
+        for c in "caps".chars(){p.handle(&key(KeyCode::Char(c)));}
+        assert_eq!(p.selected_command(),Some("reader capabilities"));
     }
     #[test]fn wheel_scrolled_hidden_selection_requires_reveal_before_accept(){
         use crossterm::event::{MouseEvent,MouseEventKind};

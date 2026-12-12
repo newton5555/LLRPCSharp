@@ -250,9 +250,12 @@ impl ReaderConsole {
         }else{
             let owner=if self.modal.output().is_some_and(|p|p.viewing_block()){KeyOwner::BlockViewer}
                 else if self.modal.output().is_some_and(|p|p.search_composing()){KeyOwner::OutputSearch}else{KeyOwner::Output};
-            let mut hint=self.footer(owner,false);
-            if owner==KeyOwner::BlockViewer&&self.can_enter_fullscreen()&&self.fullscreen_notice.is_none(){hint=format!("F3 fullscreen | {hint}");}
-            ("scrollback (snapshot)",hint,grok_ui::modal_window::ModalSizing::wide(),hovered)
+            let hint=self.footer(owner,false);
+            if owner==KeyOwner::BlockViewer{
+                ("Result details",hint,grok_ui::modal_window::ModalSizing::result(),hovered)
+            }else{
+                ("scrollback (snapshot)",hint,grok_ui::modal_window::ModalSizing::wide(),hovered)
+            }
         }
     }
     fn esc_step(&self,owner:KeyOwner)->EscStep {
@@ -540,7 +543,6 @@ impl ReaderConsole {
             }
         }
         let mut footer=self.footer(owner,plan.show_confirmation);
-        if owner==KeyOwner::BlockViewer&&self.can_enter_fullscreen()&&self.fullscreen_notice.is_none(){footer=format!("F3 fullscreen | {footer}");}
         if matches!(owner,KeyOwner::Prompt|KeyOwner::Completion){
             if let Some(notice)=self.fullscreen_notice{footer=notice.into();}
             else if self.can_enter_monitor(){footer=format!("F2 dashboard | {footer}");}
@@ -550,7 +552,10 @@ impl ReaderConsole {
         if owner==KeyOwner::Prompt&&self.activity.is_none()&&self.cancel_hint.is_none()
             && !self.draft_context_changed&&!plan.show_confirmation&&self.fullscreen_notice.is_none(){
             footer=if self.composer.editor.text().is_empty(){
-                self.transcript.position_hint().unwrap_or_else(||"Ctrl+P commands | F1 shortcuts | PgUp history".into())
+                self.transcript.position_hint().unwrap_or_else(||{
+                    let base="Ctrl+P commands | F1 shortcuts";
+                    if self.output_log.has_results(){format!("Ctrl+P commands | {}",crate::locale::tr(crate::locale::Key::LatestResult))}else{base.into()}
+                })
             }else{"Enter submit | Tab complete | F1 shortcuts".into()};
             if self.can_enter_monitor(){footer=format!("F2 dashboard | {footer}");}
         }
@@ -693,7 +698,6 @@ impl ReaderConsole {
             if owner.composer(){cursor}else if matches!(owner,KeyOwner::Picker|KeyOwner::Question|KeyOwner::Help|KeyOwner::Output|KeyOwner::OutputSearch|KeyOwner::BlockViewer){output_cursor}else{None}
         };
         let mut footer=self.footer(owner,plan.show_confirmation);
-        if owner==KeyOwner::BlockViewer&&self.can_enter_fullscreen()&&self.fullscreen_notice.is_none(){footer=format!("F3 fullscreen | {footer}");}
         if matches!(owner,KeyOwner::Prompt|KeyOwner::Completion){
             if let Some(notice)=self.fullscreen_notice{footer=notice.into();}
             else if self.can_enter_monitor(){footer=format!("F2 dashboard | {footer}");}
@@ -712,14 +716,13 @@ impl ReaderConsole {
             KeyOwner::Picker=>if self.modal.palette().is_some_and(|p|p.tag_kind().is_some()){"Filter EPC | Enter prepare draft | Esc close"}else{"Type to filter | Enter insert | Esc close"},
             KeyOwner::Question=>"Answer inserts value only | Enter insert | Esc cancel",
             KeyOwner::Help=>self.modal.help().map_or("Esc close",|help|help.footer()),
-            KeyOwner::BlockViewer=>if let Some(notice)=self.fullscreen_notice{notice}else if self.modal.output().is_some_and(|p|p.search_composing()){"Type query | Enter accept | Esc dismiss"}else if self.modal.output().is_some_and(|p|p.viewing_tree()){"Up/Down nav | Space fold | p copy path | / search | Esc back"}else if self.modal.output().is_some_and(|p|p.has_historical_tree()){"t tree | r reflow | j/k nav | / search | Esc back"}else{"j/k nav | / search | f filter | v select | y copy | w wrap | Esc back"},
-            KeyOwner::OutputSearch=>"Type query | Enter accept | Up/Down matches | Esc dismiss",
-            KeyOwner::Output=>{
-                let searching=self.modal.output().is_some_and(|p|p.has_search());
-                let contexts=if searching{&[When::SearchResults,When::ScrollbackFocused][..]}else{&[When::ScrollbackFocused][..]};
-                let hints=shortcuts::footer(contexts);
-                return format!("{} | {}",if searching{"Esc clear search"}else{"Esc prompt"},hints);
-            },
+            KeyOwner::BlockViewer=>if let Some(notice)=self.fullscreen_notice{notice}
+                else if let Some(p)=self.modal.output(){p.viewer_footer(self.can_enter_fullscreen())}
+                else{"Esc close"},
+            KeyOwner::OutputSearch=>"Enter accept | Esc dismiss",
+            KeyOwner::Output=>if self.modal.output().is_some_and(|p|p.has_search()){
+                "Up/Down match | Enter open | Esc clear"
+            }else{"Up/Down nav | Enter open | Esc close"},
             KeyOwner::History|KeyOwner::Completion if self.selection_hidden(owner)=>"Resize to see candidates | Esc dismiss",
             KeyOwner::History=>"Up/Down history | Enter insert | Esc restore draft",
             KeyOwner::Completion=>if self.composer.visible_ghost().is_some(){"Up/Down select | Tab/Enter insert | Right accept | Esc dismiss"}else{"Up/Down select | Tab/Enter insert | Esc dismiss"},
@@ -787,7 +790,7 @@ impl ReaderConsole {
                         self.composer.parameters.operations=operations.unwrap_or_default();
                         self.hints=self.composer.parameters.annotate_hints(&self.base_hints);
                         self.stats=if self.sdk {"SDK inventory idle"} else {"SIM inventory idle"}.to_string();
-                        if self.modal.question().is_some(){self.modal.close();}if let Some(p)=self.modal.palette_mut(){p.sync_catalog(&self.commands,&self.hints);}
+                        if self.modal.question().is_some(){self.modal.close();}if let Some(p)=self.modal.palette_mut(){p.sync_operations(&self.commands,&self.hints,&self.composer.parameters.operations);}
                     }
                     HostEvent::Inventory{running,total,unique,rate,tags:rows,untracked,dropped}=>{
                         self.inventory_running=running;
@@ -800,7 +803,7 @@ impl ReaderConsole {
                     }
                     HostEvent::Connection{connected,endpoint:address}=>{self.confirmation_card=None;self.last_tree=None;self.tags.clear();self.inventory_running=false;self.telemetry_status=None;self.rate_trend.reset();
                         if self.modal.palette().is_some_and(|p|p.tag_kind().is_some()){self.modal.close();}
-                        if self.sdk{self.stats=if connected{"SDK inventory idle".into()}else{"SDK disconnected".into()};}if self.sdk&&!self.composer.editor.text().is_empty(){self.draft_context_changed=true;}self.composer.parameters.connection(connected);self.hints=self.composer.parameters.annotate_hints(&self.base_hints);if self.modal.question().is_some(){self.modal.close();}if let Some(p)=self.modal.palette_mut(){p.sync_catalog(&self.commands,&self.hints);}self.composer.suggestions.invalidate_draft();self.endpoint=if connected{clean_paste(&address)}else{String::new()};}
+                        if self.sdk{self.stats=if connected{"SDK inventory idle".into()}else{"SDK disconnected".into()};}if self.sdk&&!self.composer.editor.text().is_empty(){self.draft_context_changed=true;}self.composer.parameters.connection(connected);self.hints=self.composer.parameters.annotate_hints(&self.base_hints);if self.modal.question().is_some(){self.modal.close();}if let Some(p)=self.modal.palette_mut(){p.sync_operations(&self.commands,&self.hints,&self.composer.parameters.operations);}self.composer.suggestions.invalidate_draft();self.endpoint=if connected{clean_paste(&address)}else{String::new()};}
                     HostEvent::Monitor{frames}=>self.running_monitor=frames,
                     HostEvent::Started{id,text,cancellable}=>{
                         if !self.pending.contains(&id){return Err("Unmatched host start".into());}
@@ -1220,7 +1223,7 @@ impl ReaderConsole {
                 let global=shortcuts::global_for(k,!self.modal.active()&&self.composer.editor.text().is_empty(),self.modal.output().is_some(),owner.overlay());
                 if let Some(action)=global{
                     match action{
-                        Global::Palette=>{self.modal.open(Modal::Palette(Palette::new(&self.commands,&self.hints)),&mut self.composer);},
+                        Global::Palette=>{self.modal.open(Modal::Palette(Palette::catalog(&self.commands,&self.hints,&self.composer.parameters.operations)),&mut self.composer);},
                         Global::Help=>{self.modal.open(Modal::Help(Default::default()),&mut self.composer);},
                         _=>{}
                     }
@@ -1275,7 +1278,7 @@ impl ReaderConsole {
                             self.record(t,"Interactive theme switching removed; appearance follows startup configuration.",Color::Cyan)?;
                             self.dirty=true;return Ok(false);
                         }
-                        if text=="/commands"{self.modal.open(Modal::Palette(Palette::new(&self.commands,&self.hints)),&mut self.composer);self.dirty=true;return Ok(false);}
+                        if text=="/commands"{self.modal.open(Modal::Palette(Palette::catalog(&self.commands,&self.hints,&self.composer.parameters.operations)),&mut self.composer);self.dirty=true;return Ok(false);}
                         if text=="/dashboard"{self.open_monitor(t,false)?;return Ok(false);}
                         if text=="/diagnostics"{self.open_observation(t,LiveMonitor::new_diagnostics())?;return Ok(false);}
                         if text=="/confirm"{
@@ -1457,7 +1460,7 @@ mod tests {
         c.hit.aux=Rect::new(0,0,80,16);
         c.cancel_hint=Some(Instant::now());
         c.modal=Modal::Help(Default::default());
-        assert!(c.footer(c.key_owner(),false).contains("Enter expand/details"));
+        assert_eq!(c.footer(c.key_owner(),false),"Up/Down nav | Enter details | Esc close");
         c.confirmation_card=grok_ui::confirmation::ConfirmationCard::new("inventory start",&"A".repeat(64),None,Instant::now());
         assert!(c.footer(c.key_owner(),true).contains("Esc cancel"));
         c.confirmation_card=None;

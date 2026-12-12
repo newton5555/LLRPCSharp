@@ -96,9 +96,41 @@ pub fn layout(headers:&[String],rows:&[Vec<String>],width:usize,ascii:bool)->Vec
     }
     out
 }
+/// A lightweight grid for multi-column data. Keep compact property pairs and
+/// vertical fallback rows free of borders on narrow screens.
+pub fn result(headers:&[String],rows:&[Vec<String>],width:usize,ascii:bool)->Vec<Line>{
+    if headers.len()<3{return layout(headers,rows,width,ascii);}
+    let extra=headers.len()-1;
+    let mut lines=layout(headers,rows,width.saturating_sub(extra),ascii);
+    let Some(rule)=lines.iter().find(|l|l.record==1) else{return layout(headers,rows,width,ascii);};
+    let starts=rule.cells.iter().map(|(x,_)|*x).collect::<Vec<_>>();
+    for line in &mut lines{
+        for (x,_) in &mut line.cells{
+            *x+=starts.partition_point(|start|start<=x).saturating_sub(1);
+        }
+        for (i,&start) in starts.iter().enumerate().skip(1){
+            let (x,separator)=if line.record==1{(start+i-3,if ascii{"-+-"}else{"─┼─"})}
+                else{(start+i-2,if ascii{"|"}else{"│"})};
+            line.cells.push((x,separator.into()));
+        }
+        line.cells.sort_by_key(|(x,_)|*x);
+    }
+    lines
+}
+
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn grid_respects_display_width_and_wraps_continuations(){
+        let h=["Field".into(),"Old".into(),"New".into()];
+        for w in 12..55{
+            let lines=result(&h,&[vec!["a".into(),"001".into(),"测试 long value".into()]],w,false);
+            for line in lines{
+                let mut end=0;
+                for (x,v) in line.cells{assert!(x>=end);end=x+v.width();assert!(end<=w);}
+            }
+        }
+    }
     #[test]fn wraps_and_aligns(){
         let lines=layout(&["EPC".into(),"Reads".into()],&[vec!["中文012345678901".into(),"3".into()]],15,true);
         assert_eq!(lines[2].cells[1].0,14);

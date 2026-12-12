@@ -60,6 +60,7 @@ impl OutputLog {
     fn evict_semantic(&mut self){
         if let Some((_,b))=self.semantic.pop_first(){self.semantic_bytes=self.semantic_bytes.saturating_sub(b.retained_bytes());}
     }
+    pub fn has_results(&self)->bool{!self.semantic.is_empty()}
     pub fn semantic_at(&self,index:usize)->Option<Arc<OutputBlock>>{
         self.semantic.get(&self.rows.get(index)?.block).cloned()
     }

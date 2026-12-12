@@ -85,7 +85,7 @@ impl Help{
     }
     pub fn footer(&self)->&'static str{
         if self.detail.is_some(){"Esc back"}
-        else{"Up/Down nav | Enter expand/details | Type search | Esc close"}
+        else{"Up/Down nav | Enter details | Esc close"}
     }
     /// Return true only when the help modal should close.
     pub fn handle(&mut self,event:&Event)->bool{

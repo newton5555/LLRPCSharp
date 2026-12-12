@@ -143,18 +143,24 @@ impl OutputBlock{
     /// Expanded semantic display, without altering the original transcript.
     /// All color roles come from typed sections, never from guessing text.
     pub fn detail_rows(&self,width:usize)->Vec<DetailRow>{
+        self.indexed_detail(width).0
+    }
+    // Index display rows by source section, including header/rule and wrapped continuations.
+    pub fn indexed_detail(&self,width:usize)->(Vec<DetailRow>,Vec<usize>){
         let mut out=Vec::new();
+        let mut indices=Vec::new();
+        for (index,section) in self.sections.iter().enumerate(){
         let mut push=|text:String,role:Role|{
             if text.is_empty(){out.push(DetailRow{text,role});}
             else{out.extend(text.split('\n').map(|line|DetailRow{text:line.into(),role}));}
         };
-        for section in &self.sections{
+
             match section{
                 Section::Text(text)=>push(text.clone(),Role::Plain),
                 Section::Styled{role,text}=>push(text.clone(),*role),
                 Section::Table{headers,rows}=>{
                     let ascii=crate::grok_ui::terminal_caps::TerminalCaps::detect().ascii;
-                    for line in crate::grok_ui::cell_table::layout(headers,rows,width,ascii){
+                    for line in crate::grok_ui::cell_table::result(headers,rows,width,ascii){
                         let mut text=String::new();
                         for (offset,value) in line.cells{
                             text.push_str(&" ".repeat(offset.saturating_sub(unicode_width::UnicodeWidthStr::width(text.as_str()))));
@@ -173,8 +179,9 @@ impl OutputBlock{
                     }
                 },
             }
+            indices.resize(out.len(),index);
         }
-        out
+        (out,indices)
     }
 
 }
@@ -216,7 +223,7 @@ mod tests{
         let mut b=OutputBlock::default();
         b.table(&["Property","Value"],vec![vec!["endpoint".into(),"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".into()]]);
         let Section::Table{headers,rows}=&b.sections[0] else{panic!()};
-        let lines=crate::grok_ui::cell_table::layout(headers,rows,30,true);
+        let lines=crate::grok_ui::cell_table::result(headers,rows,30,true);
         assert!(lines.iter().all(|l|l.cells.iter().all(|(x,v)|x+v.width()<=30)));
         let values=lines.iter().skip(2).flat_map(|l|&l.cells).filter(|(x,_)|*x>0).map(|(_,v)|v.as_str()).collect::<String>();
         assert_eq!(values,"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");

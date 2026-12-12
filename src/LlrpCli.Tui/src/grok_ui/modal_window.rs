@@ -32,6 +32,9 @@ impl ModalSizing {
         Self { width_pct: 0.70, max_width: 80, min_width: 44, v_margin: 4, h_pad: 2, v_pad: 1, footer_lines: 2 }
     }
     /// Review and scrollback: wider, still a centered box that reaches the prompt.
+    pub const fn result() -> Self {
+        Self { width_pct: 0.90, max_width: 146, min_width: 44, v_margin: 2, h_pad: 1, v_pad: 0, footer_lines: 1 }
+    }
     pub const fn wide() -> Self {
         Self { width_pct: 0.70, max_width: 110, min_width: 44, v_margin: 4, h_pad: 2, v_pad: 0, footer_lines: 1 }
     }

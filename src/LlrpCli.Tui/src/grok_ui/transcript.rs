@@ -41,12 +41,15 @@ impl Transcript{
             if semantic_block==Some(block){continue;}
             let available=usize::from(width.saturating_sub(4)).max(1);
             if let Some(snapshot)=semantic.filter(|s|!s.sections.is_empty()){
-                use crate::{locale::{tr,Key},result_layout::Section};
-                let mut more=snapshot.preview_end.is_some();
+                use crate::result_layout::Section;
                 let mut ordinal=0usize;
                 let mut metadata=None;
                 let diff=crate::result_layout::diff_headers();
                 for section in snapshot.sections.iter().take(snapshot.preview_end.unwrap_or(usize::MAX)){
+                    if ordinal>0 && matches!(section,Section::Styled{role:Role::Heading,..}){
+                        self.rows.push(VisualRow{id,byte:ordinal<<20,..Default::default()});
+                        ordinal+=1;
+                    }
                     let table=match section{
                         Section::Table{headers,rows}=>Some((headers,rows)),
                         Section::Diff{rows}=>Some((&diff,rows)),
@@ -57,7 +60,7 @@ impl Transcript{
                         let preview=if snapshot.preview_end.is_some(){rows.len()}else{rows.len().min(12)};
                         let mut sub=0;
                         let mut last=None;
-                        for line in super::cell_table::layout(headers,&rows[..preview],available,ascii){
+                        for line in super::cell_table::result(headers,&rows[..preview],available,ascii){
                             if last!=Some(line.record){sub=0;last=Some(line.record);}
                             self.rows.push(VisualRow{id,byte:((ordinal+line.record)<<20)+sub,
                                 role:if line.heading{Role::Heading}else{Role::Plain},table:Some(line),..Default::default()});
@@ -65,7 +68,6 @@ impl Transcript{
                         }
                         ordinal+=preview+2;
                         if preview<rows.len(){
-                            more=true;
                             self.append_row(id,ordinal<<20,&format!("{preview} / {}",rows.len()),Role::Metadata,color,false,width);
                             ordinal+=1;
                         }
@@ -76,9 +78,6 @@ impl Transcript{
                             ordinal+=1;
                         }
                     }
-                }
-                if more{
-                    self.append_row(id,ordinal<<20,&format!("{}  |  {}  ·  Tab + Enter",tr(Key::Details),tr(Key::LatestResult)),Role::Heading,color,false,width);
                 }
                 if let Some(text)=metadata{
                     self.append_row(id,(ordinal+1)<<20,&text,Role::Metadata,color,false,width);
@@ -156,6 +155,7 @@ impl Transcript{
                 buf.set_string(area.right()-11,y,stamp,theme.muted().bg(theme.bg_light));
             }
             if let Some(line)=&row.table{
+                let style=if line.record==1{theme.muted()}else{style};
                 line.paint(buf,Rect::new(x,y,area.width.saturating_sub(4),1),style);
                 continue;
             }
@@ -167,7 +167,7 @@ fn row_style(theme:&Theme,role:Role,color:Color,command:bool)->Style{
     let base=theme.primary().bg(if command{theme.bg_light}else{theme.bg_base});
     let style=match role{
         Role::Metadata=>theme.muted().bg(theme.bg_base),
-        Role::Heading=>base.add_modifier(Modifier::BOLD),
+        Role::Heading=>base.fg(theme.accent_verify).add_modifier(Modifier::BOLD),
         Role::Error|Role::Before=>base.fg(theme.accent_error),
         Role::Warning=>base.fg(theme.warning),
         Role::After=>base.fg(theme.accent_success),
@@ -197,7 +197,7 @@ mod tests{
         log.push_block("original",Some(b));
         let mut t=Transcript::default();
         t.refresh(&log,90);
-        assert!(t.rows.iter().any(|r|r.text.contains("F4")));
+        assert_eq!(t.rows.len(),1);assert_eq!(t.rows[0].text,"Summary");
         assert!(t.rows.iter().all(|r|r.table.is_none()));
         assert!(log.semantic_at(0).unwrap().detail_rows(90).iter().any(|r|r.text.trim()=="49"));
         let mut b=OutputBlock::default();

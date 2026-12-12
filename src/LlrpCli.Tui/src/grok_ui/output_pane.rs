@@ -8,6 +8,7 @@ use unicode_width::UnicodeWidthStr;
 pub struct OutputPane{
     log:OutputLog,
     selected:usize,
+    direct:bool,
     search:Option<ScrollbackSearchState>,
     viewer:Option<BlockViewer>,
     parent_viewer:Option<BlockViewer>,
@@ -15,7 +16,10 @@ pub struct OutputPane{
 #[derive(Debug,PartialEq,Eq)]
 pub enum Route{Consumed,Prompt,Forward}
 impl OutputPane{
-    pub fn open(log:&OutputLog)->Self{Self{log:log.clone(),selected:log.len().saturating_sub(1),search:None,viewer:None,parent_viewer:None}}
+    pub fn open(log:&OutputLog)->Self{Self{log:log.clone(),direct:false,selected:log.len().saturating_sub(1),search:None,viewer:None,parent_viewer:None}}
+    pub fn viewer_footer(&self,fullscreen:bool)->&'static str{
+        self.viewer.as_ref().map_or("Esc close",|v|v.footer(fullscreen,self.direct))
+    }
     pub fn viewing_block(&self)->bool{self.viewer.is_some()}
     pub fn has_historical_tree(&self)->bool{self.viewer.as_ref().is_some_and(|v|v.has_historical_tree())}
     pub fn viewing_tree(&self)->bool{self.viewer.as_ref().is_some_and(|v|v.is_tree())}
@@ -31,6 +35,7 @@ impl OutputPane{
     pub fn latest(log:&OutputLog)->Option<Self>{
         let index=(0..log.len()).rev().find(|&i|log.semantic_at(i).is_some())?;
         let mut pane=Self::open(log);
+        pane.direct=true;
         pane.selected=index;
         pane.open_block();
         pane.viewer.as_mut()?.show_details();
@@ -72,7 +77,10 @@ impl OutputPane{
                 }
                 return Route::Consumed;
             }
-            if !v.key(k){self.viewer=self.parent_viewer.take();}
+            if !v.key(k){
+                self.viewer=self.parent_viewer.take();
+                if self.direct && self.viewer.is_none(){return Route::Prompt;}
+            }
             return Route::Consumed;
         }
         let bare=k.modifiers.is_empty();
@@ -192,6 +200,16 @@ mod tests{
         assert!(!p.viewing_tree());assert!(p.viewing_block());assert!(p.parent_viewer.is_none());
         p.key(key(KeyCode::Esc),8);
         assert!(!p.viewing_block());assert_eq!(p.selected,0);
+    }
+    #[test]fn direct_detail_skips_later_notices_and_returns_to_prompt(){
+        let mut log=OutputLog::default();
+        assert!(OutputPane::latest(&log).is_none());
+        let mut b=crate::result_layout::OutputBlock::default();
+        b.text("Current");
+        log.push_block("raw",Some(b));log.push("notice");
+        let mut p=OutputPane::latest(&log).unwrap();
+        assert_eq!(p.selected,0);
+        assert_eq!(p.key(key(KeyCode::Esc),8),Route::Prompt);
     }
     #[test]fn enter_opens_whole_block_and_esc_restores_selection(){
         let mut log=OutputLog::default();log.push("one");log.push("frame\nbody\nend");

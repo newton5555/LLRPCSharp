@@ -137,7 +137,7 @@ try:
     pty.write("gpo list\r")
     expect("GPIO output ports")
     expect_ready(transcript,"Configured")
-    assert re.search(r"\b1 +Off +",visible_text(transcript()))
+    assert re.search(r"(?m)^ *1 +[│|] +Off +[│|]",visible_text(transcript()))
     pty.write("gpo set 1 on\r")
     expect("gpo.set: preview")
     expect("Port 1: Off -> On")

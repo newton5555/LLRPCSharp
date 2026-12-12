@@ -467,9 +467,9 @@ impl LiveMonitor{
             self.full_epc_visible=rows[i].epc.width()<=epc_width;
         }
         if rows.is_empty(){put(buf,area.y+5+header_rule,if tags.is_empty(){"No sampled EPCs"}else{"No matching EPCs"},theme.muted());}
-        let hint=if self.editing.is_some(){"Hex filter | Ctrl+U clear | Enter apply | Esc restore | F2 close"}
-            else if sdk{"Up/Down select | / filter | s sort | y copy | r read | t TID | w write"}
-            else{"Up/Down select | / filter | s sort | y copy"};
+        let hint=if self.editing.is_some(){"Hex filter | Enter apply | Esc restore"}
+            else if sdk{"/ filter | r read draft | Esc close"}
+            else{"/ filter | y copy | Esc close"};
         let hint=if self.painted.is_some()&&!self.full_epc_visible&&self.editing.is_none(){"EPC clipped; widen for draft | y full copy | F2/Esc close"}else{hint};
         put(buf,area.bottom()-1,self.notice.unwrap_or(hint),theme.muted());
     }

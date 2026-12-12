@@ -11,12 +11,11 @@ pub fn initialize(explicit:Option<Language>){
     let _=LANGUAGE.set(explicit.or(env).unwrap_or_default());
 }
 #[derive(Clone,Copy,Debug)]
-pub enum Key{LatestResult,Details,Property,Value,OverviewTab,TagsTab,Unknown,Yes,No,None,CallerPlan,OrdinarySettings,InventoryStatus,PendingChanges,PendingChangesLabel,Operation,ResourceMode,Observation,ForeignResources,AppliedGraph,ObservedState,SessionState,Completed,DroppedReports,SessionMode,SessionRospec,CurrentIntent,AppliedIntent,NotInitialized,Tag,Success,Failed,Error,ReadTruncated,Target,Bank,Word,Count,RequestedAntenna,Antenna,WordsReturned,WordsShown,ReadData,Valid,Population,ReportEvery,Priority,Current,Applied,Unverified,AdvancedParameters}
+pub enum Key{LatestResult,Property,Value,OverviewTab,TagsTab,Unknown,Yes,No,None,CallerPlan,OrdinarySettings,InventoryStatus,PendingChanges,PendingChangesLabel,Operation,ResourceMode,Observation,ForeignResources,AppliedGraph,ObservedState,SessionState,Completed,DroppedReports,SessionMode,SessionRospec,CurrentIntent,AppliedIntent,NotInitialized,Tag,Success,Failed,Error,ReadTruncated,Target,Bank,Word,Count,RequestedAntenna,Antenna,WordsReturned,WordsShown,ReadData,Valid,Population,ReportEvery,Priority,Current,Applied,Unverified,AdvancedParameters}
 pub fn tr(key:Key)->&'static str{text_for(LANGUAGE.get().copied().unwrap_or_default(),key)}
 pub fn text_for(lang:Language,key:Key)->&'static str{
     let (en,zh)=match key{
-        Key::LatestResult=>("F4 latest result","F4 最近结果"),
-        Key::Details=>("Details","详情"),
+        Key::LatestResult=>("F4 details","F4 最近结果"),
         Key::Property=>("Property","属性"),
         Key::Value=>("Value","值"),
         Key::OverviewTab=>(" Overview "," 概览 "),

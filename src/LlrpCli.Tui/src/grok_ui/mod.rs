@@ -172,4 +172,5 @@ pub mod theme_manager;
 
 pub mod modal;
 pub mod cell_table;
+mod table_copy;
 mod diagnostic_browser;

@@ -29,7 +29,8 @@ pub struct BlockViewer{
     rows:Vec<Row>,state:ListPaneState,clipped:bool,column:usize,area:Rect,capture:Capture,status:Option<String>,
     tree:Option<TreeState>,
     semantic:Option<std::sync::Arc<crate::result_layout::OutputBlock>>,
-    details_on_open:bool,
+    direct:bool, details_on_open:bool, projected_width:u16,
+    sections:Vec<usize>, sorted:bool, copy_menu:Option<usize>,
     original:Option<(Vec<Row>,bool,Option<u64>)>,
 }
 struct TreeState{title:String,all:Vec<Row>,folded:BTreeSet<String>}
@@ -48,7 +49,7 @@ impl BlockViewer{
         state.set_clipboard_provider(Box::new(capture.clone()));
         if let Some(row)=rows.get(selected){state.select_by_id(row.id);}
         state.prepare_layout(&rows,120,15);state.reveal_selection();
-        Self{rows,state,clipped,column:0,area:Rect::new(0,0,120,15),capture,status:None,tree:None,semantic,details_on_open:false,original:None}
+        Self{rows,state,clipped,column:0,area:Rect::new(0,0,120,15),capture,status:None,tree:None,semantic,direct:false,details_on_open:false,projected_width:0,sections:Vec::new(),sorted:false,copy_menu:None,original:None}
     }
     pub fn from_tree(snapshot:&TreeSnapshot)->Self{
         let mut viewer=Self::new(OutputLog::default(),0,snapshot.truncated);
@@ -61,6 +62,7 @@ impl BlockViewer{
         viewer
     }
     pub(super) fn show_details(&mut self){
+        self.direct=true;
         self.details_on_open=true;
     }
     fn toggle_semantic(&mut self){self.project(false);}
@@ -75,7 +77,10 @@ impl BlockViewer{
             // Keep role metadata alongside the bounded rendered rows.
             let sorted;
             let block=if sort{sorted=block.sorted();&sorted}else{block.as_ref()};
-            let detail=block.detail_rows(self.area.width.saturating_sub(4) as usize);
+            let (detail,sections)=block.indexed_detail(self.area.width.saturating_sub(4) as usize);
+            self.projected_width=self.area.width;
+            self.sections=sections;
+            self.sorted=sort;
             let text=detail.iter().map(|r|r.text.as_str()).collect::<Vec<_>>().join("\n");
             let mut log=OutputLog::default();log.push(&text);
             let rows=log.iter_entries().enumerate().map(|(i,(id,text))|Row{id,text:text.to_owned(),line:Line::from(text.to_owned()),number:i+1,path:None,role:detail.get(id.saturating_sub(1) as usize).map_or(Role::Plain,|r|r.role)}).collect();
@@ -113,11 +118,41 @@ impl BlockViewer{
             let path=r.path.as_deref().unwrap_or("");
             !tree.folded.iter().any(|p|descendant(path,p))
         }).cloned().collect();
-        for row in &mut self.rows{
-            let path=row.path.as_deref().unwrap_or("");
-            let branch=tree.all.iter().any(|r|descendant(r.path.as_deref().unwrap_or(""),path));
-            let mark=if tree.folded.contains(path){"[+] "}else if branch{"[-] "}else{"    "};
-            row.line=Line::from(format!("{mark}{}",row.text));
+        // Host fields are in preorder. Only indent under an actual loaded ancestor.
+        let ascii=super::terminal_caps::TerminalCaps::detect().ascii;
+        let mut stack:Vec<usize>=vec![];
+        let mut parents=vec![None;self.rows.len()];
+        let mut last=std::collections::BTreeMap::new();
+        for (i,row) in self.rows.iter().enumerate(){
+            let path=row.path.as_deref().unwrap_or_default();
+            while let Some(&j)=stack.last(){
+                if descendant(path,self.rows[j].path.as_deref().unwrap_or_default()){break;}
+                stack.pop();
+            }
+            parents[i]=stack.last().copied();
+            last.insert(parents[i],i);
+            stack.push(i);
+        }
+        for i in 0..self.rows.len(){
+            let mut guides=String::new();
+            let mut chain=vec![];
+            let mut cursor=i;
+            while let Some(parent)=parents[cursor]{chain.push(cursor);cursor=parent;}
+            for &j in chain.iter().rev(){
+                let end=last.get(&parents[j])==Some(&j);
+                guides.push_str(match (j==i,end,ascii){
+                    (true,true,true)=>r"\- ",(true,false,true)=>"+- ",
+                    (true,true,false)=>"└─ ",(true,false,false)=>"├─ ",
+                    (false,true,_)=>"   ",(false,false,true)=>"|  ",_=>"│  ",
+                });
+            }
+            let row=&self.rows[i];
+            let path=row.path.as_deref().unwrap_or_default();
+            let name=parents[i].and_then(|j|path.strip_prefix(self.rows[j].path.as_deref()?))
+                .map_or(path,|s|s.trim_start_matches('.'));
+            let mark=if tree.folded.contains(path){"[+] "}else if last.contains_key(&Some(i)){"[-] "}else{""};
+            let label=row.text.strip_prefix(path).map_or_else(||row.text.clone(),|tail|format!("{name}{tail}"));
+            self.rows[i].line=Line::from(format!("{guides}{mark}{label}"));
         }
         self.column=0;self.state.exit_visual_mode();self.state.invalidate_layout();
         if let Some(id)=selected{self.state.select_by_id(id);}
@@ -134,7 +169,44 @@ impl BlockViewer{
         if !tree.folded.remove(&path){tree.folded.insert(path);}
         self.rebuild_tree(Some(id));
     }
-    pub fn composing(&self)->bool{self.state.input_mode().is_some()}
+    pub fn footer(&self,fullscreen:bool,direct:bool)->&'static str{
+        if self.copy_menu.is_some(){return "Esc cancel";}
+        if self.composing(){return "Enter accept | Esc cancel";}
+        if self.state.visual_mode{return "y copy | Esc cancel";}
+        if self.state.matcher().is_some(){return "n next | Esc clear";}
+        if self.tree.is_some(){return "Space fold | p copy path | Esc back";}
+        if self.original.is_some(){
+            if self.has_historical_tree(){return "t tree | / search | Esc back";}
+            if self.table_index().is_some(){return if direct{"[ ] groups | c copy table | Esc close"}else{"[ ] groups | c copy table | Esc back"};}
+            return if direct{"[ ] groups | / search | Esc close"}else{"[ ] groups | / search | Esc back"};
+        }
+        if fullscreen{"F3 fullscreen | / search | Esc back"}else{"/ search | Esc back"}
+    }
+    pub fn composing(&self)->bool{self.copy_menu.is_some()||self.state.input_mode().is_some()}
+    fn section(&self)->Option<usize>{
+        if self.original.is_none(){return None;}
+        self.sections.get(self.state.selected_id()?.checked_sub(1)? as usize).copied()
+    }
+    fn table_index(&self)->Option<usize>{
+        use crate::result_layout::Section;
+        let block=self.semantic.as_ref()?;
+        let i=self.section()?;
+        match &block.sections[i]{
+            Section::Table{..}|Section::Diff{..}=>Some(i),
+            Section::Styled{role:Role::Heading,..} if matches!(block.sections.get(i+1),Some(Section::Table{..}|Section::Diff{..}))=>Some(i+1),
+            _=>None,
+        }
+    }
+    fn export_table(&mut self,i:usize,format:super::table_copy::Format){
+        let Some(b)=&self.semantic else{return;};
+        let sorted;
+        let block=if self.sorted{sorted=b.sorted();&sorted}else{b.as_ref()};
+        if let Some((text,count))=format.export(&block.sections[i]){
+            let dest=if copy_system(&text){"clipboard"}else{"internal only"};
+            self.status=Some(format!("{} | {count} rows | {dest}",format.name()));
+            *self.capture.0.borrow_mut()=Some(text);
+        }
+    }
     pub fn poll(&mut self)->bool{self.state.tick()}
     pub fn paste(&mut self,text:&str)->bool{
         // Keep regex queries bounded; clipboard content is not a device command.
@@ -161,14 +233,68 @@ impl BlockViewer{
         use super::action_registry::{REGISTRY,ActionId};
         self.status=None;
         self.prepare();
+        if let Some(i)=self.copy_menu.take(){
+            use super::table_copy::Format;
+            match k.code{
+                KeyCode::Char('1')=>self.export_table(i,Format::Tsv),
+                KeyCode::Char('2')=>self.export_table(i,Format::Markdown),
+                KeyCode::Char('3')=>self.export_table(i,Format::Csv),
+                KeyCode::Esc=>{},
+                _=>self.copy_menu=Some(i),
+            }
+            return true;
+        }
         if !self.composing() && REGISTRY.matches_id(ActionId::CloseBlock,&k) && k.code!=KeyCode::Esc{return false;}
         if !self.composing() && k.modifiers.is_empty(){
+            if k.code==KeyCode::Char('c') && self.original.is_some() && !self.state.visual_mode{
+                if self.state.matcher().is_some(){self.status=Some("Clear search/filter before copying a whole table".into());}
+                else if let Some(i)=self.table_index(){self.copy_menu=Some(i);}
+                else{self.status=Some("Move to a table to copy it".into());}
+                return true;
+            }
+            if self.original.is_some() && matches!(k.code,KeyCode::Char('['|']'))
+                && self.state.matcher().is_none() && !self.state.visual_mode {
+                let current=self.state.selected_index().unwrap_or_default();
+                // A heading and the header/rule below it form one navigable group.
+                let mut groups=(0..self.rows.len()).filter(|&i|self.rows[i].role==Role::Heading
+                    && (i==0 || self.rows[i-1].role!=Role::Heading));
+                let target=if k.code==KeyCode::Char(']'){groups.find(|&i|i>current)}
+                    else{groups.rfind(|&i|i<current)};
+                if let Some(i)=target{
+                    if self.column!=0{self.set_column(0);}
+                    self.state.select_by_id(self.rows[i].id);
+                    self.prepare();
+                    if self.state.wrap_mode()==WrapMode::NoWrap{
+                        self.state.set_scroll_offset(i.min(self.rows.len().saturating_sub(self.area.height as usize)));
+                    }
+                    self.state.reveal_selection();
+                }
+                return true;
+            }
             if k.code==KeyCode::Char('s')&&self.semantic.as_ref().is_some_and(|b|b.sortable()){
+                if self.original.is_some() && self.state.matcher().is_none() && !self.state.visual_mode{self.project(false);}
                 self.project(true);
                 if self.original.is_some()&&self.status.is_none(){self.status=Some("Sorted by reads / ID / EPC | r original".into());}
                 return true;
             }
             if k.code==KeyCode::Char('r')&&self.semantic.is_some(){self.toggle_semantic();return true;}
+            if self.tree.is_some() && matches!(k.code,KeyCode::Left|KeyCode::Right)
+                && self.state.matcher().is_none() && !self.state.visual_mode{
+                if let Some(i)=self.state.selected_index(){
+                    let path=self.rows[i].path.as_deref().unwrap_or_default();
+                    let child=self.rows.get(i+1).filter(|r|descendant(r.path.as_deref().unwrap_or_default(),path));
+                    let right=k.code==KeyCode::Right;
+                    if (right && self.tree.as_ref().unwrap().folded.contains(path)) || (!right && child.is_some()){
+                        self.toggle_branch();
+                    }else{
+                        let target=if right{child}else{self.rows[..i].iter().rev().find(|r|descendant(path,r.path.as_deref().unwrap_or_default()))};
+                        if let Some(row)=target{
+                            self.state.select_by_id(row.id);self.prepare();self.state.reveal_selection();
+                        }
+                    }
+                }
+                return true;
+            }
             if self.tree.is_some()&&k.code==KeyCode::Char(' '){self.toggle_branch();return true;}
             if self.tree.is_some()&&k.code==KeyCode::Char('p'){
                 if let Some(path)=self.state.selected_id().and_then(|id|self.rows.iter().find(|r|r.id==id)).and_then(|r|r.path.as_ref()){
@@ -217,7 +343,7 @@ impl BlockViewer{
             let style=match row.role{
                 Role::Plain=>Style::default(),
                 Role::Metadata=>theme.muted(),
-                Role::Heading=>theme.primary().add_modifier(Modifier::BOLD),
+                Role::Heading=>theme.primary().fg(theme.accent_verify).add_modifier(Modifier::BOLD),
                 Role::Warning=>theme.primary().fg(theme.warning),
                 Role::Error|Role::Before=>theme.primary().fg(theme.accent_error),
                 Role::After=>theme.primary().fg(theme.accent_success),
@@ -230,8 +356,41 @@ impl BlockViewer{
         if area.width<12||area.height<2{return None;}
         self.area=Rect::new(area.x,area.y+1,area.width,area.height-1);
         if std::mem::take(&mut self.details_on_open){self.project(false);}
+        if self.original.is_some() && self.projected_width!=area.width && self.copy_menu.is_none()
+            && !self.composing() && self.state.matcher().is_none() && !self.state.visual_mode
+            && self.state.wrap_mode()==WrapMode::NoWrap{
+            // Anchor the same source section across modal resize and fullscreen changes.
+            let section=self.section();
+            let selected=self.state.selected_id().map(|n|n.saturating_sub(1) as usize).unwrap_or(0);
+            let offset=selected.saturating_sub(self.sections.partition_point(|s|Some(*s)<section));
+            let sort=self.sorted;
+            self.project(false);
+            self.project(sort);
+            let start=self.sections.partition_point(|s|Some(*s)<section);
+            let end=self.sections.partition_point(|s|Some(*s)<=section);
+            if start<end{
+                self.state.select_by_id((start+offset).min(end-1) as u64+1);
+                self.prepare();self.state.reveal_selection();
+            }
+        }
         self.apply_roles(theme);self.prepare();
-        let head=format!(" {} | line {} / {} | col {}{}{} ",self.tree.as_ref().map_or_else(||if self.original.is_some(){"Block viewer | reflowed (r original)".into()}else if self.has_historical_tree(){"Block viewer | t tree | r reflow".into()}else if self.semantic.as_ref().is_some_and(|b|b.sortable()){"Block viewer | r reflow | s sort".into()}else if self.semantic.is_some(){"Block viewer | r reflow".into()}else{"Block viewer".into()},|t|format!("Parameter tree snapshot: {}",t.title)),self.state.selected_id().and_then(|id|self.rows.iter().position(|r|r.id==id)).map_or(0,|i|i+1),self.rows.len(),self.column+1,if self.clipped{" | truncated index"}else{""},self.status.as_ref().map(|s|format!(" | {s}")).unwrap_or_default());
+        let pos=self.state.selected_index().map_or(0,|i|i+1);
+        let count=self.rows.len();
+        let warning=if self.clipped{" | truncated index"}else{""};
+        let head=if self.copy_menu.is_some(){
+            if area.width<64{" 1 TSV  2 MD  3 CSV".into()}else{" Copy whole table    1 Excel / TSV    2 Markdown    3 CSV".into()}
+        }else if let Some(status)=&self.status{format!(" {status}")}
+        else if let Some(tree)=&self.tree{format!(" Parameter tree snapshot: {} | {pos} / {count}{warning}",tree.title)}
+        else if self.direct && self.original.is_some(){
+            format!(" {pos} / {count}   r original{warning}")
+        }else{
+            let title=if self.original.is_some(){"Block viewer | reflowed (r original)"}
+                else if self.has_historical_tree(){"Block viewer | t tree"}
+                else if self.semantic.is_some(){"Block viewer | r reflow"}
+                else{"Block viewer"};
+            let pan=if self.column==0{String::new()}else{format!(" | col {}",self.column+1)};
+            format!(" {title} | {pos} / {count}{pan}{warning}")
+        };
         buf.set_style(area,theme.primary().bg(theme.bg_light));
         buf.set_string(area.x,area.y,truncate_str(&head,area.width as usize),theme.muted().bg(theme.bg_base));
         let style=ListPaneStyle{selection_bg:theme.bg_highlight,visual_select_bg:theme.bg_visual,input_bar_bg:theme.bg_base,input_bar_prompt_fg:theme.command,input_bar_text_fg:theme.text_secondary,scrollbar_bg:theme.bg_base,scrollbar_fg:theme.scrollbar_fg,indicator_fg:theme.gray,follow_indicator_fg:theme.command,toast_fg:theme.accent_user,uniform_visual_bg:false,show_corner_indicators:true};
@@ -288,6 +447,32 @@ mod tests{
         v.key(key(KeyCode::Char('r')));
         assert!(first(&v).contains("first"));
     }
+    #[test]fn copy_whole_table_from_wrapped_cell_uses_only_selected_section(){
+        let mut b=crate::result_layout::OutputBlock::default();
+        b.table(&["Other"],vec![vec!["Not this".into()]]);
+        b.table(&["Tag"],vec![vec!["12345678901234567890".into()],vec!["Last".into()]]);
+        let mut log=OutputLog::default();log.push_block("raw",Some(b));
+        let mut v=BlockViewer::new(log,0,false);v.area.width=18;v.toggle_semantic();
+        v.key(key(KeyCode::End));v.key(key(KeyCode::Up));v.key(key(KeyCode::Char('c')));
+        assert!(v.composing());v.key(key(KeyCode::Char('1')));
+        assert_eq!(v.capture.0.borrow().as_deref(),Some("Tag\r\n12345678901234567890\r\nLast"));
+        v.key(key(KeyCode::Char('c')));assert!(v.key(key(KeyCode::Esc)));assert!(!v.composing());
+    }
+    #[test]fn heading_navigation_skips_column_rules(){
+        let mut b=crate::result_layout::OutputBlock::default();
+        for name in ["Power","Sensitivity"]{
+            b.styled(Role::Heading,name);
+            b.table(&["Index"],vec![vec!["1".into()]]);
+        }
+        let mut log=OutputLog::default();
+        log.push_block("raw",Some(b));
+        let mut v=BlockViewer::new(log,0,false);
+        v.toggle_semantic();
+        for (ch,title) in [(']',"Sensitivity"),('[',"Power")]{
+            v.key(key(KeyCode::Char(ch)));
+            assert_eq!(v.rows[v.state.selected_index().unwrap()].text,title);
+        }
+    }
     #[test]fn semantic_reflow_preserves_original_rows_and_selection(){
         let mut b=crate::result_layout::OutputBlock::default();
         b.table(&["Identifier","Value"],vec![vec!["123456789".into(),"ABCDEFGHIJK".into()]]);
@@ -319,6 +504,10 @@ mod tests{
             ("accessspec".into(),"accessspec [AccessSpec]".into())],truncated:false};
         let mut v=BlockViewer::from_tree(&snap);
         assert_eq!(v.rows.len(),4);
+        assert!(v.rows[1].line.to_string().ends_with("Items.0 = A"));
+        assert!(!v.rows[1].line.to_string().contains("rospec."));
+        v.key(key(KeyCode::Right));assert_eq!(v.state.selected_index(),Some(1));
+        v.key(key(KeyCode::Left));assert_eq!(v.state.selected_index(),Some(0));
         v.key(key(KeyCode::Char(' ')));assert_eq!(v.rows.len(),2);
         v.key(key(KeyCode::Char(' ')));assert_eq!(v.rows.len(),4);
         v.key(key(KeyCode::Down));v.key(key(KeyCode::Char('p')));

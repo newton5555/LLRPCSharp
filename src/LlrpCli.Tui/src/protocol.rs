@@ -1,4 +1,5 @@
 //! Typed v2 NDJSON boundary. No SDK or terminal rendering dependencies.
+mod presentation;
 use serde::Deserialize;
 use std::{collections::BTreeMap,io::{self,BufRead,Read}};
 
@@ -452,7 +453,7 @@ impl ResultData{
                     vec!["Max select filters".into(),value(c.resource_limits.max_select_filters.map(|v|v.to_string()))],
                     vec!["Additional parameters".into(),c.additional_parameter_count.to_string()],
                 ]);
-                b.styled(Role::Heading,format!("TX power {}  |  RX sensitivity {}  |  Frequencies {}",
+                b.text(format!("TX power {}  |  RX sensitivity {}  |  Frequencies {}",
                     c.tx_powers.len(),c.rx_sensitivities.len(),c.tx_frequencies.len()));
                 b.text(format!("RF modes {}  |  Hop tables {}",c.rf_modes.len(),c.hop_tables.len()));
                 b.preview_end=Some(b.sections.len());
@@ -484,11 +485,18 @@ impl ResultData{
             Self::ConfigurationRead{settings,captured_at_utc,antennas,gpis,vendor_status_keys,vendor_parameters}=>{
                 b.styled(Role::Heading,"Reader configuration");
                 b.text(format!("Captured: {captured_at_utc}"));
-                b.properties(json_properties(settings));
+                b.properties(vec![
+                    vec!["Observed antennas".into(),antennas.len().to_string()],
+                    vec!["GPI status entries".into(),gpis.len().to_string()],
+                    vec!["Vendor parameters".into(),vendor_parameters.len().to_string()],
+                ]);
+                b.text("Settings by domain");
+                b.preview_end=Some(b.sections.len());
+                presentation::settings(&mut b,settings);
                 for (title,items) in [("Observed antennas",antennas),("GPI status",gpis)]{
                     b.styled(Role::Heading,title);
                     if items.is_empty(){b.text("Not reported");}
-                    else{b.table(&["Index","Property","Value"],items.iter().enumerate().flat_map(|(i,v)|json_properties(v).into_iter().map(move |r|vec![i.to_string(),r[0].clone(),r[1].clone()])).collect());}
+                    else if !presentation::records(&mut b,items){b.table(&["Index","Property","Value"],items.iter().enumerate().flat_map(|(i,v)|json_properties(v).into_iter().map(move |r|vec![i.to_string(),r[0].clone(),r[1].clone()])).collect());}
                 }
                 b.styled(Role::Heading,"Vendor status keys");
                 b.text(if vendor_status_keys.is_empty(){"Not reported".into()}else{vendor_status_keys.join(", ")});
@@ -562,8 +570,12 @@ impl ResultData{
                 if !advanced.is_empty(){
                     b.styled(Role::Heading,format!("{} ({})",tr(Key::AdvancedParameters),advanced.len()));
                     b.preview_end=Some(b.sections.len());
-                    b.table(&[tr(Key::Property),tr(Key::Current),tr(Key::Applied)],advanced);
+                    presentation::advanced(&mut b,advanced);
                 }
+                let start=b.sections.len();
+                presentation::radio(&mut b,tr(Key::Current),intent);
+                if let Some(i)=applied{presentation::radio(&mut b,tr(Key::Applied),i);}
+                if b.sections.len()>start{b.preview_end.get_or_insert(start);}
                 b.preserve_original(original);
             },
             Self::InventoryStatus{status,intent,applied,pending,is_caller_authored,observed_managed_state,session_state,session_completed,dropped_reports,session_mode,session_ro_spec_id}=>{
@@ -588,10 +600,13 @@ impl ResultData{
                     vec![tr(Key::PendingChangesLabel).into(),flag(Some(*pending)).into()],
                 ]);
                 b.preview_end=Some(b.sections.len());
-                b.styled(Role::Heading,tr(Key::CurrentIntent));
-                b.text(intent.as_ref().map_or_else(||tr(Key::NotInitialized).into(),InventoryIntent::render));
-                b.styled(Role::Heading,tr(Key::AppliedIntent));
-                b.text(applied.as_ref().map_or_else(||tr(Key::None).into(),InventoryIntent::render));
+                for (title,data,fallback) in [(Key::CurrentIntent,intent,Key::NotInitialized),(Key::AppliedIntent,applied,Key::None)]{
+                    b.styled(Role::Heading,tr(title));
+                    if let Some(i)=data{
+                        presentation::intent(&mut b,i);
+                        presentation::radio(&mut b,tr(title),i);
+                    }else{b.text(tr(fallback));}
+                }
                 b.preserve_original(self.status_text());
             },
             Self::InventoryReports{total,reports}=>{
@@ -611,16 +626,49 @@ impl ResultData{
                     b.text(format!("Candidate: {}",serde_json::to_string(candidate).unwrap_or_default()));
                     b.text(format!("Confirmation: --confirm {token}"));
                 }
-                if let Some(actual)=readback{b.text(format!("Readback: {}",serde_json::to_string(actual).unwrap_or_default()));}
+                if let Some(actual)=readback{
+                    b.styled(Role::Heading,"Readback");
+                    if confirmation.is_none(){b.preview_end=Some(b.sections.len());}
+                    presentation::settings(&mut b,actual);
+                    b.preserve_original(self.status_text());
+                }
             },
             Self::ProtocolFrame{frame:f}=>{
-                b.styled(Role::Heading,format!("Protocol {} | {} | Type {} | ID {} | {} bytes",f.action,f.protocol_version,f.message_type,f.message_id,f.message_length));
+                b.styled(Role::Heading,format!("Protocol {} | ID {}",f.action,f.message_id));
                 b.text(f.message.clone());
-                if let Some(model)=&f.model{b.text(format!("Model: {model}"));}
+                b.table(presentation::FRAME_COLUMNS,vec![presentation::frame_row("LLRP",f)]);
                 if let Some(exact)=f.exact_roundtrip{b.styled(if exact{Role::Plain}else{Role::Warning},format!("Exact roundtrip: {}",if exact{"yes"}else{"no"}));}
-                b.styled(Role::Payload,format!("Hex: {}",f.raw_hex));
-                for line in tree_lines(&f.fields){b.text(line);}
                 if f.truncated{b.styled(Role::Warning,"Tree truncated; select a subtree path.");}
+                if !f.fields.is_empty(){b.text(format!("{} fields | t tree in details",f.fields.len()));}
+                b.preview_end=Some(b.sections.len());
+                b.styled(Role::Heading,"Frame bytes");
+                presentation::hex(&mut b,&f.raw_hex);
+                if !f.fields.is_empty(){b.styled(Role::Heading,"Decoded fields");}
+                for line in tree_lines(&f.fields){b.text(line);}
+                b.preserve_original(self.status_text());
+            },
+            Self::ProtocolOnline{exchange:e} if e.confirmation.is_none()=>{
+                b.styled(Role::Heading,format!("Protocol {}: {}",e.action,e.outcome));
+                b.text(e.message.clone());
+                let mut rows=vec![presentation::frame_row("TX",&e.request)];
+                if let Some(r)=&e.response{
+                    rows.push(presentation::frame_row(if e.response_exact{"RX exact"}else{"RX re-encoded"},r));
+                    if r.truncated{b.styled(Role::Warning,"Response tree truncated");}
+                }
+                b.table(presentation::FRAME_COLUMNS,rows);
+                if let Some(status)=&e.status{b.text(format!("LLRPStatus: {} ({}) {}",status.name,status.code,status.description));}
+                if let Some(risk)=&e.risk{b.styled(Role::Warning,format!("Risk: {risk}"));}
+                b.text(format!("Observation: {}",e.observation));
+                if e.review_required{b.styled(Role::Warning,"Resource review required.");}
+                b.preview_end=Some(b.sections.len());
+                for (label,frame) in [("TX",Some(&e.request)),("RX",e.response.as_ref())]{
+                    if let Some(f)=frame{
+                        b.styled(Role::Heading,format!("{label} bytes"));
+                        presentation::hex(&mut b,&f.raw_hex);
+                        for line in tree_lines(&f.fields){b.text(line);}
+                    }
+                }
+                b.preserve_original(self.status_text());
             },
             Self::ProtocolOnline{exchange:e}=>{
                 b.styled(Role::Heading,format!("Protocol {}: {}",e.action,e.outcome));
@@ -657,13 +705,7 @@ impl ResultData{
                     vec![tr(Key::WordsShown).into(),read.read_words.len().to_string()],
                 ]);
                 b.styled(Role::Heading,tr(Key::ReadData));
-                let hex=&read.read_data_hex;
-                if !hex.is_empty() && hex.len()%2==0 && hex.bytes().all(|c|c.is_ascii_hexdigit()){
-                    for offset in (0..hex.len()).step_by(16){
-                        let bytes=(offset..hex.len().min(offset+16)).step_by(2).map(|i|&hex[i..i+2]).collect::<Vec<_>>().join(" ");
-                        b.styled(Role::Payload,format!("{:04X}  {bytes}",offset/2));
-                    }
-                }else{b.styled(Role::Payload,if hex.is_empty(){"-"}else{hex});}
+                presentation::hex(&mut b,&read.read_data_hex);
                 b.preserve_original(self.status_text());
             },
             Self::SettingsValidation{action,is_valid,diagnostics}=>{
@@ -695,13 +737,27 @@ impl ResultData{
             },
             Self::PlanTree{fields,truncated}=>{
                 b.styled(Role::Heading,"Local Plan parameter tree (zero-based collection indexes)");
-                for line in tree_lines(fields){b.text(line);}
                 if *truncated{b.styled(Role::Warning,"Tree truncated; use plan tree <path> to inspect a subtree.");}
+                for (index,line) in tree_lines(fields).into_iter().enumerate(){
+                    if index==6{
+                        b.text(format!("6 / {} fields",fields.len()));
+                        b.preview_end=Some(b.sections.len());
+                    }
+                    b.text(line);
+                }
+                b.preserve_original(self.status_text());
             },
             Self::ExpertTree{scope,resource,resource_id,fields,truncated}=>{
                 b.styled(Role::Heading,format!("{scope} {resource} parameter tree | ID: {}",resource_id.map_or_else(||"unknown".into(),|v|v.to_string())));
-                for line in tree_lines(fields){b.text(line);}
                 if *truncated{b.styled(Role::Warning,"Tree truncated; select a subtree path.");}
+                for (index,line) in tree_lines(fields).into_iter().enumerate(){
+                    if index==6{
+                        b.text(format!("6 / {} fields",fields.len()));
+                        b.preview_end=Some(b.sections.len());
+                    }
+                    b.text(line);
+                }
+                b.preserve_original(self.status_text());
             },
             Self::GpioMutation{outcome,port,requested,before,readback,confirmation,message}=>{
                 let state=|v:Option<bool>|v.map_or("Not reported",|b|if b{"On"}else{"Off"});
@@ -711,9 +767,79 @@ impl ResultData{
                 if let Some(token)=confirmation{b.styled(Role::Warning,format!("Confirmation: --confirm {token}"));}
                 if readback.is_some(){b.text(format!("Readback: {}",state(*readback)));}
             },
-            // Known typed families can have a heading without inferring status.
-            // Keep their remaining exact text until richer fields are warranted.
-            _=>{
+            Self::Plan{action,message,plan}=>{
+                b.styled(Role::Heading,format!("{action}: {message}"));
+                b.properties(vec![
+                    vec!["Operation".into(),plan.operation_state.clone()],
+                    vec!["Confirmed deployment".into(),if plan.confirmed_deployment{"yes"}else{"no"}.into()],
+                    vec!["Authority".into(),value(plan.authority.clone())],
+                    vec!["Applied ROSpec".into(),value(plan.applied_ro_spec_id.map(|id|id.to_string()))],
+                    vec!["Lifetime".into(),value(plan.lifetime.clone())],
+                ]);
+                if let Some(d)=&plan.definition{
+                    b.styled(Role::Heading,format!("Local Plan: {} | {} | {} AccessSpecs",d.protocol_version,d.ro_spec_type,d.access_spec_count));
+                    if action=="plan.show"{
+                        b.preview_end=Some(b.sections.len());
+                        b.styled(Role::Heading,"ROSpec bytes");
+                        presentation::hex(&mut b,&d.ro_spec_hex);
+                        for (n,h) in d.access_spec_hex.iter().enumerate(){
+                            b.styled(Role::Heading,format!("AccessSpec {} bytes",n+1));
+                            presentation::hex(&mut b,h);
+                        }
+                    }
+                }else{b.text("No local Plan");}
+                b.preserve_original(self.status_text());
+            },
+            Self::ExpertDefinition{action,message,definition:d}=>{
+                b.styled(Role::Heading,format!("{} draft {action}: {message}",d.resource));
+                b.properties(vec![
+                    vec!["Protocol".into(),d.protocol_version.clone()],
+                    vec!["Local definition ID".into(),value(d.id.map(|n|n.to_string()))],
+                    vec!["Target ROSpec".into(),value(d.ro_spec_id.map(|n|n.to_string()))],
+                    vec!["Definition bytes".into(),value(d.parameter_hex.as_ref().map(|h|(h.len()/2).to_string()))],
+                ]);
+                if d.id.is_none(){b.text("No local definition");}
+                b.preserve_original(self.status_text());
+            },
+            Self::ExpertSession{action,mode,ro_spec_id,state,completed,message}=>{
+                b.styled(Role::Heading,format!("ROSpec {ro_spec_id}: {action}"));
+                b.text(message.clone());
+                b.properties(vec![
+                    vec!["Session mode".into(),mode.clone()],vec!["State".into(),state.clone()],
+                    vec!["Completed".into(),if *completed{"yes"}else{"no"}.into()],
+                ]);
+                b.preserve_original(self.status_text());
+            },
+            Self::ExpertMutation{resource,action,id,ro_spec_id,managed_or_reserved,observed_state,message}=>{
+                b.styled(Role::Heading,format!("{resource} {id}: {action}"));
+                b.text(message.clone());
+                b.properties(vec![vec!["Observation".into(),observed_state.clone()],
+                    vec!["Target ROSpec".into(),value(ro_spec_id.map(|n|n.to_string()))]]);
+                if *managed_or_reserved{b.styled(Role::Warning,"Managed/reserved resource; inspect SDK authority.");}
+                b.preserve_original(self.status_text());
+            },
+            Self::ConfigurationSaved{file}=>{
+                b.styled(Role::Heading,"Configuration saved");
+                b.properties(vec![vec!["File".into(),file.clone()]]);
+                b.preserve_original(self.status_text());
+            },
+            Self::ResourceDeletion{deletion:d} if d.confirmation.is_none()=>{
+                b.styled(Role::Heading,format!("{} {} delete: {}",d.target.resource_type,d.target.id,d.outcome));
+                b.text(d.message.clone());
+                resource_table(&mut b,std::slice::from_ref(&d.target));
+                if !d.related.is_empty(){b.styled(Role::Heading,"Related resources");resource_table(&mut b,&d.related);}
+                b.preserve_original(self.status_text());
+            },
+            Self::BulkDeletion{deletion:d} if d.confirmation.is_none()=>{
+                b.styled(Role::Heading,format!("All standard resources: {}",d.outcome));
+                b.text(d.message.clone());
+                resource_table(&mut b,&d.resources);
+                if d.review_required{b.styled(Role::Warning,"Resource review required.");}
+                b.preserve_original(self.status_text());
+            },
+            // Retain verbatim authorization, scope, payload and risk for review.
+            Self::ScopedClear{..}|Self::EmbeddedAccess{..}|Self::ResourceDeletion{..}|
+            Self::BulkDeletion{..}|Self::TagMutation{..}=>{
                 let text=self.status_text();
                 let (head,body)=text.split_once('\n').unwrap_or((&text,""));
                 b.styled(Role::Heading,head);
