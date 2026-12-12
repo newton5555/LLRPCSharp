@@ -19,17 +19,39 @@ pub(super) fn frame_row(direction:&str, f:&ProtocolFrameView)->Vec<String>{
     vec![direction.into(),f.protocol_version.clone(),f.message_type.to_string(),
         f.message_id.to_string(),f.message_length.to_string(),f.model.clone().unwrap_or_else(||"-".into())]
 }
-pub(super) const FRAME_COLUMNS:&[&str]=&["Frame","Version","Type","ID","Bytes","Model"];
+pub(super) fn frame_columns()->[&'static str;6]{[msg!(FieldFrame),msg!(FieldVersion),msg!(FieldType),"ID",msg!(FieldBytes),msg!(FieldModel)]}
 
-fn domain(key:&str)->&'static str{
+// Group order and identity must be independent of the display language.
+#[derive(Ord,PartialOrd,Eq,PartialEq)]
+enum Group { AntennaAndRf, Connection, Events, Gpio, General, OtherOptions, ReportFields, Reports, TagSelection, Triggers, Vendor(String), VendorExtensions }
+impl Group {
+    fn title(self)->String{
+        match self {
+            Self::Vendor(name)=>return format!("{} / {name}",msg!(FieldVendor)),
+            Self::AntennaAndRf=> msg!(FieldAntennaAndRf),
+            Self::Connection=> msg!(FieldConnection),
+            Self::Events=> msg!(FieldEvents),
+            Self::Gpio=> "GPIO",
+            Self::General=> msg!(FieldGeneral),
+            Self::OtherOptions=> msg!(FieldOtherOptions),
+            Self::ReportFields=> msg!(FieldReportFields),
+            Self::Reports=> msg!(FieldReports),
+            Self::TagSelection=> msg!(FieldTagSelection),
+            Self::Triggers=> msg!(FieldTriggers),
+            Self::VendorExtensions=> msg!(FieldVendorExtensions),
+        }.to_owned()
+    }
+}
+
+fn domain(key:&str)->Group{
     let k=key.to_ascii_lowercase();
-    if k.contains("antenna") || k.starts_with("rf") {"Antenna and RF"}
-    else if k.starts_with("gpi") || k.starts_with("gpo") {"GPIO"}
-    else if k.contains("report") {"Reports"}
-    else if k.contains("event") || k.contains("notification") {"Events"}
-    else if k.contains("keepalive") || k.contains("reconnect") {"Connection"}
-    else if k.contains("vendor") || k.contains("impinj") || k.contains("zebra") {"Vendor extensions"}
-    else {"General"}
+    if k.contains("antenna") || k.starts_with("rf") {Group::AntennaAndRf}
+    else if k.starts_with("gpi") || k.starts_with("gpo") {Group::Gpio}
+    else if k.contains("report") {Group::Reports}
+    else if k.contains("event") || k.contains("notification") {Group::Events}
+    else if k.contains("keepalive") || k.contains("reconnect") {Group::Connection}
+    else if k.contains("vendor") || k.contains("impinj") || k.contains("zebra") {Group::VendorExtensions}
+    else {Group::General}
 }
 
 // Pivot uniform scalar records only. Heterogeneous objects keep all paths.
@@ -41,20 +63,20 @@ pub(super) fn records(b:&mut OutputBlock,items:&[Value])->bool{
     let mut keys=first.keys().map(String::as_str).collect::<Vec<_>>();
     keys.sort_by_key(|k|!matches!(*k,"antennaId"|"gpiPortNumber"|"gpoPortNumber"|"port"));
     let labels=keys.iter().map(|&k|match k{
-        "antennaId"=>"Antenna","receiverSensitivityIndex"=>"Rx index","transmitPowerIndex"=>"Tx index",
-        "hopTableId"=>"Hop table","channelIndex"=>"Channel","gpiPortNumber"|"gpoPortNumber"=>"Port",
-        "isConnected"=>"Connected","gpoData"=>"State","debounceMilliseconds"=>"Debounce (ms)",_=>k,
+        "antennaId"=>msg!(FieldAntenna),"receiverSensitivityIndex"=>msg!(FieldRxIndex),"transmitPowerIndex"=>msg!(FieldTxIndex),
+        "hopTableId"=>msg!(FieldHopTable),"channelIndex"=>msg!(FieldChannel),"gpiPortNumber"|"gpoPortNumber"=>msg!(FieldPort),
+        "isConnected"=>msg!(FieldConnected),"gpoData"=>msg!(FieldState),"debounceMilliseconds"=>msg!(FieldDebounceMs),_=>k,
     }).collect::<Vec<_>>();
     b.table(&labels,items.iter().map(|v|keys.iter().map(|&k|v[k].to_string()).collect()).collect());
     true
 }
 
 pub(super) fn settings(b:&mut OutputBlock, value:&Value){
-    let mut groups=std::collections::BTreeMap::<String,Vec<_>>::new();
+    let mut groups=std::collections::BTreeMap::<Group,Vec<_>>::new();
     let config=value.pointer("/settings/configuration").and_then(Value::as_object);
     let mut pivoted=std::collections::BTreeSet::new();
     if let Some(config)=config{
-        for (key,title) in [("antennas","Antenna and RF"),("gpis","GPIO inputs"),("gpos","GPIO outputs")]{
+        for (key,title) in [("antennas",msg!(FieldAntennaAndRf)),("gpis",msg!(FieldGpioInputs)),("gpos",msg!(FieldGpioOutputs))]{
             if let Some(items)=config.get(key).and_then(Value::as_array).filter(|a|!a.is_empty()){
                 b.styled(Role::Heading,title);
                 if records(b,items){pivoted.insert(key);}
@@ -69,14 +91,14 @@ pub(super) fn settings(b:&mut OutputBlock, value:&Value){
         if nested.is_some() && pivoted.contains(root){continue;}
         let (title,label)=if let Some(ext)=path.strip_prefix("extensions."){
             if let Some((vendor,tail))=ext.split_once(".configuration.value."){
-                (format!("Vendor / {vendor}"),tail)
-            }else{("Vendor extensions".into(),path)}
-        }else{(domain(root).to_owned(),path)};
+                (Group::Vendor(vendor.into()),tail)
+            }else{(Group::VendorExtensions,path)}
+        }else{(domain(root),path)};
         row[0]=label.to_owned();
         groups.entry(title).or_default().push(row);
     }
-    for (title,rows) in groups{
-        b.styled(Role::Heading,title);
+    for (group,rows) in groups{
+        b.styled(Role::Heading,group.title());
         b.properties(rows);
     }
 }
@@ -86,30 +108,30 @@ pub(super) fn advanced(b:&mut OutputBlock,rows:Vec<Vec<String>>){
     let mut groups=std::collections::BTreeMap::<_,Vec<_>>::new();
     for row in rows{
         let option=row[0].trim_start_matches('-');
-        let group=if option.starts_with("report-") {"Report fields"}
-            else if option.contains("trigger") {"Triggers"}
-            else if option.contains("antenna") {"Antenna and RF"}
-            else if option.contains("filter") || option.contains("state-aware") {"Tag selection"}
-            else {"Other options"};
+        let group=if option.starts_with("report-") {Group::ReportFields}
+            else if option.contains("trigger") {Group::Triggers}
+            else if option.contains("antenna") {Group::AntennaAndRf}
+            else if option.contains("filter") || option.contains("state-aware") {Group::TagSelection}
+            else {Group::OtherOptions};
         groups.entry(group).or_default().push(row);
     }
-    for (title,rows) in groups{
-        b.styled(Role::Heading,title);
+    for (group,rows) in groups{
+        b.styled(Role::Heading,group.title());
         b.table(&[tr(Key::Property),tr(Key::Current),tr(Key::Applied)],rows);
     }
 }
 
 pub(super) fn intent(b:&mut OutputBlock,i:&InventoryIntent){
     b.properties(vec![
-        vec!["Antennas".into(),if i.antenna_ids==[0]{"all".into()}else{i.antenna_ids.iter().map(u16::to_string).collect::<Vec<_>>().join(", ")}],
+        vec![msg!(FieldAntennas).into(),if i.antenna_ids==[0]{msg!(FieldAll).into()}else{i.antenna_ids.iter().map(u16::to_string).collect::<Vec<_>>().join(", ")}],
         vec!["Session".into(),i.session.to_string()],
-        vec!["Population".into(),i.tag_population_estimate.to_string()],
-        vec!["RF Mode".into(),i.mode_index.to_string()],
+        vec![msg!(FieldPopulation).into(),i.tag_population_estimate.to_string()],
+        vec![msg!(FieldRfMode).into(),i.mode_index.to_string()],
         vec!["Tari".into(),i.tari.to_string()],
-        vec!["Report every".into(),i.report_every_n_tags.to_string()],
-        vec!["Priority".into(),i.priority.to_string()],
+        vec![msg!(FieldReportEvery).into(),i.report_every_n_tags.to_string()],
+        vec![msg!(FieldPriority).into(),i.priority.to_string()],
     ]);
-    b.table(&["Option","Value","Unit"],i.advanced_parameters.iter().filter(|p|p.applicable)
+    b.table(&[msg!(FieldOption),msg!(FieldValue),msg!(FieldUnit)],i.advanced_parameters.iter().filter(|p|p.applicable)
         .map(|p|vec![p.option.clone(),p.value.to_string(),p.unit.clone().unwrap_or_default()]).collect());
 }
 
@@ -150,21 +172,21 @@ mod tests{
 pub(super) fn radio(b:&mut OutputBlock,scope:&str,i:&InventoryIntent){
     let idx=|v:Option<u16>|v.map_or_else(||"-".into(),|n|n.to_string());
     if !i.antenna_configurations.is_empty(){
-        b.styled(Role::Heading,format!("{scope} / Antenna RF"));
-        b.typed_table(&[Num,Num,Num,Num,Num],&["Antenna","Rx index","Tx index","Hop table","Channel"],i.antenna_configurations.iter().map(|a|vec![
-            if a.antenna_id==0{"all".into()}else{a.antenna_id.to_string()},
+        b.styled(Role::Heading,format!("{scope} / {}",msg!(FieldAntennaRf)));
+        b.typed_table(&[Num,Num,Num,Num,Num],&[msg!(FieldAntenna),msg!(FieldRxIndex),msg!(FieldTxIndex),msg!(FieldHopTable),msg!(FieldChannel)],i.antenna_configurations.iter().map(|a|vec![
+            if a.antenna_id==0{msg!(FieldAll).into()}else{a.antenna_id.to_string()},
             idx(a.receiver_sensitivity_index),idx(a.transmit_power_index),idx(a.hop_table_id),idx(a.channel_index)]).collect());
     }
     if !i.filters.is_empty(){
-        b.styled(Role::Heading,format!("{scope} / Ordered filters"));
-        b.typed_table(&[Num,Txt,Num,Num,Txt,Txt,Txt,Txt],&["Index","Bank","Bit","Bits","Mask","Match","Miss","State action"],i.filters.iter().map(|f|vec![
+        b.styled(Role::Heading,format!("{scope} / {}",msg!(FieldOrderedFilters)));
+        b.typed_table(&[Num,Txt,Num,Num,Txt,Txt,Txt,Txt],&[msg!(FieldIndex),msg!(FieldBank),msg!(FieldBit),msg!(FieldBits),msg!(FieldMask),msg!(FieldMatch),msg!(FieldMiss),msg!(FieldStateAction)],i.filters.iter().map(|f|vec![
             f.index.to_string(),f.memory_bank.to_string(),f.bit_pointer.to_string(),f.bit_length.to_string(),
             f.mask_hex.clone(),f.match_action.clone(),f.non_match_action.clone(),
             f.state_aware_action.as_ref().map_or_else(||"-".into(),|a|format!("{} / {}",a.target,a.action))]).collect());
     }
     if let Some(s)=&i.state_aware_singulation{
-        b.styled(Role::Heading,format!("{scope} / Singulation"));
-        b.table(&["Target","Selected flag"],vec![vec![s.target.clone(),s.selected_flag.clone()]]);
+        b.styled(Role::Heading,format!("{scope} / {}",msg!(FieldSingulation)));
+        b.table(&[msg!(FieldTarget),msg!(FieldSelectedFlag)],vec![vec![s.target.clone(),s.selected_flag.clone()]]);
     }
     let mut limits=Vec::new();
     for p in &i.basic_parameters{
@@ -174,7 +196,7 @@ pub(super) fn radio(b:&mut OutputBlock,scope:&str,i:&InventoryIntent){
             p.choices.join(", "),ranges,if p.choices_complete{"yes"}else{"no"}.into()]);
     }
     if !limits.is_empty(){
-        b.styled(Role::Heading,format!("{scope} / Reader limits"));
-        b.table(&["Option","Max","Choices","Ranges","Complete"],limits);
+        b.styled(Role::Heading,format!("{scope} / {}",msg!(FieldReaderLimits)));
+        b.table(&[msg!(FieldOption),msg!(FieldMax),msg!(FieldChoices),msg!(FieldRanges),msg!(FieldComplete)],limits);
     }
 }

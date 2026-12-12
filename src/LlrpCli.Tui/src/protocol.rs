@@ -687,6 +687,17 @@ fn catalog_replay(){
             let plain=block.render(width);
             let (rows,indices)=block.indexed_detail(width);
             assert_eq!(rows.len(),indices.len());
+            if width==180 && crate::locale::chinese(){
+                let visible=rows.iter().map(|r|r.text.as_str()).collect::<Vec<_>>().join("\n");
+                let expected=match data.as_ref(){
+                    Some(ResultData::Plan{action,..}) if action=="plan.validate"=>"编解码",
+                    Some(ResultData::ProtocolFrame{..})=>"字节数",
+                    Some(ResultData::TagMutation{mutation:m}) if m.outcome=="preview"=>"隔离目标标签",
+                    Some(ResultData::ExpertDefinition{action,..}) if action=="new"=>"草稿",
+                    _=>"",
+                };
+                assert!(visible.contains(expected),"missing {expected} in {visible}");
+            }
             if let Some(t)=token{
                 assert!(!plain.contains(t)&&rows.iter().all(|r|!r.text.contains(t)));
             }

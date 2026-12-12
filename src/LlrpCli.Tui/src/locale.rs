@@ -25,6 +25,7 @@ pub fn switch(language:Language)->bool{
     fs::create_dir_all(path.parent().unwrap()).and_then(|_|fs::write(path,if chinese(){"zh-CN"}else{"en-US"})).is_ok()
 }
 mod commands;
+pub(crate) mod outcomes;
 pub use commands::description;
 #[derive(Clone,Copy,Debug)]
 pub enum Key{LatestResult,Property,Value,OverviewTab,TagsTab,Unknown,Yes,No,None,CallerPlan,OrdinarySettings,InventoryStatus,PendingChanges,PendingChangesLabel,Operation,ResourceMode,Observation,ForeignResources,AppliedGraph,ObservedState,SessionState,Completed,DroppedReports,SessionMode,SessionRospec,CurrentIntent,AppliedIntent,NotInitialized,Tag,Success,Failed,Error,ReadTruncated,Target,Bank,Word,Count,RequestedAntenna,Antenna,WordsReturned,WordsShown,ReadData,Valid,Population,ReportEvery,Priority,Current,Applied,Unverified,AdvancedParameters}

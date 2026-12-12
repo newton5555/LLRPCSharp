@@ -1,5 +1,6 @@
 //! Convert decoded payloads to semantic output and retained native text.
 use super::*;
+use crate::locale::outcomes::{summary,review};
 
 impl ResultData {
     pub fn resource_review(&self)->Option<(String,String,Vec<Vec<String>>)>{
@@ -240,7 +241,7 @@ impl ResultData {
                     value(r.rssi.map(|n|n.to_string())),value(r.seen.map(|n|n.to_string()))]).collect());
             },
             Self::ConfigurationMutation{action,outcome,confirmation,before,candidate,changes,diagnostics,readback,message}=>{
-                b.styled(Role::Heading,format!("{action}: {outcome}"));b.text(message.clone());
+                b.styled(Role::Heading,format!("{action}: {}",local_state(outcome)));b.text(match outcome.as_str(){"preview"=>review("configuration",message),"unchanged"=>summary("configuration.unchanged",message).to_owned(),_=>message.clone()});
                 let val=|v:&Option<serde_json::Value>|v.as_ref().map_or_else(||"<missing>".into(),|x|x.to_string());
                 b.diff(changes.iter().map(|c|vec![c.path.clone(),val(&c.before),val(&c.after)]).collect());
                 for d in diagnostics{b.styled(diagnostic_role(d),d.render());}
@@ -259,8 +260,15 @@ impl ResultData {
             },
             Self::ProtocolFrame{frame:f}=>{
                 b.styled(Role::Heading,msg!(ProtocolId,f.action,f.message_id));
-                b.text(f.message.clone());
-                b.typed_table(&[Txt,Txt,Txt,Num,Num,Txt],presentation::FRAME_COLUMNS,vec![presentation::frame_row("LLRP",f)]);
+                let key=match (f.action.as_str(),f.model.as_deref()){
+                    ("inspect",_)=>"frame.inspect",
+                    (_,Some("UnknownMessage"|"RawCustomMessage"))=>"frame.unknown",
+                    ("edit",Some(_))=>"frame.edit",
+                    ("decode"|"tree"|"validate"|"encode",Some(_))=>"frame.local",
+                    _=>"",
+                };
+                b.text(summary(key,&f.message));
+                b.typed_table(&[Txt,Txt,Txt,Num,Num,Txt],&presentation::frame_columns(),vec![presentation::frame_row("LLRP",f)]);
                 if let Some(exact)=f.exact_roundtrip{b.styled(if exact{Role::Plain}else{Role::Warning},msg!(Roundtrip,if exact{msg!(YesSmall)}else{msg!(NoSmall)}));}
                 if f.truncated{b.styled(Role::Warning,msg!(ShortTree));}
                 if !f.fields.is_empty(){b.text(msg!(TreeFields,f.fields.len()));}
@@ -273,13 +281,17 @@ impl ResultData {
             },
             Self::ProtocolOnline{exchange:e} if e.confirmation.is_none()=>{
                 b.styled(Role::Heading,msg!(ProtocolAction,e.action,local_state(&e.outcome)));
-                b.text(e.message.clone());
+                b.text(match (e.action.as_str(),e.outcome.as_str(),e.response_exact){
+                    ("request","response",false)=>summary("protocol.typed",&e.message),
+                    ("transact","response",true)=>summary("protocol.exact",&e.message),
+                    _=>&e.message,
+                });
                 let mut rows=vec![presentation::frame_row("TX",&e.request)];
                 if let Some(r)=&e.response{
                     rows.push(presentation::frame_row(if e.response_exact{msg!(Exact)}else{msg!(Reencoded)},r));
                     if r.truncated{b.styled(Role::Warning,msg!(ResponseTree));}
                 }
-                b.typed_table(&[Txt,Txt,Txt,Num,Num,Txt],presentation::FRAME_COLUMNS,rows);
+                b.typed_table(&[Txt,Txt,Txt,Num,Num,Txt],&presentation::frame_columns(),rows);
                 if let Some(status)=&e.status{b.text(format!("LLRPStatus: {} ({}) {}",status.name,status.code,status.description));}
                 if let Some(risk)=&e.risk{b.styled(Role::Warning,msg!(Risk,risk));}
                 b.text(msg!(ObservationValue,e.observation));
@@ -296,7 +308,7 @@ impl ResultData {
             },
             Self::ProtocolOnline{exchange:e}=>{
                 b.styled(Role::Heading,msg!(ProtocolAction,e.action,local_state(&e.outcome)));
-                b.text(e.message.clone());
+                b.text(review("protocol",&e.message));
                 b.styled(Role::Heading,msg!(TxId,e.request.message_type,e.request.message_id,e.request.message_length));
                 b.styled(Role::Payload,format!("TX hex: {}",e.request.raw_hex));
                 if let Some(r)=&e.response{
@@ -340,7 +352,7 @@ impl ResultData {
             },
             Self::TagMutation{mutation:m} if m.authorization.is_none()=>{
                 b.styled(Role::Heading,msg!(TagAction,m.action,local_state(&m.outcome)));
-                b.text(m.message.clone());
+                b.text(if m.outcome=="preview"{review("tag",&m.message)}else if m.action=="sequence" && m.outcome=="read_complete"{summary("sequence.read",&m.message).to_owned()}else{m.message.clone()});
                 let mut target=vec![
                     vec![msg!(Target).into(),m.selector.clone()],
                     vec![msg!(RequestedAnt).into(),m.requested_antenna.to_string()],
@@ -391,14 +403,14 @@ impl ResultData {
             Self::GpioMutation{outcome,port,requested,before,readback,confirmation,message}=>{
                 let state=|v:Option<bool>|v.map_or(msg!(NotReported),|b|if b{msg!(On)}else{msg!(Off)});
                 b.styled(Role::Heading,format!("gpo.set: {}",local_state(outcome)));
-                b.text(message.clone());
+                b.text(if outcome=="preview"{review("gpio",message)}else{message.clone()});
                 b.diff(vec![vec![format!("Port {port}"),state(*before).into(),state(Some(*requested)).into()]]);
                 if let Some(token)=confirmation{b.styled(Role::Warning,format!("Confirmation: --confirm {token}"));}
                 if readback.is_some(){b.text(msg!(ReadbackValue,state(*readback)));}
                 b.preserve_original(self.status_text());
             },
             Self::Plan{action,message,plan}=>{
-                b.styled(Role::Heading,format!("{action}: {message}"));
+                b.styled(Role::Heading,format!("{action}: {}",summary(action,message)));
                 b.properties(vec![
                     vec![msg!(Operation).into(),plan.operation_state.clone()],
                     vec![msg!(Deployment).into(),if plan.confirmed_deployment{msg!(YesSmall)}else{msg!(NoSmall)}.into()],
@@ -421,7 +433,7 @@ impl ResultData {
                 b.preserve_original(self.status_text());
             },
             Self::ExpertDefinition{action,message,definition:d}=>{
-                b.styled(Role::Heading,format!("{} draft {action}: {message}",d.resource));
+                b.styled(Role::Heading,format!("{} {} {action}: {}",d.resource,msg!(DraftLabel),summary(&format!("draft.{action}"),message)));
                 b.properties(vec![
                     vec![msg!(ProtocolLabel).into(),d.protocol_version.clone()],
                     vec![msg!(LocalId).into(),value(d.id.map(|n|n.to_string()))],
@@ -433,7 +445,7 @@ impl ResultData {
             },
             Self::ExpertSession{action,mode,ro_spec_id,state,completed,message}=>{
                 b.styled(Role::Heading,format!("ROSpec {ro_spec_id}: {action}"));
-                b.text(message.clone());
+                b.text(summary(&format!("session.{action}"),message));
                 b.properties(vec![
                     vec![msg!(SessionMode).into(),mode.clone()],vec![msg!(State).into(),state.clone()],
                     vec![msg!(Completed).into(),if *completed{msg!(YesSmall)}else{msg!(NoSmall)}.into()],
@@ -442,7 +454,7 @@ impl ResultData {
             },
             Self::ExpertMutation{resource,action,id,ro_spec_id,managed_or_reserved,observed_state,message}=>{
                 b.styled(Role::Heading,format!("{resource} {id}: {action}"));
-                b.text(message.clone());
+                b.text(if *managed_or_reserved{review("managed",message)}else if observed_state.eq_ignore_ascii_case("stale"){summary("resource.stale",message).to_owned()}else{summary("resource.ack",message).to_owned()});
                 b.properties(vec![vec![msg!(Observation).into(),observed_state.clone()],
                     vec![msg!(TargetRo).into(),value(ro_spec_id.map(|n|n.to_string()))]]);
                 if *managed_or_reserved{b.styled(Role::Warning,msg!(ManageHint));}
@@ -455,7 +467,7 @@ impl ResultData {
             },
             Self::ResourceDeletion{deletion:d}=>{
                 b.styled(Role::Heading,format!("{} {} delete: {}",d.target.resource_type,d.target.id,d.outcome));
-                b.text(d.message.clone());
+                b.text(if d.outcome=="preview"{review("delete",&d.message)}else{d.message.clone()});
                 resource_table(&mut b,std::slice::from_ref(&d.target));
                 if !d.related.is_empty(){b.styled(Role::Heading,msg!(Related));resource_table(&mut b,&d.related);}
                 b.preserve_original(self.status_text());
@@ -472,7 +484,8 @@ impl ResultData {
             Self::BulkDeletion{..}|Self::TagMutation{..}=>{
                 let text=self.status_text();
                 let (head,body)=text.split_once('\n').unwrap_or((&text,""));
-                b.styled(Role::Heading,head);
+                let kind=match self{Self::TagMutation{mutation:m} if m.outcome=="preview"=>"tag",Self::BulkDeletion{..}=>"bulk",Self::EmbeddedAccess{..}=>"embedded",Self::ScopedClear{..}=>"clear",_=>""};
+                b.styled(Role::Heading,review(kind,head));
                 if text.contains('\n'){b.text(body);}
             },
         }

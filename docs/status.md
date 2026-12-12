@@ -2,6 +2,8 @@
 
 ## V3 TUI acceptance candidate (2026-12-13)
 
+Chinese structured results now localize protocol headers, configuration groups, radio settings, plan lifecycle and resource session messages. Group ordering uses stable keys. Authorization previews retain the original Host warnings alongside localized guidance. Unknown outcomes fall back to the original text.
+
 [Windows Terminal, clipboard, reader and regression evidence](images/tui-q30/tracked-acceptance.md). The current win-x64 self-contained build (llrp.exe SHA-256 prefix 805779576DBB, including the localized takeover review update) passed package startup/shutdown and 15 non-package interactive scripts. Both Rust configurations passed 426 tests each. The non-hardware .NET rerun passed 1,005 tests. Catalog replay covered 83 responses in both languages at four widths. R420 read-only checks passed. Physical capture load and Zebra qualification remain outstanding. No complete localization claim for Host prose or third-party error text.
 
 ## V3 TUI structured frame details (2026-12-13)
