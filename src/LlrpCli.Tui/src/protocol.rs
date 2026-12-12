@@ -522,27 +522,63 @@ impl ResultData{
                 if candidates.len()<*total{b.styled(Role::Warning,"Candidate list truncated.");}
             },
             Self::InventoryIntent{intent,applied,pending,is_valid,diagnostics,..}=>{
+                use crate::locale::{tr,Key};
                 let original=self.status_text();
                 b.styled(Role::Heading,original.lines().next().unwrap_or("Inventory intent"));
-                b.text(format!("Pending changes: {}",if *pending{"yes"}else{"no"}));
-                if let Some(valid)=is_valid{b.text(format!("Valid: {}",if *valid{"yes"}else{"no"}));}
+                b.styled(if *pending{Role::Warning}else{Role::Plain},format!("{}: {}",tr(Key::PendingChangesLabel),if *pending{tr(Key::Yes)}else{tr(Key::No)}));
+                if let Some(valid)=is_valid{b.styled(if *valid{Role::Plain}else{Role::Error},format!("{}: {}",tr(Key::Valid),if *valid{tr(Key::Yes)}else{tr(Key::No)}));}
                 if let Some(diagnostics)=diagnostics{
-                    for item in diagnostics{b.styled(Role::Warning,item.render());}
+                    for item in diagnostics{b.styled(diagnostic_role(item),item.render());}
                 }
-                b.text("Current intent: summary | Tab then Enter for all settings");
-                let row=|name:&str,i:&InventoryIntent|vec![name.to_owned(),i.session.to_string(),
-                    i.tag_population_estimate.to_string(),i.mode_index.to_string(),i.tari.to_string(),
+                let basic=|i:&InventoryIntent|vec![
+                    if i.antenna_ids==[0]{"all".into()}else{i.antenna_ids.iter().map(u16::to_string).collect::<Vec<_>>().join(",")},
+                    i.session.to_string(),i.tag_population_estimate.to_string(),i.mode_index.to_string(),i.tari.to_string(),
                     i.report_every_n_tags.to_string(),i.priority.to_string()];
-                let mut rows=vec![row("Current",intent)];
-                if let Some(i)=applied{rows.push(row("Applied",i));}else{b.text("Applied intent: none");}
-                b.table(&["Intent","Session","Population","Mode ID","Tari","Report every","Priority"],rows);
+                let current=basic(intent);
+                let deployed=applied.as_ref().map(basic);
+                let names=[tr(Key::Antenna),"Session",tr(Key::Population),"RF Mode","Tari",tr(Key::ReportEvery),tr(Key::Priority)];
+                if deployed.is_none(){b.text(format!("{}: {}",tr(Key::AppliedIntent),tr(Key::None)));}
+                b.table(&[tr(Key::Property),tr(Key::Current),tr(Key::Applied)],names.iter().enumerate().map(|(i,name)|vec![
+                    (*name).into(),current[i].clone(),deployed.as_ref().map_or_else(||"-".into(),|v|v[i].clone())]).collect());
+                let display=|p:&InventoryParameter|format!("{}{}{}",p.value,p.unit.as_ref().map_or(String::new(),|u|format!(" {u}")),if p.verified_support==Some(false){format!(" ({})",tr(Key::Unverified))}else{String::new()});
+                let mut advanced=Vec::new();
+                for p in intent.advanced_parameters.iter().filter(|p|p.applicable){
+                    let other=applied.as_ref().and_then(|i|i.advanced_parameters.iter().find(|q|q.applicable&&q.option==p.option));
+                    advanced.push(vec![p.option.clone(),display(p),other.map_or_else(||"-".into(),display)]);
+                }
+                if let Some(i)=applied{for p in i.advanced_parameters.iter().filter(|p|p.applicable){
+                    if !intent.advanced_parameters.iter().any(|q|q.applicable&&q.option==p.option){advanced.push(vec![p.option.clone(),"-".into(),display(p)]);}
+                }}
+                if !advanced.is_empty(){b.styled(Role::Heading,tr(Key::AdvancedParameters));b.table(&[tr(Key::Property),tr(Key::Current),tr(Key::Applied)],advanced);}
+                b.styled(Role::Metadata,tr(Key::FullIntentHint));
                 b.preserve_original(original);
             },
-            Self::InventoryStatus{pending,..}=>{
-                let original=self.status_text();
-                for line in original.lines().take(6){b.text(line);}
-                b.text(format!("Pending changes: {} | Tab then Enter for full intent",if *pending{"yes"}else{"no"}));
-                b.preserve_original(original);
+            Self::InventoryStatus{status,intent,applied,pending,is_caller_authored,observed_managed_state,session_state,session_completed,dropped_reports,session_mode,session_ro_spec_id}=>{
+                use crate::locale::{tr,Key};
+                let flag=|v:Option<bool>|v.map_or(tr(Key::Unknown),|v|if v{tr(Key::Yes)}else{tr(Key::No)});
+                let claim=is_caller_authored.map_or(tr(Key::None),|v|if v{tr(Key::CallerPlan)}else{tr(Key::OrdinarySettings)});
+                b.styled(Role::Heading,tr(Key::InventoryStatus));
+                if *pending{b.styled(Role::Warning,tr(Key::PendingChanges));}
+                b.properties(vec![
+                    vec![tr(Key::Operation).into(),status.operation_state.clone()],
+                    vec![tr(Key::ResourceMode).into(),status.resource_mode.clone()],
+                    vec![tr(Key::Observation).into(),status.observed_state.clone()],
+                    vec![tr(Key::ForeignResources).into(),flag(status.has_foreign_resources).into()],
+                    vec![tr(Key::AppliedGraph).into(),claim.into()],
+                    vec!["ROSpec ID".into(),status.applied_ro_spec_id.map_or_else(||tr(Key::None).into(),|n|n.to_string())],
+                    vec![tr(Key::ObservedState).into(),observed_managed_state.as_deref().unwrap_or(tr(Key::Unknown)).into()],
+                    vec![tr(Key::SessionState).into(),session_state.as_deref().unwrap_or(tr(Key::None)).into()],
+                    vec![tr(Key::Completed).into(),flag(*session_completed).into()],
+                    vec![tr(Key::DroppedReports).into(),dropped_reports.map_or_else(||tr(Key::Unknown).into(),|n|n.to_string())],
+                    vec![tr(Key::SessionMode).into(),session_mode.as_deref().unwrap_or(tr(Key::None)).into()],
+                    vec![tr(Key::SessionRospec).into(),session_ro_spec_id.map_or_else(||tr(Key::None).into(),|n|n.to_string())],
+                    vec![tr(Key::PendingChangesLabel).into(),flag(Some(*pending)).into()],
+                ]);
+                b.styled(Role::Heading,tr(Key::CurrentIntent));
+                b.text(intent.as_ref().map_or_else(||tr(Key::NotInitialized).into(),InventoryIntent::render));
+                b.styled(Role::Heading,tr(Key::AppliedIntent));
+                b.text(applied.as_ref().map_or_else(||tr(Key::None).into(),InventoryIntent::render));
+                b.preserve_original(self.status_text());
             },
             Self::InventoryReports{total,reports}=>{
                 b.styled(Role::Heading,format!("Reader reports: {total} returned; showing {} (separate from live telemetry)",reports.len()));
@@ -589,12 +625,26 @@ impl ResultData{
                 if e.review_required{b.styled(Role::Warning,"Resource review required.");}
             },
             Self::TagRead{read}=>{
-                b.styled(if read.success{Role::Heading}else{Role::Error},format!("Tag {}: {}",read.action,if read.success{"SUCCESS"}else{"FAILED"}));
-                b.text(format!("Target: {} | Bank: {} | Word: {} | Count: {} | Requested antenna: {}",read.selector,read.bank,read.word,read.count,read.requested_antenna));
-                b.text(format!("EPC: {} | TID: {} | Antenna: {} | OpSpec: {}",read.epc,if read.tid.is_empty(){"-"}else{&read.tid},read.antenna.map_or_else(||"-".into(),|v|v.to_string()),read.op_spec_id));
-                b.styled(Role::Payload,format!("Data: {} | {} words (showing {})",if read.read_data_hex.is_empty(){"-"}else{&read.read_data_hex},read.total_words,read.read_words.len()));
-                if read.truncated{b.styled(Role::Warning,"Read result truncated.");}
-                if let Some(error)=&read.error{b.styled(Role::Error,format!("Error: {error}"));}
+                use crate::locale::{tr,Key};
+                b.styled(if read.success{Role::Heading}else{Role::Error},format!("{} {}: {}",tr(Key::Tag),read.action,if read.success{tr(Key::Success)}else{tr(Key::Failed)}));
+                if let Some(error)=&read.error{b.styled(Role::Error,format!("{}: {error}",tr(Key::Error)));}
+                if read.truncated{b.styled(Role::Warning,tr(Key::ReadTruncated));}
+                b.properties(vec![
+                    vec![tr(Key::Target).into(),read.selector.clone()],
+                    vec!["EPC".into(),read.epc.clone()],
+                    vec!["TID".into(),if read.tid.is_empty(){"-".into()}else{read.tid.clone()}],
+                    vec![tr(Key::Bank).into(),read.bank.clone()],
+                    vec![tr(Key::Word).into(),read.word.to_string()],
+                    vec![tr(Key::Count).into(),read.count.to_string()],
+                    vec![tr(Key::RequestedAntenna).into(),read.requested_antenna.to_string()],
+                    vec![tr(Key::Antenna).into(),value(read.antenna.map(|n|n.to_string()))],
+                    vec!["OpSpec ID".into(),read.op_spec_id.to_string()],
+                    vec![tr(Key::WordsReturned).into(),read.total_words.to_string()],
+                    vec![tr(Key::WordsShown).into(),read.read_words.len().to_string()],
+                ]);
+                b.styled(Role::Heading,tr(Key::ReadData));
+                b.styled(Role::Payload,if read.read_data_hex.is_empty(){"-"}else{&read.read_data_hex});
+                b.preserve_original(self.status_text());
             },
             Self::SettingsValidation{action,is_valid,diagnostics}=>{
                 b.styled(if *is_valid{Role::Heading}else{Role::Error},format!("{} validation: {}",action,if *is_valid{"valid"}else{"failed"}));

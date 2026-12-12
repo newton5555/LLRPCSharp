@@ -1,15 +1,17 @@
 //! Launch the private Host beside the frontend, never from the working directory.
 use std::{ffi::OsString,io,path::{Path,PathBuf},process::Command};
+use crate::locale::Language;
 
-pub const USAGE:&str="Usage: llrp [--sim | --sdk] [--host <path>]\nDefault: SDK mode, no automatic reader connection.\n--sim: simulated reader, no device access.\n--host: developer override (Host executable or DLL).";
+pub const USAGE:&str="Usage: llrp [--sim | --sdk] [--host <path>] [--lang en-US|zh-CN]\nDefault: SDK mode, no automatic reader connection.\n--sim: simulated reader, no device access.\n--host: developer override (Host executable or DLL).\n--lang: UI language (en-US or zh-CN); overrides LLRP_TUI_LANG.";
 
 #[derive(Debug,PartialEq,Eq)]
-pub struct Options {pub sdk:bool,pub host:Option<PathBuf>}
+pub struct Options {pub sdk:bool,pub host:Option<PathBuf>,pub language:Option<Language>}
 
 pub fn parse(args:impl IntoIterator<Item=OsString>)->Result<Option<Options>,String>{
     let mut args=args.into_iter();
     let mut mode=None;
     let mut host=None;
+    let mut language=None;
     let mut legacy=false;
     while let Some(arg)=args.next(){
         match arg.to_str(){
@@ -22,6 +24,11 @@ pub fn parse(args:impl IntoIterator<Item=OsString>)->Result<Option<Options>,Stri
                 if host.is_some(){return Err("Specify only one Host path".into());}
                 host=Some(PathBuf::from(args.next().ok_or("--host requires a path")?));
             }
+            Some("--lang")=>{
+                if language.is_some(){return Err("Specify only one language".into());}
+                let arg=args.next().ok_or("--lang requires en-US or zh-CN")?;
+                language=Some(arg.to_str().and_then(Language::parse).ok_or("Unsupported language; use en-US or zh-CN")?);
+            }
             Some(s) if s.starts_with('-')=>return Err(format!("Unknown option: {s}")),
             _=>{
                 if host.is_some(){return Err("Unexpected argument".into());}
@@ -32,7 +39,7 @@ pub fn parse(args:impl IntoIterator<Item=OsString>)->Result<Option<Options>,Stri
             }
         }
     }
-    Ok(Some(Options{sdk:mode.unwrap_or(!legacy),host}))
+    Ok(Some(Options{sdk:mode.unwrap_or(!legacy),host,language}))
 }
 
 pub fn resolve_host(exe:&Path,explicit:Option<&Path>)->io::Result<PathBuf>{

@@ -82,6 +82,10 @@ pub(crate) enum MonitorAction{Stay,Close,Copy(String),Draft(String)}
 enum DashboardTab{#[default] Overview,Tags}
 impl DashboardTab{
     fn next(self,_back:bool)->Self{match self{Self::Overview=>Self::Tags,Self::Tags=>Self::Overview}}
+    fn label(self)->&'static str{
+        use crate::locale::{tr,Key};
+        tr(match self{Self::Overview=>Key::OverviewTab,Self::Tags=>Key::TagsTab})
+    }
 }
 #[derive(Default)]
 pub(crate) struct LiveMonitor{
@@ -185,9 +189,15 @@ impl LiveMonitor{
             if self.event_edit.is_none()&&area.contains((x,y).into()){self.diagnostic_view.click(y);}
             return;
         }
-        if self.editing.is_some()||y!=area.y||x<area.x{return;}
-        self.tab=match x-area.x{0..=9=>DashboardTab::Overview,10..=15=>DashboardTab::Tags,_=>return};
-        self.invalidate();
+        if self.editing.is_some()||y!=area.y||!area.contains((x,y).into()){return;}
+        use unicode_width::UnicodeWidthStr;
+        let offset=usize::from(x-area.x);
+        let mut start=0;
+        for tab in [DashboardTab::Overview,DashboardTab::Tags]{
+            let end=start+tab.label().width();
+            if offset>=start&&offset<end{self.tab=tab;self.invalidate();return;}
+            start=end;
+        }
     }
     pub fn draw_dashboard(&mut self,buf:&mut Buffer,area:Rect,theme:&Theme,ctx:DashboardContext<'_>){
         self.invalidate();
@@ -204,10 +214,12 @@ impl LiveMonitor{
         }
 
         let mut x=area.x;
-        for (tab,label) in [(DashboardTab::Overview," Overview "),(DashboardTab::Tags," Tags ")]{
+        use unicode_width::UnicodeWidthStr;
+        for tab in [DashboardTab::Overview,DashboardTab::Tags]{
+            let label=tab.label();
             let style=if self.tab==tab{theme.primary().patch(theme.list_selection()).add_modifier(Modifier::BOLD)}else{theme.muted()};
             buf.set_stringn(x,area.y,label,area.right().saturating_sub(x) as usize,style);
-            x=x.saturating_add(label.len() as u16).min(area.right());
+            x=x.saturating_add(label.width() as u16).min(area.right());
             if x>=area.right(){break;}
         }
         let sep=if ctx.ascii{"-"}else{"\u{2500}"};

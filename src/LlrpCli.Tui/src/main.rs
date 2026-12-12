@@ -23,6 +23,7 @@ use ratatui::{
 use serde_json::{json, Value};
 use xai_ratatui_textarea::{TextArea, TextAreaState};
 mod grok_ui;
+mod locale;
 mod protocol;
 mod result_layout;
 mod parameter_completion;
@@ -202,6 +203,7 @@ fn main() -> Result<()> {
         println!("{}",launcher::USAGE);
         return Ok(());
     };
+    locale::initialize(options.language);
     let sdk=options.sdk;
     let host=launcher::resolve_host(&env::current_exe()?,options.host.as_deref())?;
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {

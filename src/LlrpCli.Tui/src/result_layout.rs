@@ -24,7 +24,10 @@ impl OutputBlock{
     /// Preserve the original native/search transcript for families that
     /// previously emitted only text. UI rendering uses typed sections.
     pub fn preserve_original(&mut self,text:String){self.original=Some(text);}
-    pub fn properties(&mut self,rows:Vec<Vec<String>>){self.table(&["Property","Value"],rows);}
+    pub fn properties(&mut self,rows:Vec<Vec<String>>){
+        use crate::locale::{tr,Key};
+        self.table(&[tr(Key::Property),tr(Key::Value)],rows);
+    }
     pub fn text(&mut self,text:impl Into<String>){self.sections.push(Section::Text(text.into()));}
     pub fn styled(&mut self,role:Role,text:impl Into<String>){
         let text=text.into();
