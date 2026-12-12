@@ -18,7 +18,7 @@ pub enum Route{Consumed,Prompt,Forward}
 impl OutputPane{
     pub fn open(log:&OutputLog)->Self{Self{log:log.clone(),direct:false,selected:log.len().saturating_sub(1),search:None,viewer:None,parent_viewer:None}}
     pub fn viewer_footer(&self,fullscreen:bool)->&'static str{
-        self.viewer.as_ref().map_or("Esc close",|v|v.footer(fullscreen,self.direct))
+        self.viewer.as_ref().map_or(msg!(CloseOutput),|v|v.footer(fullscreen,self.direct))
     }
     pub fn viewing_block(&self)->bool{self.viewer.is_some()}
     pub fn has_historical_tree(&self)->bool{self.viewer.as_ref().is_some_and(|v|v.has_historical_tree())}
@@ -159,7 +159,7 @@ impl OutputPane{
             buf.set_line(area.x,row.y,&Line::from(spans),area.width);
         }
         if let Some(s)=self.search.as_ref(){
-            let count=if s.has_error(){"invalid regex".into()}else{format!("{}/{}",s.current_index().map_or(0,|i|i+1),s.match_count())};
+            let count=if s.has_error(){msg!(BadRegex).into()}else{format!("{}/{}",s.current_index().map_or(0,|i|i+1),s.match_count())};
             let qwidth=width.saturating_sub(count.width()+4);
             let query=s.query_viewport(qwidth);
             let y=area.bottom()-1;

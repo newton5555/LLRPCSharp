@@ -25,7 +25,7 @@ Physical Impinj R420, 192.168.40.87, negotiated 1.0.1. Candidate SHA-256 FD6F13B
 
 Chinese command palette and [grouped listing](goal-zh-palette.png) were compared against the local Grok commands capture of the same dimensions. Command syntax remains visible alongside descriptions. Result grids and the technical viewer are specific to LLRP. Original Host/SDK text, some less common prompts, raw diagnostic details, protocol field paths, enum codes without display labels and authorization phrases can remain English. No physical capture-on/off inventory benchmark or Zebra qualification is claimed. The physical run did not replace 14150, change configuration or write tags. No portable PCAPNG export or reader-side timestamps.
 
-## Final application build fa5195b
+## Application baseline fa5195b
 
 Self-contained win-x64 executable SHA-256 EC9B596F139783621664DE0A6B2C5155AFE5EBC76DA685CD457A62182F145FA6. [Launch](candidate-zh-launch.png), [Chinese commands](candidate-zh-commands.png) and [English commands](candidate-en-commands.png) were captured in one terminal with a temporary preference directory. The same build connected to the R420 again at 20:36 UTC on 2026-12-12 (04:36 local, Dec 13). [ROSpec listing](candidate-r420-list.png), [idle and synchronized](candidate-r420-status.png), [ID 5 pair](candidate-r420-pair.png), [decoded parameter tree](candidate-r420-tree.png), [disconnect](candidate-r420-off.png). This check also used read-only queries. The reader reported an existing disabled ROSpec. No inventory takeover.
 
@@ -47,3 +47,11 @@ Stop confirmed 1,024 tracked EPCs, 22,951 reads. A slow consumer can lose wire f
 - All 15 non-package Test-InlineTui scripts passed in the final run. English fixtures force en-US so a user's saved zh-CN preference cannot invalidate the test. The language script isolates its config directory and checks both languages. The independent packaged test exercises SDK and SIM startup without dotnet in PATH, shutdown and terminal closure.
 - Solution build with --no-restore passed with zero warnings and errors after the virtual test process released its DLLs. During concurrent load two DeveloperDemoTests connections failed (1.0.1 and 1.1). The whole non-hardware solution suite reran with --no-build --filter "FullyQualifiedName!~LlrpSdk.Hardware" -m:2 and passed 1,005 tests across 16 assemblies, including all 148 Interop tests. This rerun does not establish the cause of those disconnects.
 - A first correlation assertion looked for any pair of matching IDs after inventory started. During load this failed when the bounded queue no longer had the request. The revised check uses GET_READER_CAPABILITIES and its response before streaming, matching type, session, stream generation, ID and sequence order. Three consecutive runs passed across all three versions.
+
+## Published language and review update
+
+The overwritten win-x64 package is 91,254,791 bytes. The executable SHA-256 is 805779576DBB70E570FEE6B8F0BC9C8E25A8EB79E102EA578B88E5F45B05B4D5. Relative to fa5195b the Rust UI now has additional localized focus, cancellation, copy, viewer and takeover labels. Original Host review text remains visible in addition to the Chinese explanation. The input controller still checks canonical operation and action identifiers.
+
+- On a [disposable virtual reader](zh-virtual-session.png) a disabled ROSpec 14150 was added. The [conflict preview](zh-virtual-review.png) had Cancel selected. [Resize to 744 × 502](zh-virtual-review-small.png) and Esc left the [original disabled resource](zh-virtual-cancel.png) in place.
+- On the physical R420 the [localized list](zh-published-reader.png) showed one disabled resource. The [wire pair](zh-published-pair.png) and [original parameter values](zh-published-fields.png) show the matching ID 5 and a successful GET_ROSPECS_RESPONSE at 20:45:20 UTC. Capture was stopped, cleared and the reader disconnected. No takeover was attempted on the physical reader.
+- Repeated the bilingual 83-response replay and packaged Host lifecycle check. No SDK public API changes.

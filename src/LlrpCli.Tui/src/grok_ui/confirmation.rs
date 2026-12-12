@@ -91,10 +91,23 @@ impl ConfirmationCard{
                 let heading=if action==&format!("{} takeover",self.command.replace(' ',".")){
                     msg!(Takeover,self.command)
                 }else{format!("{}  |  {}",self.command,action)};
-                let mut lines=wrap_rows(&format!("{heading}\n{message}\n"),width);
+                let guidance=if crate::locale::chinese()&&matches!(action.as_str(),"inventory.start takeover"|"inventory.prepare takeover"){
+                    "默认盘点资源已被占用。请复核下列冲突资源及关联的 AccessSpec。确认后仅停止并移除列出的冲突资源，然后继续所请求的盘点操作。其他资源保留。\n"
+                }else{""};
+                let mut lines=wrap_rows(&format!("{heading}\n{guidance}{message}\n"),width);
                 let ascii=super::terminal_caps::TerminalCaps::detect().ascii;
                 let headers=[msg!(Resource),"ID",msg!(State),msg!(Action)].map(String::from);
-                for line in super::cell_table::grid(&headers,rows,width,ascii,false){
+                // Keep canonical row actions for approval checks and localize display cells only.
+                let mut display=rows.clone();
+                if crate::locale::chinese(){
+                    for row in &mut display{
+                        row[2]=crate::locale::state(&row[2]).to_owned();
+                        row[3]=match row[3].as_str(){
+                            "Remove"=>"移除","Related, not owned"=>"关联，非本会话所有",other=>other
+                        }.to_owned();
+                    }
+                }
+                for line in super::cell_table::grid(&headers,&display,width,ascii,false){
                     lines.push(line.plain());
                 }
                 return lines;

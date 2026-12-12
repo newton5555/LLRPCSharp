@@ -90,7 +90,7 @@ impl ReaderConsole {
             }
         }
         if let Some(cancelled_review)=self.close_dialog_click(&ev){
-            if cancelled_review{self.record(t,"Confirmation cancelled; no request sent.",Color::Cyan)?;}
+            if cancelled_review{self.record(t,msg!(CancelNoSend),Color::Cyan)?;}
             self.dirty=true;return Ok(false);
         }
         // Ordinary confirmations have exclusive focus, including when clipped.
@@ -102,7 +102,7 @@ impl ReaderConsole {
                 Decision::Stay=>{},
                 Decision::Cancel=>{
                     self.confirmation_card=None;
-                    self.record(t,"Confirmation cancelled; no request sent.",Color::Cyan)?;
+                    self.record(t,msg!(CancelNoSend),Color::Cyan)?;
                 },
                 Decision::Approve=>{
                     let card=self.confirmation_card.take().unwrap();
@@ -115,7 +115,7 @@ impl ReaderConsole {
                             // Preserve the unsent draft and do not leak the token into history.
                             self.activity=Some(Activity::new(id,label,false));
                         }
-                    }else{self.record(t,"Confirmation unavailable; request a fresh preview.",Color::Cyan)?;}
+                    }else{self.record(t,msg!(PreviewAgain),Color::Cyan)?;}
                 }
             }
             self.dirty=true;return Ok(false);
@@ -168,7 +168,7 @@ impl ReaderConsole {
                         }
                         // A sampled EPC is an explicit target candidate, not proof of a unique physical tag.
                         self.composer.put(&kind.draft(&text));
-                        self.record(t,"Sampled EPC selected; complete parameters and press Enter explicitly. Uniqueness not proven.",Color::Cyan)?;
+                        self.record(t,msg!(SampleChosen),Color::Cyan)?;
                     }else{self.composer.put(&text);}
                     self.editor_state=TextAreaState::default();
                     self.modal.close();
@@ -256,7 +256,7 @@ impl ReaderConsole {
         if k.code==KeyCode::Esc&&k.modifiers.is_empty(){
             match self.esc_step(owner){
                 EscStep::DismissPreview=>{
-                    self.confirmation_card=None;self.record(t,"Confirmation cancelled; no request sent.",Color::Cyan)?;self.dirty=true;return Ok(false);
+                    self.confirmation_card=None;self.record(t,msg!(CancelNoSend),Color::Cyan)?;self.dirty=true;return Ok(false);
                 },
                 EscStep::CancelHint=>{self.cancel_hint=Some(Instant::now());self.dirty=true;return Ok(false);},
                 _=>{},
@@ -287,7 +287,7 @@ impl ReaderConsole {
             if self.confirmation_card.is_none()&&self.activity.is_none()&&self.pending.is_empty()&&self.composer.editor.cursor()==draft.len(){
                 if let Some(q)=self.composer.parameters.question(draft){
                     self.modal.open(Modal::Question(q),&mut self.composer);
-                }else{self.record(t,"No supported value at end of draft; type a parameter and space first.",Color::Cyan)?;}
+                }else{self.record(t,msg!(NoValue),Color::Cyan)?;}
             }
             self.dirty=true;return Ok(false);
         }
@@ -316,12 +316,12 @@ impl ReaderConsole {
             Outcome::Cancel=>{
                 if self.activity.is_some(){self.cancel_active(input)?;}
                 else if self.running_monitor&&(!self.sdk||self.pending.is_empty()){self.confirmation_card=None;let id=request(input,&mut self.request_id,"monitor none")?;self.pending.insert(id);if self.sdk{self.activity=Some(Activity::new(id,"monitor none".into(),false));}}
-                else{self.record(t, "No active diagnostic or frame monitor; use exit to close",Color::Cyan)?;}
+                else{self.record(t, msg!(NoMonitor),Color::Cyan)?;}
             },
             Outcome::Exit=>{
                 if !self.ready{return Ok(true);}
                 if self.sdk&&(!self.pending.is_empty()||self.activity.is_some()){
-                    self.record(t,"Current operation still running; cancel when safe or exit after it finishes.",Color::Cyan)?;
+                    self.record(t,msg!(RunningNow),Color::Cyan)?;
                 }else{
                     self.confirmation_card=None;let id=request(input,&mut self.request_id,"exit")?;self.pending.insert(id);self.exiting=Some((id,Instant::now()));
                     if self.sdk{self.activity=Some(Activity::new(id,"exit".into(),false));}

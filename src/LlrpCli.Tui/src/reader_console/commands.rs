@@ -52,7 +52,7 @@ impl ReaderConsole {
         }
         // Former local UI commands must not fall through to the reader.
         if matches!(text.split_whitespace().next(),Some("/theme"|"/t")){
-            self.record(t,"Interactive theme switching removed; appearance follows startup configuration.",Color::Cyan)?;
+            self.record(t,msg!(ThemeStartup),Color::Cyan)?;
             self.dirty=true;return Ok(false);
         }
         if text=="/commands"{self.modal.open(Modal::Palette(Palette::catalog(&self.commands,&self.hints,&self.composer.parameters.operations)),&mut self.composer);self.dirty=true;return Ok(false);}
@@ -75,7 +75,7 @@ impl ReaderConsole {
             }else{
                 let entries=self.inventory.sample.iter().map(|tag|grok_ui::palette::Entry{
                     command:tag.epc.clone(),description:format!("Ant {} | Reads {} | RSSI {} | {}",tag.antenna.map_or("-".into(),|v|v.to_string()),tag.reads,
-                        tag.rssi.map_or("-".into(),|v|v.to_string()),if self.inventory.running{"sample"}else{"last sample"})
+                        tag.rssi.map_or("-".into(),|v|v.to_string()),if self.inventory.running{"sample"}else{msg!(PrevSample)})
                 }).collect();
                 self.modal.open(Modal::Palette(Palette::tags(entries,if text.ends_with(" write"){TagDraftKind::Write}else{TagDraftKind::Read})),&mut self.composer);
             }
@@ -83,14 +83,14 @@ impl ReaderConsole {
         }
         if text=="/tree"{
             if let Some(tree)=&self.last_tree{self.modal.open(Modal::Output(OutputPane::open_tree(&self.output_log,tree)),&mut self.composer);}
-            else{self.record(t,"No parameter tree snapshot. Run a tree or protocol decode command first.",Color::Cyan)?;}
+            else{self.record(t,msg!(NeedTree),Color::Cyan)?;}
             self.dirty=true;return Ok(false);
         }
         if text=="/find" || text.starts_with("/find "){let mut p=OutputPane::open(&self.output_log);p.start_search(text.strip_prefix("/find").unwrap_or("").trim());self.modal.open(Modal::Output(p),&mut self.composer);self.dirty=true;return Ok(false);}
         if self.sdk&&(!self.pending.is_empty()||self.activity.is_some()){
             let (draft,cursor)=draft_before.unwrap_or((text.clone(),text.len()));
             self.composer.put(&draft);self.composer.editor.set_cursor(cursor);
-            self.record(t,"Current operation still running; draft retained. Press Enter when it finishes.",Color::Cyan)?;
+            self.record(t,msg!(WaitDraft),Color::Cyan)?;
             self.dirty=true;return Ok(false);
         }
         if self.sdk&&self.draft_context_changed{

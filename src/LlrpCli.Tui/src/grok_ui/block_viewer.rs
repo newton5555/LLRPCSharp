@@ -205,7 +205,7 @@ impl BlockViewer{
         let sorted;
         let block=if self.sorted{sorted=b.sorted();&sorted}else{b.as_ref()};
         if let Some((text,count))=format.export(&block.sections[i]){
-            let dest=if format.copy(&text){"clipboard"}else{"internal only"};
+            let dest=if format.copy(&text){"clipboard"}else{msg!(Internal)};
             self.status=Some(format!("{} | {count} rows | {dest}",format.name()));
             *self.capture.0.borrow_mut()=Some(text);
         }
@@ -254,7 +254,7 @@ impl BlockViewer{
                 if self.state.matcher().is_some(){self.status=Some(msg!(CopyFilter).into());}
                 else if let Some(i)=self.table_index(){self.copy_menu=Some(i);}
                 else if let Some(bytes)=self.section().and_then(|i|self.semantic.as_ref()?.hex_at(i)){
-                    let dest=if copy_system(&bytes){"clipboard"}else{"internal only"};
+                    let dest=if copy_system(&bytes){"clipboard"}else{msg!(Internal)};
                     self.status=Some(format!("Hex | {} bytes | {dest}",bytes.len()/2));
                     *self.capture.0.borrow_mut()=Some(bytes);
                 }
@@ -307,14 +307,14 @@ impl BlockViewer{
             if self.tree.is_some()&&k.code==KeyCode::Char(' '){self.toggle_branch();return true;}
             if self.tree.is_some()&&k.code==KeyCode::Char('p'){
                 if let Some(path)=self.state.selected_id().and_then(|id|self.rows.iter().find(|r|r.id==id)).and_then(|r|r.path.as_ref()){
-                    self.status=Some(if copy_system(path){msg!(PathCopied).into()}else{"Path copied internally; system clipboard unavailable".into()});
+                    self.status=Some(if copy_system(path){msg!(PathCopied).into()}else{msg!(InternalPath).into()});
                     *self.capture.0.borrow_mut()=Some(path.clone());
                 }
                 return true;
             }
             if matches!(k.code,KeyCode::Left|KeyCode::Right){
-                if self.state.matcher().is_some(){self.status=Some("Clear search before panning".into());}
-                else if self.state.wrap_mode()==WrapMode::Wrap{self.status=Some("Turn wrap off before panning".into());}
+                if self.state.matcher().is_some(){self.status=Some(msg!(PanSearch).into());}
+                else if self.state.wrap_mode()==WrapMode::Wrap{self.status=Some(msg!(PanWrap).into());}
                 else{
                     let col=if k.code==KeyCode::Left{self.column.saturating_sub(8)}else{(self.column+8).min(16384)};
                     self.set_column(col);
@@ -325,8 +325,8 @@ impl BlockViewer{
             if k.code==KeyCode::Char('y'){
                 if self.state.copy_selected(&self.rows){
                     let text=self.capture.0.borrow().clone().unwrap_or_default();
-                    self.status=Some(if copy_system(&text){"Copied to clipboard".into()}else{"Copied internally; system clipboard unavailable".into()});
-                }else{self.status=Some("No text selected".into());}
+                    self.status=Some(if copy_system(&text){msg!(TextCopied).into()}else{msg!(TextOnly).into()});
+                }else{self.status=Some(msg!(EmptySelection).into());}
                 self.state.exit_visual_mode();
                 return true;
             }
@@ -387,7 +387,7 @@ impl BlockViewer{
         let count=self.rows.len();
         let warning=if self.clipped{" | truncated index"}else{""};
         let head=if self.copy_menu.is_some(){
-            if area.width<72{" 1 TSV  2 MD  3 CSV  4 HTML".into()}else{" Copy whole table    1 Excel / TSV    2 Markdown    3 CSV    4 HTML".into()}
+            if area.width<72{" 1 TSV  2 MD  3 CSV  4 HTML".into()}else{msg!(TableMenu).into()}
         }else if let Some(status)=&self.status{format!(" {status}")}
         else if let Some(tree)=&self.tree{
             let path=self.state.selected_index().and_then(|i|self.rows.get(i)).and_then(|r|r.path.as_deref()).unwrap_or(&tree.title);
@@ -396,10 +396,10 @@ impl BlockViewer{
         else if self.direct && self.original.is_some(){
             format!(" {pos} / {count}   r original{warning}")
         }else{
-            let title=if self.original.is_some(){"Block viewer | reflowed (r original)"}
-                else if self.has_historical_tree(){"Block viewer | t tree"}
-                else if self.semantic.is_some(){"Block viewer | r reflow"}
-                else{"Block viewer"};
+            let title=if self.original.is_some(){msg!(ViewerReflow)}
+                else if self.has_historical_tree(){msg!(ViewerTree)}
+                else if self.semantic.is_some(){msg!(ViewerWrap)}
+                else{msg!(Viewer)};
             let pan=if self.column==0{String::new()}else{format!(" | col {}",self.column+1)};
             format!(" {title} | {pos} / {count}{pan}{warning}")
         };

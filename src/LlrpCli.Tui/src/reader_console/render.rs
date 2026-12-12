@@ -3,7 +3,7 @@ use super::*;
 
 impl ReaderConsole {
     pub(super) fn dialog_spec(&self)->(&'static str,String,grok_ui::modal_window::ModalSizing,bool){
-        let nav=if self.caps.ascii{"Up/Down nav"}else{"\u{2191}/\u{2193} nav"};
+        let nav=if self.caps.ascii{msg!(Navigate)}else{"\u{2191}/\u{2193} nav"};
         let hovered=self.dialog_close_hovered;
         if self.confirmation_card.as_ref().is_some_and(|c|c.ordinary()){
             (msg!(PromptReview),String::new(),grok_ui::modal_window::ModalSizing::wide(),hovered)
@@ -68,7 +68,7 @@ impl ReaderConsole {
             return None;
         }
         if area.width<20||area.height<6{
-            Paragraph::new("Resize terminal | F3/Esc inline").render(area,buf);
+            Paragraph::new(msg!(InlineKeys)).render(area,buf);
             return None;
         }
         let area=grok_ui::console_layout::content_area(area);

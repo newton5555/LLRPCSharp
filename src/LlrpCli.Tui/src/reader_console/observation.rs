@@ -27,12 +27,12 @@ impl ReaderConsole {
             &&self.diagnostic.is_some_and(|id|self.pending.len()==1&&self.pending.contains(&id))
             &&self.confirmation_card.is_none()&&self.exiting.is_none()&&!self.modal.active()&&!self.composer.history.is_active();
         if !self.can_enter_monitor()&&!active_diagnostic{
-            self.fullscreen_notice=Some("Dashboard unavailable during active command, review or unsupported terminal");
+            self.fullscreen_notice=Some(msg!(NoDashboard));
             self.dirty=true;return Ok(());
         }
         let size=t.size()?;
         if size.width<24||size.height<12{
-            self.fullscreen_notice=Some("Resize terminal for Dashboard");
+            self.fullscreen_notice=Some(msg!(ResizeDash));
             self.dirty=true;return Ok(());
         }
         if self.session_fullscreen {
@@ -45,7 +45,7 @@ impl ReaderConsole {
         self.fullscreen=AlternateViewer::enter()?;
         if self.fullscreen.is_none(){
             self.caps.alternate=false;
-            self.fullscreen_notice=Some("Fullscreen unavailable; continuing inline");
+            self.fullscreen_notice=Some(msg!(Inline));
             t.autoresize()?;t.clear()?;
         }else{
             self.live_monitor=Some(view);
@@ -57,13 +57,13 @@ impl ReaderConsole {
     pub(super) fn toggle_fullscreen(&mut self,t:&mut Term)->Result<()> {
         if self.viewing(){return self.leave_fullscreen(t);}
         if !self.can_enter_fullscreen() {
-            self.fullscreen_notice=Some("Fullscreen unavailable during review, activity, frame stream or unsupported terminal");
+            self.fullscreen_notice=Some(msg!(NoFull));
             self.dirty=true;
             return Ok(());
         }
         let size=t.size()?;
         if size.width<20||size.height<6{
-            self.fullscreen_notice=Some("Resize terminal for fullscreen");
+            self.fullscreen_notice=Some(msg!(ResizeFull));
             self.dirty=true;
             return Ok(());
         }
@@ -77,7 +77,7 @@ impl ReaderConsole {
         self.fullscreen=AlternateViewer::enter()?;
         if self.fullscreen.is_none(){
             self.caps.alternate=false;
-            self.fullscreen_notice=Some("Fullscreen unavailable; continuing inline");
+            self.fullscreen_notice=Some(msg!(Inline));
             t.autoresize()?;
             t.clear()?;
         }else{self.fullscreen_notice=None;}
