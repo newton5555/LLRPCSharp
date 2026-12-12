@@ -4,7 +4,7 @@
 
 Fast-forwarded feature/v3-tui to fa93a40. Verified implementation HEAD 18b0dc483805dcd167b894aa904855a61ad90326 after 33523ac, 3e12059 and b8b6720. This pass supersedes earlier presentation checkpoints. Fullscreen history uses command bands and typed cell tables. Dashboard overlays the console. Diagnostics retains a separate event stream and passive updates preserve focus. SDK and Host business sources unchanged.
 
-Host and both Rust builds passed, 399 tests per feature configuration, all 13 ConPTY scripts including self-contained packaging, 7 IPC checks and 9 loopback checks. [Layout](../agents/v3-tui-q30.md) · [32 Windows Terminal captures, commands and differences](../images/tui-q30/README.md) · [Verification output](../images/tui-q30/verification.txt). Local candidate under artifacts/llrp-tui/q30-18b0dc4. No hardware acceptance, release or visual freeze.
+Host and both Rust builds passed, 399 tests per feature configuration, all 13 ConPTY scripts including self-contained packaging, 7 IPC checks and 9 loopback checks. [Layout](../agents/v3-tui-q30.md) · [8 Windows Terminal captures, commands and differences](../images/tui-q30/README.md) · [Verification output](../images/tui-q30/verification.txt). Local candidate under artifacts/llrp-tui/q30-18b0dc4. No hardware acceptance, release or visual freeze.
 
 ## Latest checkpoint: Windows x64 acceptance candidate (2026-12-11)
 

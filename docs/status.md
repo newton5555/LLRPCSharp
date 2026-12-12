@@ -2,13 +2,13 @@
 
 ## V3 TUI explorer launch (2026-12-12)
 
-Direct Explorer launch in Windows Terminal selects Unicode for interactive stdout even when TERM, TERM_PROGRAM and WT_SESSION are absent. LLRP_TUI_ASCII still forces ASCII. The welcome mark uses three concentric wavefronts in Unicode dot characters and a separate ASCII drawing. Publish-InlineTui.ps1 stages and validates the package before replacing artifacts/llrp-tui/win-x64. Both Rust configurations passed 400 tests each. [Explorer double-click capture](images/tui-q30/radio-mark.png).
+Direct Explorer launch in Windows Terminal selects Unicode for interactive stdout even when TERM, TERM_PROGRAM and WT_SESSION are absent. LLRP_TUI_ASCII still forces ASCII. The welcome mark uses three concentric wavefronts in Unicode dot characters and a separate ASCII drawing. Publish-InlineTui.ps1 stages and validates the package before replacing artifacts/llrp-tui/win-x64. Both Rust configurations passed 400 tests each. [Current welcome capture](images/tui-q30/welcome.png).
 
 ## V3 TUI — Q30 local rendering checkpoint (2026-12-12)
 
 Fast-forwarded feature/v3-tui to fa93a40. Verified implementation HEAD 18b0dc483805dcd167b894aa904855a61ad90326 after 33523ac, 3e12059 and b8b6720. This pass supersedes earlier presentation checkpoints. Fullscreen history uses command bands and typed cell tables. Dashboard overlays the console. Diagnostics retains a separate event stream and passive updates preserve focus. SDK and Host business sources unchanged.
 
-Host and both Rust builds passed, 399 tests per feature configuration, all 13 ConPTY scripts including self-contained packaging, 7 IPC checks and 9 loopback checks. [Layout](agents/v3-tui-q30.md) · [32 Windows Terminal captures, commands and differences](images/tui-q30/README.md) · [Verification output](images/tui-q30/verification.txt). Local candidate under artifacts/llrp-tui/q30-18b0dc4. No hardware acceptance, release or visual freeze.
+Host and both Rust builds passed, 399 tests per feature configuration, all 13 ConPTY scripts including self-contained packaging, 7 IPC checks and 9 loopback checks. [Layout](agents/v3-tui-q30.md) · [8 Windows Terminal captures, commands and differences](images/tui-q30/README.md) · [Verification output](images/tui-q30/verification.txt). Local candidate under artifacts/llrp-tui/q30-18b0dc4. No hardware acceptance, release or visual freeze.
 
 ## V3 TUI formal development: Q27 final automated acceptance (2026-12-11)
 
@@ -663,7 +663,7 @@ a concise idle dock, contextual output modal hints and compact live EPC table.
 Source changes and new tests await
 compilation and Windows regression; Q28's recorded passing counts do not
 validate Q29. See [TUI handoff](agents/v3-tui-handoff.md), [ADR 0010](adr/0010-v3-tui-product-boundary.md)
-and [reference frames](images/tui-q29/README.md).
+and the [retired Q29 captures](images/tui-q29/README.md).
 
 Q30 presentation candidate: main transcript reflows retained typed results; Dashboard combines the existing bounded live tag sample with read-only Overview and Diagnostics tabs. F2 opens Dashboard, F5 remains a compatibility alias to Tags, /dashboard is a local command; unsupported alternate screen falls back to compact sample. No Host/SDK changes. Compile, Windows terminal and hardware acceptance remain pending.
 Welcome is now brand-only with no F6–F8 actions; global help curates primary shortcuts and leaves internal navigation to the relevant panels. No visual or compiled acceptance yet.
