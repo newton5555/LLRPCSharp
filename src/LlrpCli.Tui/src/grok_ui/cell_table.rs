@@ -8,6 +8,7 @@ pub struct Line {
     pub record: usize,
     pub cells: Vec<(usize,String)>,
     pub heading: bool,
+    pub rule: bool,
 }
 impl Line {
     /// Interactive lists keep one painted line per selectable record.
@@ -22,6 +23,15 @@ impl Line {
             x+=width+1;
         }
         line
+    }
+    pub fn paint_grid(&self,buf:&mut Buffer,row:Rect,style:Style,edge:Style){
+        let framed=self.cells.first().is_some_and(|(_,s)|matches!(s.as_str(),"│"|"|"));
+        for (x,value) in &self.cells{
+            let ink=if self.rule || (framed && matches!(value.as_str(),"│"|"|")){edge}else{style};
+            if *x<row.width as usize{
+                buf.set_stringn(row.x+*x as u16,row.y,value,row.width as usize-x,ink);
+            }
+        }
     }
     pub fn paint(&self,buf:&mut Buffer,row:Rect,style:Style){
         for (offset,text) in &self.cells {
@@ -61,7 +71,7 @@ pub fn layout(headers:&[String],rows:&[Vec<String>],width:usize,ascii:bool)->Vec
             for (j,value) in row.iter().enumerate(){
                 let label=headers.get(j).map(String::as_str).unwrap_or("Value");
                 for part in wrap(&format!("{}: {}",clean(label),clean(value)),width){
-                    out.push(Line{record:i+2,cells:vec![(0,part)],heading:false});
+                    out.push(Line{record:i+2,cells:vec![(0,part)],heading:false,rule:false});
                 }
             }
         }
@@ -96,26 +106,43 @@ pub fn layout(headers:&[String],rows:&[Vec<String>],width:usize,ascii:bool)->Vec
     }
     out
 }
-/// A lightweight grid for multi-column data. Keep compact property pairs and
-/// vertical fallback rows free of borders on narrow screens.
+/// Width-constrained grid. Dense tables omit body rules to keep the summary visible.
+pub fn grid(headers:&[String],rows:&[Vec<String>],width:usize,ascii:bool,roomy:bool)->Vec<Line>{
+    let n=headers.len();
+    let mut lines=layout(headers,rows,width.saturating_sub(n+3),ascii);
+    let Some(rule)=lines.iter().find(|l|l.record==1) else{return layout(headers,rows,width,ascii)};
+    let starts=rule.cells.iter().map(|(x,_)|*x).collect::<Vec<_>>();
+    let widths=rule.cells.iter().map(|(_,s)|s.width()).collect::<Vec<_>>();
+    let (bar,dash)=if ascii{("|","-")}else{("│","─")};
+    let border=|record:usize,parts:[&str;3]|{
+        let [left,joint,right]=if ascii{["+","+","+"]}else{parts};
+        let fill=widths.iter().map(|w|dash.repeat(w+2)).collect::<Vec<_>>().join(joint);
+        Line{record,cells:vec![(0,format!("{left}{fill}{right}"))],heading:false,rule:true}
+    };
+    let mut out=vec![border(0,["┌","┬","┐"])];
+    let mut previous=0;
+    for mut line in lines.drain(..){
+        if line.record==1{continue;}
+        if line.record!=previous && (previous==0 || (roomy && rows.len()<=5)){
+            out.push(border(line.record,["├","┼","┤"]));
+        }
+        previous=line.record;
+        for (x,_) in &mut line.cells{
+            *x+=1+starts.partition_point(|start|start<=x);
+        }
+        let mut x=0;
+        line.cells.push((x,bar.into()));
+        for w in &widths{x+=w+3;line.cells.push((x,bar.into()));}
+        line.cells.sort_by_key(|(x,_)|*x);
+        out.push(line);
+    }
+    out.push(border(previous,["└","┴","┘"]));
+    out
+}
+
 pub fn result(headers:&[String],rows:&[Vec<String>],width:usize,ascii:bool)->Vec<Line>{
     if headers.len()<3{return layout(headers,rows,width,ascii);}
-    let extra=headers.len()-1;
-    let mut lines=layout(headers,rows,width.saturating_sub(extra),ascii);
-    let Some(rule)=lines.iter().find(|l|l.record==1) else{return layout(headers,rows,width,ascii);};
-    let starts=rule.cells.iter().map(|(x,_)|*x).collect::<Vec<_>>();
-    for line in &mut lines{
-        for (x,_) in &mut line.cells{
-            *x+=starts.partition_point(|start|start<=x).saturating_sub(1);
-        }
-        for (i,&start) in starts.iter().enumerate().skip(1){
-            let (x,separator)=if line.record==1{(start+i-3,if ascii{"-+-"}else{"─┼─"})}
-                else{(start+i-2,if ascii{"|"}else{"│"})};
-            line.cells.push((x,separator.into()));
-        }
-        line.cells.sort_by_key(|(x,_)|*x);
-    }
-    lines
+    grid(headers,rows,width,ascii,true)
 }
 
 #[cfg(test)]

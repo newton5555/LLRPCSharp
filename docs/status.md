@@ -1,5 +1,11 @@
 # 当前状态
 
+## V3 TUI inline tables and tips (2026-12-12)
+
+Fullscreen command output now draws bounded table grids. Up to five records use row rules when the transcript has at least 18 lines. Taller tables keep a header rule and outer border. At narrow widths the renderer can switch to stacked fields. On supported mouse terminals the action row below each table copies all retained rows as TSV, CSV, HTML source or Markdown. At less than 30 usable cells the action row is hidden. Keyboard access remains available via F4, c on a table and 1–4. A contextual tip shares the area above the prompt with activity feedback, disappears after six seconds or on input, and yields to modal and review surfaces.
+
+[Windows Terminal captures and checks](images/tui-q30/result-audit.md#inline-table-follow-up)
+
 ## V3 TUI command audit (2026-12-12)
 
 The [command matrix and visual checks](images/tui-q30/result-audit.md) cover the 81 canonical catalog paths by source review and a subset by execution. Rust now groups configuration and inventory data, renders frame headers and Plan properties, and supports section navigation, tree connectors and whole-table clipboard formats. F4 opens the latest retained result and Esc returns to the prompt. Popup footers show contextual actions. An idle GET_REPORT timed out on 192.168.40.87. No SDK, Host or Diagnostics integration changes.

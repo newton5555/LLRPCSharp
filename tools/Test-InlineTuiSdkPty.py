@@ -74,7 +74,7 @@ def expect_row(label,value,timeout=15):
     end=time.monotonic()+timeout
     while time.monotonic()<end:
         lines=visible_text(transcript()).splitlines()
-        if any(pat.fullmatch(line) for line in lines):
+        if any(pat.fullmatch(line.replace("│"," ").replace("|"," ")) for line in lines):
             print("PASS: typed row",label,"=",value,flush=True);return
         time.sleep(.05)
     raise AssertionError("Missing typed row "+label+"="+value+"; screen="+ascii(visible_text(transcript())))
@@ -137,7 +137,7 @@ try:
     pty.write("gpo list\r")
     expect("GPIO output ports")
     expect_ready(transcript,"Configured")
-    assert re.search(r"(?m)^ *1 +[│|] +Off +[│|]",visible_text(transcript()))
+    assert re.search(r"(?m)^ *[│|] +1 +[│|] +Off +[│|]",visible_text(transcript()))
     pty.write("gpo set 1 on\r")
     expect("gpo.set: preview")
     expect("Port 1: Off -> On")

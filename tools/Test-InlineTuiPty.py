@@ -55,7 +55,7 @@ def expect_status(frames, rows=30, cols=100, after=0):
     expect("SIMULATED host | Reader status", after=after)
     end=time.monotonic()+8
     while time.monotonic()<end:
-        lines=visible_text(transcript(),rows,cols).splitlines()
+        lines=visible_text(transcript(),rows,cols).replace("│"," ").replace("|"," ").splitlines()
         if any(re.fullmatch(r"\s*Inventory\s+running\s*",line,re.I) for line in lines) and any(re.fullmatch(r"\s*Frame observation\s+"+("On" if frames else "Off")+r"\s*",line) for line in lines):
             return
         time.sleep(.05)

@@ -45,7 +45,7 @@ try:
     deadline=time.monotonic()+8
     while True:
         screen=visible_text(transcript(),32,120)
-        if any('Inventory' in line and 'stopped' in line.lower() for line in screen.splitlines()) and any('Frame observation' in line and line.rstrip().endswith('Off') for line in screen.splitlines()):
+        if any('Inventory' in line and 'stopped' in line.lower() for line in screen.splitlines()) and any('Frame observation' in line and line.rstrip(' │|').endswith('Off') for line in screen.splitlines()):
             break
         assert time.monotonic()<deadline,screen
         time.sleep(.05)

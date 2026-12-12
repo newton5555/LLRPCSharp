@@ -142,6 +142,7 @@ struct ReaderConsole {
     pending: BTreeSet<u64>,
     ready: bool,
     startup: Instant,
+    tip: Option<(Instant,String)>,
     diagnostic: Option<u64>,
     activity: Option<Activity>,
     confirmation_card: Option<grok_ui::confirmation::ConfirmationCard>,
@@ -193,6 +194,7 @@ impl ReaderConsole {
             pending: BTreeSet::new(),
             ready: false,
             startup: Instant::now(),
+            tip: Some((Instant::now(),"Ctrl+P opens commands. Type to filter, then Enter to insert.".into())),
             diagnostic: None,
             activity: None,
             confirmation_card: None,
@@ -297,6 +299,14 @@ impl ReaderConsole {
         Ok(())
     }
     fn record_block(&mut self,t:&mut Term,text:&str,color:Color,block:Option<result_layout::OutputBlock>)->Result<()> {
+        self.tip=block.as_ref().and_then(|b|{
+            let message=if b.tree().is_some(){"F4 opens details. Press t to explore the parameter tree."}
+                else if b.preview_end.is_some(){"F4 opens the full result. Use [ and ] to move between groups."}
+                else if b.sections.iter().any(|s|matches!(s,result_layout::Section::Table{..}|result_layout::Section::Diff{..})){
+                    "Select a format below the table to copy all rows."
+                }else{return None;};
+            Some((Instant::now(),message.into()))
+        });
         history_block(t,&mut self.output_log,&self.theme,text,color,block,!self.session_fullscreen)?;
         Ok(())
     }
@@ -462,7 +472,10 @@ impl ReaderConsole {
         let area=grok_ui::console_layout::content_area(screen);
         let prompt_h=3+self.editor_extra(area.width.saturating_sub(u16::from(area.width>=40)*2)).min(4);
         let plan=self.frame_plan(screen.height);
-        let frame=grok_ui::console_layout::agent_frame(area,prompt_h,self.activity.is_some());
+        let tip=self.tip.as_ref().filter(|_|self.activity.is_none() && self.confirmation_card.is_none()
+            && !self.modal.active() && !self.composer.history.is_active() && !self.composer.suggestions.dropdown.open
+            && self.composer.editor.text().is_empty() && self.transcript.following() && area.height>=20 && area.width>=44).cloned();
+        let frame=grok_ui::console_layout::agent_frame(area,prompt_h,self.activity.is_some()||tip.is_some());
         if frame.prompt.height<3||frame.prompt.width<6{
             Paragraph::new("Resize terminal").render(screen,buf);return None;
         }
@@ -498,6 +511,13 @@ impl ReaderConsole {
         self.paint_transcript(buf,log_area,&theme);
         self.hit.output=log_area;
         if strong_h>0{if let Some(card)=&mut self.confirmation_card{card.draw(buf,strong_area,&theme);}}
+        if let Some((_,message))=tip{
+            let a=frame.turn_status;
+            if a.width>10 && a.height>0{
+                buf.set_string(a.x+2,a.y,"Tip: ",theme.primary().add_modifier(ratatui::style::Modifier::BOLD));
+                buf.set_string(a.x+7,a.y,grok_ui::truncate_str(&message,a.width.saturating_sub(9) as usize),theme.muted());
+            }
+        }
         if let Some(a)=self.activity.as_ref(){self.hit.stop=activity::draw(buf,frame.turn_status,a,&theme,self.caps.mouse);}
         let ta=prompt::text_area(frame.prompt);
         self.hit.editor=ta;
@@ -755,6 +775,9 @@ impl ReaderConsole {
                 self.leave_fullscreen(t)?;
                 self.confirmation_card=None;self.record(t,"Confirmation expired; repeat the command for a fresh preview.",Color::Cyan)?;self.dirty=true;
             }
+            if self.tip.as_ref().is_some_and(|(at,_)|at.elapsed()>=Duration::from_secs(6)){
+                self.tip=None;self.dirty=true;
+            }
             if self.composer.poll(){self.dirty=true;}
             if self.composer.parameters.expire(){self.composer.suggestions.invalidate_draft();self.dirty=true;}
             if self.modal.output_mut().is_some_and(|p|p.poll()){self.dirty=true;}
@@ -937,6 +960,7 @@ impl ReaderConsole {
             self.dirty=true;return Ok(false);
         }
         if matches!(&ev,Event::Key(k) if k.kind==KeyEventKind::Release){return Ok(false);}
+        if matches!(&ev,Event::Key(_)|Event::Paste(_)) && self.tip.take().is_some(){self.dirty=true;}
         if !self.caps.mouse&&matches!(&ev,Event::Mouse(_)){return Ok(false);}
         let mut owner=self.key_owner();
         if owner==KeyOwner::Closing { return Ok(false); }
@@ -1162,6 +1186,11 @@ impl ReaderConsole {
                 if self.session_fullscreen && !self.modal.active() && self.confirmation_card.is_none()
                     && inside(self.hit.output) && !inside(self.hit.history) && !inside(self.hit.menu){
                     match m.kind{
+                        MouseEventKind::Down(MouseButton::Left)=>{
+                            if let Some(message)=self.transcript.copy_at(&self.output_log,pos){
+                                self.tip=Some((Instant::now(),message));self.dirty=true;return Ok(false);
+                            }
+                        },
                         MouseEventKind::ScrollUp=>{self.transcript.scroll(-3);self.dirty=true;return Ok(false);},
                         MouseEventKind::ScrollDown=>{self.transcript.scroll(3);self.dirty=true;return Ok(false);},
                         _=>{},
@@ -1621,6 +1650,24 @@ mod tests {
         assert_eq!(c.hit.editor,Rect::default());
         assert_eq!(c.composer.editor.text(),"unfinished draft");
         assert!(c.pending.is_empty());
+    }
+    #[test]
+    fn ephemeral_tip_shares_the_activity_slot_without_moving_the_prompt(){
+        let mut c=ReaderConsole::new(false);
+        c.session_fullscreen=true;c.ready=true;
+        let a=Rect::new(0,0,100,32);
+        let render=|c:&mut ReaderConsole|{
+            let mut buf=ratatui::buffer::Buffer::empty(a);
+            c.render_agent(&mut buf,a);
+            let text=buf.content().iter().map(|v|v.symbol()).collect::<String>();
+            (c.hit.editor,text.contains("Tip: "))
+        };
+        let (editor,visible)=render(&mut c);
+        assert!(visible);
+        c.composer.put("status");
+        assert_eq!(render(&mut c),(editor,false));
+        c.composer.put("");c.tip=None;
+        assert_eq!(render(&mut c),(editor,false));
     }
     #[test]
     fn fullscreen_prompt_stays_when_a_dialog_opens(){

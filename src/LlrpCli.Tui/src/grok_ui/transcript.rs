@@ -4,12 +4,15 @@ use ratatui::{buffer::Buffer,layout::Rect,style::{Color,Modifier,Style}};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 use crate::result_layout::Role;
+use super::table_copy::Format;
+const FORMATS:[Format;4]=[Format::Tsv,Format::Csv,Format::Html,Format::Markdown];
 use super::{Theme,output_log::{OutputLog,EntryId}};
 
 #[derive(Default)]
 struct VisualRow{
     table:Option<super::cell_table::Line>,
     stamp:Option<String>,
+    actions:Option<usize>,
     id:EntryId,
     byte:usize,
     text:String,
@@ -20,7 +23,9 @@ struct VisualRow{
 #[derive(Default)]
 pub struct Transcript{
     generation:Option<u64>,
+    buttons:Vec<(Rect,EntryId,usize,Format)>,
     width:u16,
+    roomy:bool,
     rows:Vec<VisualRow>,
     // Logical row ID and byte offset survive new results and width changes.
     // None follows the tail; eviction falls back to the oldest retained row.
@@ -30,7 +35,9 @@ pub struct Transcript{
 }
 impl Transcript{
     fn refresh(&mut self,log:&OutputLog,width:u16){
-        if self.generation==Some(log.content_generation())&&self.width==width{return;}
+        let roomy=self.height>=18;
+        if self.generation==Some(log.content_generation())&&self.width==width&&self.roomy==roomy{return;}
+        self.roomy=roomy;
         self.rows.clear();
         self.width=width;
         self.generation=Some(log.content_generation());
@@ -45,7 +52,7 @@ impl Transcript{
                 let mut ordinal=0usize;
                 let mut metadata=None;
                 let diff=crate::result_layout::diff_headers();
-                for section in snapshot.sections.iter().take(snapshot.preview_end.unwrap_or(usize::MAX)){
+                for (section_id,section) in snapshot.sections.iter().take(snapshot.preview_end.unwrap_or(usize::MAX)).enumerate(){
                     if ordinal>0 && matches!(section,Section::Styled{role:Role::Heading,..}){
                         self.rows.push(VisualRow{id,byte:ordinal<<20,..Default::default()});
                         ordinal+=1;
@@ -60,13 +67,17 @@ impl Transcript{
                         let preview=if snapshot.preview_end.is_some(){rows.len()}else{rows.len().min(12)};
                         let mut sub=0;
                         let mut last=None;
-                        for line in super::cell_table::result(headers,&rows[..preview],available,ascii){
+                        for line in super::cell_table::grid(headers,&rows[..preview],available,ascii,self.roomy){
                             if last!=Some(line.record){sub=0;last=Some(line.record);}
                             self.rows.push(VisualRow{id,byte:((ordinal+line.record)<<20)+sub,
                                 role:if line.heading{Role::Heading}else{Role::Plain},table:Some(line),..Default::default()});
                             sub+=1;
                         }
                         ordinal+=preview+2;
+                        if available>=30{
+                            self.rows.push(VisualRow{id,byte:ordinal<<20,actions:Some(section_id),..Default::default()});
+                            ordinal+=1;
+                        }
                         if preview<rows.len(){
                             self.append_row(id,ordinal<<20,&format!("{preview} / {}",rows.len()),Role::Metadata,color,false,width);
                             ordinal+=1;
@@ -110,12 +121,12 @@ impl Transcript{
             for (i,g) in text.grapheme_indices(true){
                 let w=g.width();
                 if used+w>available&&!row.is_empty(){
-                    self.rows.push(VisualRow{table:None,stamp:None,id,byte,text:std::mem::take(&mut row),role,color,command});
+                    self.rows.push(VisualRow{actions:None,table:None,stamp:None,id,byte,text:std::mem::take(&mut row),role,color,command});
                     used=0;byte=offset.saturating_add(i);
                 }
                 row.push_str(g);used+=w;
             }
-            self.rows.push(VisualRow{table:None,stamp:None,id,byte,text:row,role,color,command});
+            self.rows.push(VisualRow{actions:None,table:None,stamp:None,id,byte,text:row,role,color,command});
     }
     fn last_start(&self)->usize{self.rows.len().saturating_sub(self.height)}
     fn locate(&self)->usize{
@@ -140,10 +151,20 @@ impl Transcript{
         (!self.following()).then(||format!("History {}-{}/{} | PgUp/PgDn | End latest",
             self.start+1,self.start.saturating_add(self.height).min(self.rows.len()),self.rows.len()))
     }
+    pub fn copy_at(&self,log:&OutputLog,pos:(u16,u16))->Option<String>{
+        if self.generation!=Some(log.content_generation()){return None;}
+        let (_,id,index,fmt)=self.buttons.iter().find(|(area,..)|area.contains(pos.into()))?;
+        let snapshot=log.semantic_at(log.index_of(*id)?)?;
+        let (text,count)=fmt.export(snapshot.sections.get(*index)?)?;
+        Some(if super::block_viewer::copy_system(&text){
+            format!("Copied {count} rows as {}",fmt.name())
+        }else{"System clipboard unavailable".into()})
+    }
     pub fn draw(&mut self,log:&OutputLog,buf:&mut Buffer,area:Rect,theme:&Theme){
+        self.buttons.clear();
         if area.width<3||area.height==0{return;}
-        self.refresh(log,area.width);
         self.height=area.height as usize;
+        self.refresh(log,area.width);
         self.start=self.locate();
         for (i,row) in self.rows.iter().skip(self.start).take(self.height).enumerate(){
             let y=area.y+i as u16;
@@ -154,9 +175,25 @@ impl Transcript{
             if let Some(stamp)=&row.stamp{
                 buf.set_string(area.right()-11,y,stamp,theme.muted().bg(theme.bg_light));
             }
+            if let Some(index)=row.actions{
+                let wide=area.width>=66;
+                let label=if wide{"table  "}else{"Copy "};
+                let mut left=x;
+                buf.set_string(left,y,label,theme.muted());
+                left+=label.len() as u16;
+                for format in FORMATS{
+                    let name=if !wide && format==Format::Markdown{"MD"}else{format.name()};
+                    let button=if wide{format!("[Copy {name}]")}else{format!("[{name}]")};
+                    let w=button.len() as u16;
+                    if left+w>area.right(){break;}
+                    buf.set_string(left,y,&button,theme.muted().add_modifier(Modifier::BOLD));
+                    self.buttons.push((Rect::new(left,y,w,1),row.id,index,format));
+                    left+=w+if wide{2}else{1};
+                }
+                continue;
+            }
             if let Some(line)=&row.table{
-                let style=if line.record==1{theme.muted()}else{style};
-                line.paint(buf,Rect::new(x,y,area.width.saturating_sub(4),1),style);
+                line.paint_grid(buf,Rect::new(x,y,area.width.saturating_sub(4),1),style,theme.muted());
                 continue;
             }
             buf.set_stringn(x,y,&row.text,area.right().saturating_sub(x) as usize,style);
@@ -210,6 +247,24 @@ mod tests{
         assert_eq!(t.rows.last().unwrap().text,"Review required");
     }
     #[test]
+    fn toolbar_uses_painted_rects_and_ignores_stale_clicks(){
+        let mut t=Transcript::default();
+        let mut log=OutputLog::default();
+        let mut b=OutputBlock::default();b.properties(vec![vec!["Port".into(),"1".into()]]);
+        log.push_block("raw",Some(b));
+        for width in [34,80]{
+            let a=Rect::new(2,1,width,14);
+            t.draw(&log,&mut Buffer::empty(a),a,&Theme::groknight());
+            assert_eq!(t.buttons.len(),4);
+            let hit=t.buttons[2].0;
+            assert!(t.copy_at(&log,(hit.x,hit.y)).is_some());
+            assert!(t.copy_at(&log,(hit.right(),hit.y)).is_none());
+        }
+        let hit=t.buttons[0].0;
+        log.push("notice");
+        assert!(t.copy_at(&log,(hit.x,hit.y)).is_none());
+    }
+    #[test]
     fn shaded_command_has_padding_and_top_alignment(){
         let mut log=OutputLog::default();
         log.push_presented("> status",None,None,Color::White,true);
@@ -255,7 +310,7 @@ mod tests{
         t.refresh(&log,14);
         assert!(t.rows.iter().any(|r|r.table.as_ref().is_some_and(|l|l.cells[0].1.starts_with("EPC:"))));
         t.refresh(&log,80);
-        assert!(t.rows.iter().any(|r|r.table.as_ref().is_some_and(|l|l.cells[0].1=="001234567890"&&l.cells.len()==2)));
+        assert!(t.rows.iter().any(|r|r.table.as_ref().is_some_and(|l|l.cells.len()==5&&l.cells[1].1=="001234567890"&&l.cells[3].1=="3")));
         assert_eq!(log.iter_entries().map(|(_,s)|s).collect::<Vec<_>>().join("\n"),original);
     }
     #[test]

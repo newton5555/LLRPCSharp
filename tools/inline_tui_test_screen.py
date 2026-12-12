@@ -103,7 +103,7 @@ def expect_sim_status(transcript, inventory, frames, rows=32, cols=120, timeout=
         # Associate the fields with the newest visible status heading.
         headings=[i for i,line in enumerate(lines) if "SIMULATED host | Reader status" in line]
         if headings:
-            block=lines[headings[-1]+1:headings[-1]+9]
+            block=[line.replace("│"," ").replace("|"," ") for line in lines[headings[-1]+1:headings[-1]+15]]
             if any(re.fullmatch(r"\s*Inventory\s+"+re.escape(inventory)+r"\s*",line,re.I) for line in block) and any(re.fullmatch(r"\s*Frame observation\s+"+("On" if frames else "Off")+r"\s*",line) for line in block):
                 return
         time.sleep(.05)

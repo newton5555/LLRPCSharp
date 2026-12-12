@@ -239,6 +239,7 @@ impl BlockViewer{
                 KeyCode::Char('1')=>self.export_table(i,Format::Tsv),
                 KeyCode::Char('2')=>self.export_table(i,Format::Markdown),
                 KeyCode::Char('3')=>self.export_table(i,Format::Csv),
+                KeyCode::Char('4')=>self.export_table(i,Format::Html),
                 KeyCode::Esc=>{},
                 _=>self.copy_menu=Some(i),
             }
@@ -378,7 +379,7 @@ impl BlockViewer{
         let count=self.rows.len();
         let warning=if self.clipped{" | truncated index"}else{""};
         let head=if self.copy_menu.is_some(){
-            if area.width<64{" 1 TSV  2 MD  3 CSV".into()}else{" Copy whole table    1 Excel / TSV    2 Markdown    3 CSV".into()}
+            if area.width<72{" 1 TSV  2 MD  3 CSV  4 HTML".into()}else{" Copy whole table    1 Excel / TSV    2 Markdown    3 CSV    4 HTML".into()}
         }else if let Some(status)=&self.status{format!(" {status}")}
         else if let Some(tree)=&self.tree{format!(" Parameter tree snapshot: {} | {pos} / {count}{warning}",tree.title)}
         else if self.direct && self.original.is_some(){
