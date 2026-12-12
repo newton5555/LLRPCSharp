@@ -1,6 +1,6 @@
 # Q30 Windows Terminal captures — 2026-12-12
 
-See the [subsequent UI audit and real-reader checks](result-audit.md).
+See the [current UI verification](acceptance.md) and the [subsequent UI audit and real-reader checks](result-audit.md).
 
 Captures of the earlier Q30 build replacing the earlier Q30 evidence set. The earlier
 Grok reference frames and pre/post comparison series were removed on 2026-12-12 at the

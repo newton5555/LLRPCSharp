@@ -1,5 +1,9 @@
 # 当前状态
 
+## V3 TUI local UI verification (2026-12-12)
+
+[Implementation 7fcb402 and 81-path acceptance matrix](images/tui-q30/acceptance.md). Both Rust configurations passed 421 tests each. Separate catalog replay covered 83 loopback responses, including 12 preview paths. All 13 PTY scripts passed. Windows table copy supports Unicode text and rich HTML for TSV and HTML. A live R420 check and separate 1,024-tag loopback stress run are recorded with their build identifiers. Hardware qualification and real Diagnostics remain separate.
+
 ## V3 TUI resource review and Dashboard (2026-12-12)
 
 Fullscreen scoped takeover reviews show the Host warning and a resource grid, distinguish removal from related resources, and default to Cancel. The approval gate still requires contiguous review after resize. Dashboard Overview scrolls and reports loss counters. Tags supports sortable headers, EPC-based row selection, Enter or double-click for local details, and TSV, CSV, HTML source or Markdown export of the filtered retained sample. The sample is bounded and may exclude tracked tags. Rows beginning with a table border are rejected locally at prompt submission.

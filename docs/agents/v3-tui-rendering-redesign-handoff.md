@@ -1,5 +1,9 @@
 # Codex handoff — TUI application-level rendering redesign
 
+## Rust UI verification 2026-12-12
+
+Implementation 7fcb402e475d1811a0e267f9961f508d0262936d supersedes the earlier Q30 baseline for local verification. See [catalog replay, screenshots, clipboard, R420 smoke check and remaining differences](../images/tui-q30/acceptance.md). Default local package is artifacts/llrp-tui/win-x64. No release or hardware freeze.
+
 ## V3 TUI — Q30 local rendering checkpoint (2026-12-12)
 
 Fast-forwarded feature/v3-tui to fa93a40. Verified implementation HEAD 18b0dc483805dcd167b894aa904855a61ad90326 after 33523ac, 3e12059 and b8b6720. This pass supersedes earlier presentation checkpoints. Fullscreen history uses command bands and typed cell tables. Dashboard overlays the console. Diagnostics retains a separate event stream and passive updates preserve focus. SDK and Host business sources unchanged.
