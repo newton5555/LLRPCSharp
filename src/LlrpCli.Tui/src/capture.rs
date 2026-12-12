@@ -81,3 +81,17 @@ mod tests{
         assert_eq!(state.request(false,now).unwrap()["action"],"stop");
     }
 }
+
+#[derive(Debug,Deserialize)]
+pub struct Decoded {
+    pub hex:String,
+    pub fields:Vec<Field>,
+    pub truncated:bool,
+}
+#[derive(Debug,Deserialize)]
+pub struct Field {
+    pub path:String,
+    #[serde(rename="type")]
+    pub kind:String,
+    pub value:Option<String>,
+}

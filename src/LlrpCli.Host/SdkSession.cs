@@ -1068,6 +1068,11 @@ internal sealed partial class SdkSession : IAsyncDisposable
                 try
                 {
                     var request = protocol.Parse(line, allowViews: true);
+                    if (request.Decode is { } hex)
+                    {
+                        Send(capture.Decode(hex));
+                        continue;
+                    }
                     if (request.Capture is { } action)
                     {
                         Send(capture.Read(action));

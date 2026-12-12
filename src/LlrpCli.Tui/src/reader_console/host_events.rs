@@ -23,7 +23,7 @@ impl ReaderConsole {
 
     pub(super) fn apply_host_event(&mut self,event:HostEvent,t:&mut Term)->Result<bool>{
         // Passive updates must never dismiss an observer and expose the draft to its keys.
-        let passive=matches!(&event,HostEvent::Capture(_)|HostEvent::TagView(_)|HostEvent::Inventory{..}|HostEvent::Frame{..}|HostEvent::Monitor{..})
+        let passive=matches!(&event,HostEvent::DecodedView(_)|HostEvent::Capture(_)|HostEvent::TagView(_)|HostEvent::Inventory{..}|HostEvent::Frame{..}|HostEvent::Monitor{..})
             ||matches!(&event,HostEvent::Result{id,..} if self.diagnostic==Some(*id));
         if self.viewing()&&!passive{self.leave_fullscreen(t)?;}
         if !self.ready && !matches!(event,HostEvent::Hello{..}){return Err("Host event before hello".into());}
@@ -47,6 +47,9 @@ impl ReaderConsole {
                 self.hints=self.composer.parameters.annotate_hints(&self.base_hints);
                 self.stats=if self.sdk {msg!(SdkIdle)} else {msg!(SimIdle)}.to_string();
                 if self.modal.question().is_some(){self.modal.close();}if let Some(p)=self.modal.palette_mut(){p.sync_operations(&self.commands,&self.hints,&self.composer.parameters.operations);}
+            }
+            HostEvent::DecodedView(view)=>{
+                if let Some(m)=self.live_monitor.as_mut(){m.receive_decoded(view);}
             }
             HostEvent::Capture(batch)=>self.capture.apply(batch,&mut self.diagnostic_log)?,
             HostEvent::TagView(page)=>{

@@ -77,6 +77,27 @@ internal sealed class WireCapture
         };
     }
 
+    // Decode only a selected frame on demand. This never submits a command,
+    // uses the frame's actual version and never re-encodes or transmits bytes.
+    public object Decode(string hex)
+    {
+        const int limit = 128;
+        try
+        {
+            var bytes = Convert.FromHexString(hex);
+            var header = LlrpCli.Commands.ProtocolCodecTools.DecodeExactHeader(bytes);
+            var message = registry.Value.DecodeMessage(bytes);
+            var tree = LlrpCli.PlanParameterTree.ProjectMessage(header.Version, message, null);
+            var fields = tree.Fields.Take(limit).Select(f => new { f.Path, f.Type, f.Value }).ToArray();
+            return new { type = "decoded_view", hex, fields, truncated = tree.Truncated || tree.Fields.Length > limit };
+        }
+        catch (Exception)
+        {
+            // Unknown or malformed frames must remain inspectable as raw bytes.
+            return new { type = "decoded_view", hex, fields = Array.Empty<object>(), truncated = false };
+        }
+    }
+
     public object Read(string action)
     {
         List<Entry> batch = new(16);

@@ -1,5 +1,9 @@
 # 当前状态
 
+## V3 TUI structured frame details (2026-12-13)
+
+Selected complete frames support local parameter inspection using the existing version-aware codec, capped at 128 fields. Loopback 1.0.1, 1.1 and 2.0 checks covered reader notifications, tag report parameters and malformed bytes. Additional Chinese UI coverage includes typed status codes, parameter kinds, inventory headings, field changes, and table feedback. Dashboard regression covers 10,000-row export and filtered selection across sizes.
+
 ## V3 TUI language switching (2026-12-12)
 
 Use /language to toggle or /language zh-CN and /language en-US to persist a choice. Precedence: --lang, LLRP_TUI_LANG, saved preference, English. LLRP_TUI_CONFIG_DIR isolates the preference file. Canonical SDK commands, options, protocol names, raw details and authorization phrases stay intact. Localized SDK catalog descriptions, control labels, Dashboard, review choices, common results and capture controls are in place. Earlier history retains its original language. Some Host prose, technical details and secondary prompts remain English. ConPTY verifies runtime switch, Chinese search, saved setting and launch override.

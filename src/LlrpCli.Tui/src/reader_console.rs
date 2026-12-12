@@ -274,6 +274,11 @@ impl ReaderConsole {
                 };
                 if self.apply_host_event(event,t)?{return Ok(());}
             }
+            if self.capture.available{
+                if let Some(hex)=self.live_monitor.as_mut().and_then(LiveMonitor::decode_request){
+                    send(input,json!({"view":"decode","hex":hex}))?;
+                }
+            }
             if let Some(query)=self.capture.request(self.live_monitor.as_ref().is_some_and(LiveMonitor::is_diagnostics),Instant::now()){
                 send(input,query)?;
             }

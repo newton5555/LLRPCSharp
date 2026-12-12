@@ -157,8 +157,8 @@ impl Transcript{
         let snapshot=log.semantic_at(log.index_of(*id)?)?;
         let (text,count)=fmt.export(snapshot.sections.get(*index)?)?;
         Some(if fmt.copy(&text){
-            format!("Copied {count} rows as {}",fmt.name())
-        }else{"System clipboard unavailable".into()})
+            msg!(CopiedRows,count,fmt.name())
+        }else{msg!(NoClipboard).into()})
     }
     pub fn draw(&mut self,log:&OutputLog,buf:&mut Buffer,area:Rect,theme:&Theme){
         self.buttons.clear();

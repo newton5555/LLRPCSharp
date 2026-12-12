@@ -218,7 +218,7 @@ impl ConfirmationCard{
             }
         }
         if strong{
-            let hint=if more{"Full phrase in preview above | /confirm; type manually"}else{msg!(ManualReview)};
+            let hint=if more{msg!(ManualPhrase)}else{msg!(ManualReview)};
             buf.set_string(c.x,c.bottom()-1,truncate_str(hint,c.width as usize),muted);
             return;
         }

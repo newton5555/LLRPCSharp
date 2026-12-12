@@ -166,8 +166,8 @@ impl OutputBlock{
                     for row in rows{
                         if row.len()!=3{for value in row{result.push(DetailRow{text:cell(value),role:Role::Plain});}continue;}
                         result.push(DetailRow{text:format!("Field: {}",cell(&row[0])),role:Role::Heading});
-                        result.push(DetailRow{text:format!("- Before: {}",cell(&row[1])),role:Role::Before});
-                        result.push(DetailRow{text:format!("+ After: {}",cell(&row[2])),role:Role::After});
+                        result.push(DetailRow{text:msg!(BeforeRow,cell(&row[1])),role:Role::Before});
+                        result.push(DetailRow{text:msg!(AfterRow,cell(&row[2])),role:Role::After});
                     }
                     result
                 },
@@ -207,8 +207,8 @@ impl OutputBlock{
                     for r in rows{
                         if r.len()!=3{for v in r{push(cell(v),Role::Plain);}continue;}
                         push(format!("Field: {}",cell(&r[0])),Role::Heading);
-                        push(format!("- Before: {}",cell(&r[1])),Role::Before);
-                        push(format!("+ After: {}",cell(&r[2])),Role::After);
+                        push(msg!(BeforeRow,cell(&r[1])),Role::Before);
+                        push(msg!(AfterRow,cell(&r[2])),Role::After);
                         push(String::new(),Role::Plain);
                     }
                 },
@@ -219,7 +219,7 @@ impl OutputBlock{
     }
 
 }
-pub(crate) fn diff_headers()->Vec<String>{["Field","Before","After"].into_iter().map(str::to_owned).collect()}
+pub(crate) fn diff_headers()->Vec<String>{[msg!(Field),msg!(Before),msg!(After)].into_iter().map(str::to_owned).collect()}
 fn row_bytes(rows:&Vec<Vec<String>>)->usize{
     use std::mem::size_of;
     rows.capacity().saturating_mul(size_of::<Vec<String>>())

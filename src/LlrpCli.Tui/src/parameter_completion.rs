@@ -108,16 +108,16 @@ impl ParameterCompletion{
         let mut values=Vec::<(String,String)>::new();
         let parameter=waiting.filter(|p|applies(p)).or_else(||(!prefix.starts_with("--")).then(||op.parameters.iter().find(|p|p.position==Some(positional)&&applies(p))).flatten());
         if let Some(p)=parameter{
-            let desc=format!("{}{}",p.kind,p.unit.as_ref().map_or(String::new(),|u|format!(" ({u})")));
+            let desc=format!("{}{}",crate::locale::parameter(&p.kind),p.unit.as_ref().map_or(String::new(),|u|format!(" ({u})")));
             values.extend(p.choices.iter().map(|v|(v.clone(),desc.clone())));
             if let Some((captured,items))=p.completion_source.as_ref().and_then(|source|self.cache.get(source)){
                 if captured.elapsed()<CACHE_TTL{
-                    values.extend(items.iter().map(|v|(v.clone(),format!("{desc} ? cached observation"))));
+                    values.extend(items.iter().map(|v|(v.clone(),msg!(Cached,desc))));
                 }
             }
         }else{
             values.extend(op.parameters.iter().filter(|p|p.position.is_none()&&applies(p)&&(p.repeatable||!seen.contains(p.name.as_str())))
-                .map(|p|(p.name.clone(),p.kind.clone())));
+                .map(|p|(p.name.clone(),crate::locale::parameter(&p.kind).to_owned())));
         }
         let mut unique=BTreeSet::new();
         let base=&text[..path.len()+1+start];

@@ -19,12 +19,12 @@ impl ReaderConsole {
         if !self.ready{self.composer.put(&text);self.dirty=true;return Ok(false);}
         // Some terminals deliver pasted table rows as independent Enter events.
         if text.trim_start().starts_with(['|','│','┃','┌','├','└']){
-            self.record(t,"Table row ignored. Paste a command to run it.",Color::Yellow)?;
+            self.record(t,msg!(IgnoreRow),Color::Yellow)?;
             self.dirty=true;return Ok(false);
         }
         if text.encode_utf16().count()>MAX_COMMAND_CHARS || text.chars().any(char::is_control){
             self.composer.put(&text);
-            self.record(t,"Command too long or contains control characters; draft retained.",Color::Red)?;
+            self.record(t,msg!(LongCommand),Color::Red)?;
             self.dirty=true;return Ok(false);
         }
         self.welcome_visible=false;
@@ -61,8 +61,8 @@ impl ReaderConsole {
         if text=="/confirm"{
             if let Some((draft,cursor))=self.confirmation_card.as_ref().and_then(|card|card.prepare()){
                 self.composer.put(&draft);self.composer.editor.set_cursor(cursor);
-                self.record(t,"Confirmation draft prepared; review and press Enter explicitly.",Color::Cyan)?;
-            }else{self.record(t,"No current confirmation preview; request a fresh preview.",Color::Cyan)?;}
+                self.record(t,msg!(ConfirmDraft),Color::Cyan)?;
+            }else{self.record(t,msg!(FreshPreview),Color::Cyan)?;}
             self.dirty=true;return Ok(false);
         }
         if text=="/dismiss-confirmation"{
@@ -71,7 +71,7 @@ impl ReaderConsole {
         if text=="/keys"{self.modal.open(Modal::Help(Default::default()),&mut self.composer);self.dirty=true;return Ok(false);}
         if text=="/tags"||text=="/tags write"{
             if !self.sdk||self.endpoint.is_empty()||self.inventory.sample.is_empty(){
-                self.record(t,"No connected SDK tag sample. Start inventory or observe tags first.",Color::Cyan)?;
+                self.record(t,msg!(NeedSample),Color::Cyan)?;
             }else{
                 let entries=self.inventory.sample.iter().map(|tag|grok_ui::palette::Entry{
                     command:tag.epc.clone(),description:format!("Ant {} | Reads {} | RSSI {} | {}",tag.antenna.map_or("-".into(),|v|v.to_string()),tag.reads,
@@ -98,7 +98,7 @@ impl ReaderConsole {
             self.composer.put(&draft);self.composer.editor.set_cursor(cursor);
             let stale=text.to_ascii_lowercase().contains("--confirm");
             if !stale{self.draft_context_changed=false;}
-            self.record(t,if stale{"Reader context changed. Remove the old confirmation and request a fresh preview."}else{"Reader context changed; review the draft and press Enter again to execute."},Color::Cyan)?;
+            self.record(t,if stale{msg!(StaleConfirm)}else{msg!(RefreshReader)},Color::Cyan)?;
             self.dirty=true;return Ok(false);
         }
         self.guidance=None;

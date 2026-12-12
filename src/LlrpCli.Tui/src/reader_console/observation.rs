@@ -124,16 +124,16 @@ impl ReaderConsole {
             MonitorAction::Close=>self.leave_fullscreen(t)?,
             MonitorAction::Export(format,text)=>{
                 let copied=format.copy(&text);
-                self.live_monitor.as_mut().unwrap().notice(if copied{"Filtered tags copied"}else{"System clipboard unavailable"});
+                self.live_monitor.as_mut().unwrap().notice(if copied{msg!(FilteredCopied)}else{msg!(NoClipboard)});
             },
             MonitorAction::Copy(epc)=>{
                 let copied=grok_ui::block_viewer::copy_system(&epc);
-                self.live_monitor.as_mut().unwrap().notice(if copied{"EPC copied to clipboard"}else{"System clipboard unavailable; EPC not copied"});
+                self.live_monitor.as_mut().unwrap().notice(if copied{msg!(EpcCopied)}else{msg!(NoEpcCopy)});
             },
             MonitorAction::Draft(draft)=>{
                 if !self.sdk||self.endpoint.is_empty(){self.live_monitor.as_mut().unwrap().notice(msg!(NeedReader));}
-                else if !self.composer.editor.text().is_empty(){self.live_monitor.as_mut().unwrap().notice("Existing draft preserved; clear it in prompt first");}
-                else if !self.pending.is_empty()||self.activity.is_some()||self.confirmation_card.is_some(){self.live_monitor.as_mut().unwrap().notice("Operation pending; draft unavailable");}
+                else if !self.composer.editor.text().is_empty(){self.live_monitor.as_mut().unwrap().notice(msg!(Preserved));}
+                else if !self.pending.is_empty()||self.activity.is_some()||self.confirmation_card.is_some(){self.live_monitor.as_mut().unwrap().notice(msg!(WaitBeforeDraft));}
                 else{
                     self.leave_fullscreen(t)?;
                     self.composer.put(&draft);self.editor_state=TextAreaState::default();

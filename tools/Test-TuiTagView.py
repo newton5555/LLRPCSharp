@@ -38,6 +38,13 @@ def run(tmp,port,version):
         def send(**fields):
             host.stdin.write(json.dumps(fields)+"\n")
             host.stdin.flush()
+        def decode(hex_text):
+            send(view="decode",hex=hex_text)
+            while True:
+                e=events.get(timeout=10)
+                if e["type"]=="decoded_view":
+                    assert e["hex"]==hex_text and len(e["fields"])<=128
+                    return e["fields"]
         def command(i,cmd):
             send(id=i,command=cmd)
             while True:
@@ -67,6 +74,9 @@ def run(tmp,port,version):
         command(1,f"reader connect 127.0.0.1 {port} --llrp {version}")
         frames=drain()
         assert any(f["direction"]=="RX" for f in frames)
+        first=next(f for f in frames if f["direction"]=="RX" and f["messageType"]==63)
+        assert decode(first["hex"])
+        assert not decode("00000000000000000000")
         old=frames[-1]["session"]
         print(version,"handshake",len(frames),flush=True)
         command(2,"inventory start")
@@ -79,7 +89,9 @@ def run(tmp,port,version):
         epoch,rev,n,rows=cut(e["epoch"],0)
         assert len(rows)==n>48
         frames=drain()
-        assert any(f["messageType"]==61 and f["direction"]=="RX" for f in frames)
+        report=next(f for f in frames if f["messageType"]==61 and f["direction"]=="RX")
+        fields=decode(report["hex"])
+        assert any("TagReportData" in f["path"] for f in fields),[f["path"] for f in fields[:10]]
         assert any(a["direction"]=="TX" and b["direction"]=="RX" and a["id"]==b["id"]
                    and a["id"] and a["session"]==b["session"] for a in frames for b in frames)
         assert not capture("stop")["active"]
@@ -112,20 +124,20 @@ if __name__=="__main__":
         sock.bind(("127.0.0.1",0))
         port=sock.getsockname()[1]
     for version in ("1.0.1","1.1","2.0"):
-      with tempfile.TemporaryDirectory() as tmp:
-        source=Path(tmp)/"fixture.json"
-        source.write_text(json.dumps(dict(schemaVersion=1,id="stress",tags=[
-            dict(epc=f"{i:024d}",tid=f"E2003412{i:016d}",peakRssi=-43,antennaId=1,channelIndex=1,userMemory=[0]*4)
-            for i in range(1,1025)])))
-        device=subprocess.Popen(["dotnet",str(VIRTUAL),"run","--llrp",version,"--listen","127.0.0.1","--port",str(port),"--data-source",str(source),"--max-tags-per-round","64","--interval-ms","100","--count","0"],cwd=tmp,stdout=subprocess.PIPE,text=True,encoding="utf8")
-        try:
-            if not any("listening on" in line and str(port) in line for line in device.stdout):
-                raise RuntimeError("virtual reader unavailable")
-            def drain():
-                for _ in device.stdout:
-                    pass
-            threading.Thread(target=drain,daemon=True).start()
-            run(Path(tmp),port,version)
-        finally:
-            device.kill()
-            device.wait()
+        with tempfile.TemporaryDirectory() as tmp:
+            source=Path(tmp)/"fixture.json"
+            source.write_text(json.dumps(dict(schemaVersion=1,id="stress",tags=[
+                dict(epc=f"{i:024d}",tid=f"E2003412{i:016d}",peakRssi=-43,antennaId=1,channelIndex=1,userMemory=[0]*4)
+                for i in range(1,1025)])))
+            device=subprocess.Popen(["dotnet",str(VIRTUAL),"run","--llrp",version,"--listen","127.0.0.1","--port",str(port),"--data-source",str(source),"--max-tags-per-round","64","--interval-ms","100","--count","0"],cwd=tmp,stdout=subprocess.PIPE,text=True,encoding="utf8")
+            try:
+                if not any("listening on" in line and str(port) in line for line in device.stdout):
+                    raise RuntimeError("virtual reader unavailable")
+                def drain():
+                    for _ in device.stdout:
+                        pass
+                threading.Thread(target=drain,daemon=True).start()
+                run(Path(tmp),port,version)
+            finally:
+                device.kill()
+                device.wait()

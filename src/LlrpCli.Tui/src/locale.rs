@@ -97,3 +97,35 @@ mod tests{
         assert_eq!(text_for(Language::English,Key::OverviewTab).width(),10);
     }
 }
+
+/// Only localize parameter metadata, never the token inserted by completion.
+pub fn parameter(kind:&str)->&str{
+    if !chinese(){return kind;}
+    match kind{
+        "authorization"=>"授权短语","boolean"=>"布尔值","choice"=>"选项","collection"=>"集合",
+        "confirmation"=>"确认令牌","datetime"=>"日期时间","enum"=>"枚举","file"=>"文件",
+        "flag"=>"开关","hex"=>"十六进制","host"=>"主机地址","multi-choice"=>"多选",
+        "operation-spec"=>"操作规范","tag-selector"=>"标签选择器","tree-path"=>"参数树路径",
+        "uint8"=>"8 位无符号整数","uint16"=>"16 位无符号整数","uint32"=>"32 位无符号整数",
+        "uint64"=>"64 位无符号整数","value"=>"值",_=>kind
+    }
+}
+
+/// Typed IPC state codes only. Never translate arbitrary field values or reader text.
+pub fn state(code:&str)->&str{
+    if !chinese(){return code;}
+    match code{
+        "Idle"|"idle"=>"空闲","Starting"=>"启动中","Inventorying"|"running"=>"盘点中",
+        "Stopping"=>"停止中","Accessing"=>"标签访问中","stopped"=>"已停止",
+        "HighLevelConfigured"=>"已配置","HighLevelRunning"=>"运行中",
+        "AttachedInventory"=>"已附加盘点","StateUnknown"|"Unknown"=>"未知",
+        "Stale"=>"已过期","Synchronized"=>"已同步","Managed"=>"SDK 托管",
+        "AttachedControl"=>"附加控制","ObservationOnly"=>"仅观察",
+        "Enabled"=>"启用","Disabled"=>"停用","Active"=>"活动","Inactive"=>"未活动",
+        "Running"=>"运行中","Stopped"=>"已停止","Completed"=>"已完成",
+        "dry_run"=>"预演","preview"=>"预览","applied"=>"已应用",
+        "success"|"succeeded"=>"成功","failed"=>"失败","cancelled"=>"已取消",
+        "confirmed"=>"已确认","sent"=>"已发送","validated"=>"已校验",
+        "Warning"=>"警告","Error"=>"错误","Info"=>"信息",_=>code,
+    }
+}

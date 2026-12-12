@@ -132,6 +132,8 @@ impl LiveMonitor{
         Self{tab:if tags_first{DashboardTab::Tags}else{DashboardTab::Overview},..Self::default()}
     }
     pub fn new_diagnostics()->Self{Self{diagnostics:true,diagnostic_direct:true,..Self::default()}}
+    pub fn receive_decoded(&mut self,view:crate::capture::Decoded){self.diagnostic_view.receive(view);}
+    pub fn decode_request(&mut self)->Option<String>{self.diagnostic_view.request()}
     pub fn is_diagnostics(&self)->bool{self.diagnostics}
     pub fn scroll(&mut self,delta:isize,tags:&[TagRow]){
         if self.diagnostics{self.diagnostic_view.scroll(delta);}
@@ -180,7 +182,8 @@ impl LiveMonitor{
                         return MonitorAction::Capture(c=='x');
                     },
                     KeyCode::Char('/') if usable&&!self.diagnostic_view.in_detail()=>self.event_edit=Some(self.event_filter.clone()),
-                    KeyCode::Enter if usable=>self.diagnostic_view.open_detail(),
+                    KeyCode::Char('t') if usable&&key.kind==KeyEventKind::Press=>self.diagnostic_view.toggle_fields(),
+                    KeyCode::Enter if usable&&!self.diagnostic_view.in_detail()=>self.diagnostic_view.open_detail(),
                     KeyCode::Char('y') if usable=>{
                         self.event_notice=Some(match self.diagnostic_view.copy_text(){
                             Some(text) if super::block_viewer::copy_system(text)=>msg!(LineCopied),
@@ -379,6 +382,7 @@ impl LiveMonitor{
         }
         let hint=if let Some(q)=&self.event_edit{msg!(FilterQuery,q=q)}
             else if let Some(msg)=self.event_notice{msg.to_owned()}
+            else if self.diagnostic_view.can_decode()&&ctx.capture.available{msg!(WireDetail).into()}
             else if self.diagnostic_view.in_detail(){msg!(DetailKeys).into()}
             else if ctx.capture.available{msg!(WireKeys).into()}
             else{"Up/Down select | PgUp/PgDn | End latest | Enter detail | / filter | y copy | Esc back".into()};
@@ -649,6 +653,25 @@ mod tests{
             assert!(data.contains("AABB01")&&!data.contains("AABB00"));
         }
         m.reset_epoch();assert!(m.records.is_empty()&&m.exports.is_empty());
+    }
+    #[test]fn complete_cut_export_uses_all_rows_and_retains_epc_on_resize(){
+        let tags=(0..10_000).map(|i|TagRow{epc:format!("AB{i:04}"),antenna:Some(1),reads:i,rssi:None}).collect::<Vec<_>>();
+        let mut m=LiveMonitor::new_dashboard(true);
+        m.tag_revision=Some((1,10_000));
+        let paint=|m:&mut LiveMonitor,area|m.draw(&mut Buffer::empty(area),area,&Theme::groknight(),true,"",None,&tags,&RateTrend::default(),false);
+        let area=Rect::new(0,0,88,24);
+        paint(&mut m,area);
+        let r=m.exports[0].0;
+        let MonitorAction::Export(_,data)=m.click(area,r.x,r.y,&tags) else{panic!()};
+        assert_eq!(data.lines().count(),10_001);
+        assert!(data.lines().nth(1).unwrap().starts_with("AB9999"));
+        m.selected=Some("AB9869".into());m.filter="AB98".into();
+        paint(&mut m,Rect::new(0,0,46,16));
+        assert_eq!(m.painted.as_deref(),Some("AB9869"));
+        let r=m.exports[0].0;
+        let MonitorAction::Export(_,data)=m.click(area,r.x,r.y,&tags) else{panic!()};
+        assert_eq!(data.lines().count(),101);
+        assert!(!data.contains("AB9999"));
     }
     #[test]fn dashboard_tabs_isolate_tag_actions(){
         use crossterm::event::{KeyCode,KeyEvent,KeyModifiers};

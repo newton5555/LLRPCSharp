@@ -10,7 +10,7 @@ internal sealed class HostProtocol
     private long lastId;
 
     internal sealed record TagQuery(long Epoch, long After);
-    internal sealed record Request(long Id, string? Command, bool IsCancel, TagQuery? Tags = null, string? Capture = null);
+    internal sealed record Request(long Id, string? Command, bool IsCancel, TagQuery? Tags = null, string? Capture = null, string? Decode = null);
     internal sealed record StatusData(string Kind, bool Simulated, bool Connected, string Endpoint,
         string Inventory, bool Frames, ReaderStatusSnapshot? Reader = null);
 
@@ -52,6 +52,13 @@ internal sealed class HostProtocol
             action.GetString() is "start" or "stop" or "poll" or "clear")
         {
             return new(0, null, false, Capture: action.GetString());
+        }
+        if (allowViews && fields.Length == 2 && root.TryGetProperty("view", out var local) &&
+            local.GetString() == "decode" && root.TryGetProperty("hex", out var raw) &&
+            raw.GetString() is { Length: >= 20 and <= 8192 } hex && hex.Length % 2 == 0 &&
+            hex.All(char.IsAsciiHexDigit))
+        {
+            return new(0, null, false, Decode: hex);
         }
         if (fields.Length == 1 && root.TryGetProperty("cancel", out var cancel) &&
             cancel.TryGetInt64(out long target) && target > 0)

@@ -29,14 +29,15 @@ impl ResultData {
     }
     /// Preserve the semantic sections before choosing a terminal width.
     pub fn output_block(&self)->crate::result_layout::OutputBlock{
+        use crate::locale::state as local_state;
         use crate::result_layout::Column::{Text as Txt,Number as Num,Epc,Reads,ResourceId};
         use crate::result_layout::{OutputBlock,Role};
         let mut b=OutputBlock::default();
         let value=|v:Option<String>|v.unwrap_or_else(||"-".into());
         let resource_table=|b:&mut OutputBlock,items:&[ExpertResourceRow]|{
             b.typed_table(&[Txt,ResourceId,Txt,Num,Txt],&[msg!(Resource),"ID",msg!(State),msg!(TargetRo),msg!(Managed)],items.iter().map(|r|vec![
-                r.resource_type.clone(),r.id.to_string(),r.state.clone(),value(r.ro_spec_id.map(|n|n.to_string())),
-                if r.managed_or_reserved{"yes"}else{"no"}.into()]).collect());
+                r.resource_type.clone(),r.id.to_string(),local_state(&r.state).to_owned(),value(r.ro_spec_id.map(|n|n.to_string())),
+                if r.managed_or_reserved{msg!(YesSmall)}else{msg!(NoSmall)}.into()]).collect());
         };
         match self{
             Self::Status{simulated,connected,endpoint,inventory,frames}=>{
@@ -45,7 +46,7 @@ impl ResultData {
                     vec![msg!(Mode).into(),if *simulated{msg!(SimMode)}else{"SDK"}.into()],
                     vec![msg!(Connection).into(),if *simulated{msg!(NoDevice)}else if *connected{msg!(Connected)}else{msg!(Offline)}.into()],
                     vec![msg!(Reader).into(),if endpoint.is_empty(){"-".into()}else{endpoint.clone()}],
-                    vec![msg!(Inventory).into(),inventory.clone()],
+                    vec![msg!(Inventory).into(),local_state(&inventory).to_owned()],
                     vec![msg!(Observe).into(),if *frames{msg!(On)}else{msg!(Off)}.into()],
                 ]);
                 b.preserve_original(self.status_text());
@@ -64,9 +65,9 @@ impl ResultData {
                     vec![msg!(MaxFilters).into(),value(c.resource_limits.max_select_filters.map(|v|v.to_string()))],
                     vec![msg!(Additional).into(),c.additional_parameter_count.to_string()],
                 ]);
-                b.text(format!("TX power {}  |  RX sensitivity {}  |  Frequencies {}",
+                b.text(msg!(CapBins,
                     c.tx_powers.len(),c.rx_sensitivities.len(),c.tx_frequencies.len()));
-                b.text(format!("RF modes {}  |  Hop tables {}",c.rf_modes.len(),c.hop_tables.len()));
+                b.text(msg!(RfBins,c.rf_modes.len(),c.hop_tables.len()));
                 b.preview_end=Some(b.sections.len());
                 for (title,headers,rows) in [
                     (msg!(TxPower),vec![msg!(Index),msg!(Power)],c.tx_powers.iter().map(|v|vec![v.index.to_string(),format!("{:.2}",v.transmit_power_dbm)]).collect::<Vec<_>>()),
@@ -78,14 +79,14 @@ impl ResultData {
                     if rows.is_empty(){b.text(msg!(NotReported));}else{b.typed_table(if headers.len()==1{&[Num]}else{&[Num,Num]},&headers,rows);}
                 }
                 for hop in &c.hop_tables{
-                    b.styled(Role::Heading,format!("Hop table {}",hop.hop_table_id));
+                    b.styled(Role::Heading,msg!(Hop,hop.hop_table_id));
                     b.typed_table(&[Num],&[msg!(Frequency)],hop.frequencies.iter().map(|v|vec![format!("{:.3}",*v as f64/1000.0)]).collect());
                 }
                 b.preserve_original(self.status_text());
             },
             Self::GpioPorts{direction,captured_at_utc,ports}=>{
                 b.styled(Role::Heading,format!("GPIO {direction} ports"));
-                b.text(format!("Captured: {captured_at_utc}"));
+                b.text(msg!(Captured,captured_at_utc));
                 if ports.is_empty(){b.text(msg!(NoPorts));}
                 b.typed_table(&[Num,Txt,Txt],&[msg!(Port),msg!(State),msg!(Configured)],ports.iter().map(|p|{
                     let state=p.state.as_bool().map_or_else(||p.state.as_str().unwrap_or(msg!(Unknown)),|v|if v{msg!(On)}else{msg!(Off)});
@@ -95,7 +96,7 @@ impl ResultData {
             },
             Self::ConfigurationRead{settings,captured_at_utc,antennas,gpis,vendor_status_keys,vendor_parameters}=>{
                 b.styled(Role::Heading,msg!(ReaderConfig));
-                b.text(format!("Captured: {captured_at_utc}"));
+                b.text(msg!(Captured,captured_at_utc));
                 b.properties(vec![
                     vec![msg!(ObservedAnt).into(),antennas.len().to_string()],
                     vec![msg!(GpiEntries).into(),gpis.len().to_string()],
@@ -121,25 +122,25 @@ impl ResultData {
                 b.preserve_original(self.status_text());
             },
             Self::ConfigurationField{field,value}=>{
-                b.styled(Role::Heading,format!("Configuration: {field}"));
+                b.styled(Role::Heading,msg!(ConfigField,field));
                 b.properties(json_properties(value));
                 b.preserve_original(self.status_text());
             },
             Self::ExpertResources{resource,total,items,observed_state}=>{
-                b.styled(Role::Heading,format!("{resource}: {total} item(s) | Observation: {observed_state}"));
+                b.styled(Role::Heading,msg!(ResourceCount,resource,total,local_state(observed_state)));
                 resource_table(&mut b,items);
                 if items.len()<*total{b.styled(Role::Warning,msg!(Truncated));}
             },
             Self::ExpertReview{pending,review_required,observed_state,ro_specs,access_specs,message}=>{
-                b.text(message.clone());b.styled(if *review_required{Role::Warning}else{Role::Plain},format!("Review required: {} | Observation: {observed_state}",if *review_required{"yes"}else{"no"}));
-                if let Some(p)=pending{b.text(format!("Previous action: {} {} {}",p.resource,p.id,p.action));}
+                b.text(message.clone());b.styled(if *review_required{Role::Warning}else{Role::Plain},msg!(NeedsReviewState,if *review_required{msg!(YesSmall)}else{msg!(NoSmall)},local_state(observed_state)));
+                if let Some(p)=pending{b.text(msg!(LastAction,p.resource,p.id,p.action));}
                 for list in [ro_specs,access_specs]{
-                    b.styled(Role::Heading,format!("{}: {} item(s)",list.resource,list.total));resource_table(&mut b,&list.items);
+                    b.styled(Role::Heading,msg!(Items,list.resource,list.total));resource_table(&mut b,&list.items);
                     if list.items.len()<list.total{b.styled(Role::Warning,msg!(Truncated));}
                 }
             },
             Self::TagTargets{total,candidates,live}=>{
-                b.styled(Role::Heading,format!("Observed tag candidates: {total} | Live: {} | Uniqueness not proven; explicit target required",if *live{"yes"}else{"no"}));
+                b.styled(Role::Heading,msg!(TagCands,total,if *live{msg!(YesSmall)}else{msg!(NoSmall)}));
                 if !candidates.is_empty() && candidates.iter().all(|r|r.selector.strip_prefix("epc:")==Some(r.epc.as_str())){
                     b.typed_table(&[Txt,Num,Reads,Num],&[msg!(Selector),msg!(Ant),msg!(Reads),"RSSI"],candidates.iter().map(|r|vec![
                         r.selector.clone(),value(r.antenna.map(|n|n.to_string())),r.reads.to_string(),value(r.rssi.map(|n|n.to_string()))]).collect());
@@ -150,17 +151,29 @@ impl ResultData {
                 }
                 if candidates.len()<*total{b.styled(Role::Warning,msg!(Candidates));}
             },
-            Self::InventoryIntent{intent,applied,pending,is_valid,diagnostics,..}=>{
+            Self::InventoryIntent{action,intent,applied,pending,is_valid,diagnostics,..}=>{
                 use crate::locale::{tr,Key};
                 let original=self.status_text();
-                b.styled(Role::Heading,original.lines().next().unwrap_or(msg!(Intent)));
+                let heading=if crate::locale::chinese(){match action.as_str(){
+                    "inventory.set"=>"盘点参数已修改",
+                    "inventory.prepare"=>"盘点资源已准备",
+                    "inventory.start"=>"已开始盘点",
+                    "inventory.restart"=>"已重新开始盘点",
+                    "inventory.reset"=>"盘点参数已重置",
+                    "inventory.clear"=>"已清除托管盘点资源，保留本地参数",
+                    "inventory.load"=>"已加载盘点参数",
+                    "inventory.save"=>"已保存盘点参数",
+                    "inventory.validate"=>"盘点参数校验",
+                    _=>msg!(Intent),
+                }}else{original.lines().next().unwrap_or(msg!(Intent))};
+                b.styled(Role::Heading,heading);
                 b.styled(if *pending{Role::Warning}else{Role::Plain},format!("{}: {}",tr(Key::PendingChangesLabel),if *pending{tr(Key::Yes)}else{tr(Key::No)}));
                 if let Some(valid)=is_valid{b.styled(if *valid{Role::Plain}else{Role::Error},format!("{}: {}",tr(Key::Valid),if *valid{tr(Key::Yes)}else{tr(Key::No)}));}
                 if let Some(diagnostics)=diagnostics{
                     for item in diagnostics{b.styled(diagnostic_role(item),item.render());}
                 }
                 let basic=|i:&InventoryIntent|vec![
-                    if i.antenna_ids==[0]{"all".into()}else{i.antenna_ids.iter().map(u16::to_string).collect::<Vec<_>>().join(",")},
+                    if i.antenna_ids==[0]{msg!(AllAnt).into()}else{i.antenna_ids.iter().map(u16::to_string).collect::<Vec<_>>().join(",")},
                     i.session.to_string(),i.tag_population_estimate.to_string(),i.mode_index.to_string(),i.tari.to_string(),
                     i.report_every_n_tags.to_string(),i.priority.to_string()];
                 let current=basic(intent);
@@ -196,17 +209,17 @@ impl ResultData {
                 b.styled(Role::Heading,tr(Key::InventoryStatus));
                 if *pending{b.styled(Role::Warning,tr(Key::PendingChanges));}
                 b.properties(vec![
-                    vec![tr(Key::Operation).into(),status.operation_state.clone()],
-                    vec![tr(Key::ResourceMode).into(),status.resource_mode.clone()],
-                    vec![tr(Key::Observation).into(),status.observed_state.clone()],
+                    vec![tr(Key::Operation).into(),local_state(&status.operation_state).to_owned()],
+                    vec![tr(Key::ResourceMode).into(),local_state(&status.resource_mode).to_owned()],
+                    vec![tr(Key::Observation).into(),local_state(&status.observed_state).to_owned()],
                     vec![tr(Key::ForeignResources).into(),flag(status.has_foreign_resources).into()],
                     vec![tr(Key::AppliedGraph).into(),claim.into()],
                     vec!["ROSpec ID".into(),status.applied_ro_spec_id.map_or_else(||tr(Key::None).into(),|n|n.to_string())],
-                    vec![tr(Key::ObservedState).into(),observed_managed_state.as_deref().unwrap_or(tr(Key::Unknown)).into()],
-                    vec![tr(Key::SessionState).into(),session_state.as_deref().unwrap_or(tr(Key::None)).into()],
+                    vec![tr(Key::ObservedState).into(),observed_managed_state.as_deref().map(local_state).unwrap_or(tr(Key::Unknown)).into()],
+                    vec![tr(Key::SessionState).into(),session_state.as_deref().map(local_state).unwrap_or(tr(Key::None)).into()],
                     vec![tr(Key::Completed).into(),flag(*session_completed).into()],
                     vec![tr(Key::DroppedReports).into(),dropped_reports.map_or_else(||tr(Key::Unknown).into(),|n|n.to_string())],
-                    vec![tr(Key::SessionMode).into(),session_mode.as_deref().unwrap_or(tr(Key::None)).into()],
+                    vec![tr(Key::SessionMode).into(),session_mode.as_deref().map(local_state).unwrap_or(tr(Key::None)).into()],
                     vec![tr(Key::SessionRospec).into(),session_ro_spec_id.map_or_else(||tr(Key::None).into(),|n|n.to_string())],
                     vec![tr(Key::PendingChangesLabel).into(),flag(Some(*pending)).into()],
                 ]);
@@ -233,8 +246,8 @@ impl ResultData {
                 for d in diagnostics{b.styled(diagnostic_role(d),d.render());}
                 if let Some(token)=confirmation{
                     b.styled(Role::Warning,msg!(FullWrite));
-                    b.text(format!("Current: {}",serde_json::to_string(before).unwrap_or_default()));
-                    b.text(format!("Candidate: {}",serde_json::to_string(candidate).unwrap_or_default()));
+                    b.text(msg!(Current,serde_json::to_string(before).unwrap_or_default()));
+                    b.text(msg!(Candidate,serde_json::to_string(candidate).unwrap_or_default()));
                     b.text(format!("Confirmation: --confirm {token}"));
                 }
                 if let Some(actual)=readback{
@@ -245,12 +258,12 @@ impl ResultData {
                 }
             },
             Self::ProtocolFrame{frame:f}=>{
-                b.styled(Role::Heading,format!("Protocol {} | ID {}",f.action,f.message_id));
+                b.styled(Role::Heading,msg!(ProtocolId,f.action,f.message_id));
                 b.text(f.message.clone());
                 b.typed_table(&[Txt,Txt,Txt,Num,Num,Txt],presentation::FRAME_COLUMNS,vec![presentation::frame_row("LLRP",f)]);
-                if let Some(exact)=f.exact_roundtrip{b.styled(if exact{Role::Plain}else{Role::Warning},format!("Exact roundtrip: {}",if exact{"yes"}else{"no"}));}
+                if let Some(exact)=f.exact_roundtrip{b.styled(if exact{Role::Plain}else{Role::Warning},msg!(Roundtrip,if exact{msg!(YesSmall)}else{msg!(NoSmall)}));}
                 if f.truncated{b.styled(Role::Warning,msg!(ShortTree));}
-                if !f.fields.is_empty(){b.text(format!("{} fields | t tree in details",f.fields.len()));}
+                if !f.fields.is_empty(){b.text(msg!(TreeFields,f.fields.len()));}
                 b.preview_end=Some(b.sections.len());
                 b.styled(Role::Heading,msg!(FrameBytes));
                 presentation::hex(&mut b,&f.raw_hex);
@@ -259,7 +272,7 @@ impl ResultData {
                 b.preserve_original(self.status_text());
             },
             Self::ProtocolOnline{exchange:e} if e.confirmation.is_none()=>{
-                b.styled(Role::Heading,format!("Protocol {}: {}",e.action,e.outcome));
+                b.styled(Role::Heading,msg!(ProtocolAction,e.action,local_state(&e.outcome)));
                 b.text(e.message.clone());
                 let mut rows=vec![presentation::frame_row("TX",&e.request)];
                 if let Some(r)=&e.response{
@@ -268,8 +281,8 @@ impl ResultData {
                 }
                 b.typed_table(&[Txt,Txt,Txt,Num,Num,Txt],presentation::FRAME_COLUMNS,rows);
                 if let Some(status)=&e.status{b.text(format!("LLRPStatus: {} ({}) {}",status.name,status.code,status.description));}
-                if let Some(risk)=&e.risk{b.styled(Role::Warning,format!("Risk: {risk}"));}
-                b.text(format!("Observation: {}",e.observation));
+                if let Some(risk)=&e.risk{b.styled(Role::Warning,msg!(Risk,risk));}
+                b.text(msg!(ObservationValue,e.observation));
                 if e.review_required{b.styled(Role::Warning,msg!(ReviewResources));}
                 b.preview_end=Some(b.sections.len());
                 for (label,frame) in [("TX",Some(&e.request)),("RX",e.response.as_ref())]{
@@ -282,19 +295,19 @@ impl ResultData {
                 b.preserve_original(self.status_text());
             },
             Self::ProtocolOnline{exchange:e}=>{
-                b.styled(Role::Heading,format!("Protocol {}: {}",e.action,e.outcome));
+                b.styled(Role::Heading,msg!(ProtocolAction,e.action,local_state(&e.outcome)));
                 b.text(e.message.clone());
-                b.styled(Role::Heading,format!("TX | Type {} | ID {} | {} bytes",e.request.message_type,e.request.message_id,e.request.message_length));
+                b.styled(Role::Heading,msg!(TxId,e.request.message_type,e.request.message_id,e.request.message_length));
                 b.styled(Role::Payload,format!("TX hex: {}",e.request.raw_hex));
                 if let Some(r)=&e.response{
-                    b.styled(Role::Heading,format!("RX ({}) | Type {} | ID {} | {} bytes",if e.response_exact{"exact"}else{"re-encoded"},r.message_type,r.message_id,r.message_length));
+                    b.styled(Role::Heading,msg!(RxId,if e.response_exact{"exact"}else{"re-encoded"},r.message_type,r.message_id,r.message_length));
                     b.styled(Role::Payload,format!("RX hex: {}",r.raw_hex));
                     for f in &r.fields{if let Some(v)=&f.value{b.text(format!("{} = {}",f.path,v));}}
                 }
-                if let Some(risk)=&e.risk{b.styled(Role::Warning,format!("Risk: {risk}"));}
+                if let Some(risk)=&e.risk{b.styled(Role::Warning,msg!(Risk,risk));}
                 if let Some(c)=&e.confirmation{b.styled(Role::Warning,if let Some(a)=&e.authorization{format!("Strong confirmation: --authorize \"{a}\" --confirm {c}")}else{format!("Confirmation: --confirm {c}")});}
                 if let Some(status)=&e.status{b.styled(Role::Heading,format!("LLRPStatus: {} ({}) {}",status.name,status.code,status.description));}
-                b.text(format!("Observation: {}",e.observation));
+                b.text(msg!(ObservationValue,e.observation));
                 if e.review_required{b.styled(Role::Warning,msg!(ReviewResources));}
             },
             Self::TagRead{read}=>{
@@ -320,13 +333,13 @@ impl ResultData {
                 b.preserve_original(self.status_text());
             },
             Self::SettingsValidation{action,is_valid,diagnostics}=>{
-                b.styled(if *is_valid{Role::Heading}else{Role::Error},format!("{} validation: {}",action,if *is_valid{"valid"}else{"failed"}));
+                b.styled(if *is_valid{Role::Heading}else{Role::Error},msg!(Validation,action,if *is_valid{msg!(ValidStatus)}else{msg!(FailStatus)}));
                 b.table(&[msg!(Severity),msg!(Code),msg!(Field),msg!(Reason)],diagnostics.iter().map(|d|vec![
-                    d.severity.clone(),d.code.clone(),d.path.clone(),d.message.clone()]).collect());
+                    local_state(&d.severity).to_owned(),d.code.clone(),d.path.clone(),d.message.clone()]).collect());
                 b.preserve_original(self.status_text());
             },
             Self::TagMutation{mutation:m} if m.authorization.is_none()=>{
-                b.styled(Role::Heading,format!("Tag {}: {}",m.action,m.outcome));
+                b.styled(Role::Heading,msg!(TagAction,m.action,local_state(&m.outcome)));
                 b.text(m.message.clone());
                 let mut target=vec![
                     vec![msg!(Target).into(),m.selector.clone()],
@@ -339,15 +352,15 @@ impl ResultData {
                 b.typed_table(&[Num,Txt,Txt],&[msg!(Index),msg!(Operation),msg!(Payload)],m.requested.iter().map(|op|vec![
                     op.index.to_string(),op.operation.clone(),op.payload.clone()]).collect());
                 if m.confirmation.is_some()||m.outcome=="dry_run"{
-                    b.styled(Role::Warning,format!("Expected operations: {}",m.expected_count));
+                    b.styled(Role::Warning,msg!(Expected,m.expected_count));
                 }else if m.expected_count>0 || !m.results.is_empty(){
-                    b.styled(Role::Heading,format!("Results: {}/{}",m.results.len(),m.expected_count));
+                    b.styled(Role::Heading,msg!(ResultCount,m.results.len(),m.expected_count));
                 }
                 b.typed_table(&[Num,Txt,Txt,Num,Num,Txt],&["OpSpec ID",msg!(Status),msg!(ReadHex),msg!(Words),msg!(Written),msg!(Error)],m.results.iter().map(|op|vec![
                     op.op_spec_id.to_string(),if op.success{msg!(Success)}else{msg!(Failed)}.into(),
                     format!("{}{}",op.read_data_hex,if op.truncated{" [truncated]"}else{""}),
                     op.total_words.to_string(),value(op.words_written.map(|n|n.to_string())),value(op.error.clone())]).collect());
-                if let Some(risk)=&m.risk{b.styled(Role::Warning,format!("Risk: {risk}"));}
+                if let Some(risk)=&m.risk{b.styled(Role::Warning,msg!(Risk,risk));}
                 if m.review_required{b.styled(Role::Warning,msg!(ReviewTag));}
                 b.preserve_original(self.status_text());
             },
@@ -356,7 +369,7 @@ impl ResultData {
                 if *truncated{b.styled(Role::Warning,msg!(Subtree));}
                 for (index,line) in tree_lines(fields).into_iter().enumerate(){
                     if index==6{
-                        b.text(format!("6 / {} fields",fields.len()));
+                        b.text(msg!(SixFields,fields.len()));
                         b.preview_end=Some(b.sections.len());
                     }
                     b.text(line);
@@ -368,7 +381,7 @@ impl ResultData {
                 if *truncated{b.styled(Role::Warning,msg!(ShortTree));}
                 for (index,line) in tree_lines(fields).into_iter().enumerate(){
                     if index==6{
-                        b.text(format!("6 / {} fields",fields.len()));
+                        b.text(msg!(SixFields,fields.len()));
                         b.preview_end=Some(b.sections.len());
                     }
                     b.text(line);
@@ -377,30 +390,30 @@ impl ResultData {
             },
             Self::GpioMutation{outcome,port,requested,before,readback,confirmation,message}=>{
                 let state=|v:Option<bool>|v.map_or(msg!(NotReported),|b|if b{msg!(On)}else{msg!(Off)});
-                b.styled(Role::Heading,format!("gpo.set: {outcome}"));
+                b.styled(Role::Heading,format!("gpo.set: {}",local_state(outcome)));
                 b.text(message.clone());
                 b.diff(vec![vec![format!("Port {port}"),state(*before).into(),state(Some(*requested)).into()]]);
                 if let Some(token)=confirmation{b.styled(Role::Warning,format!("Confirmation: --confirm {token}"));}
-                if readback.is_some(){b.text(format!("Readback: {}",state(*readback)));}
+                if readback.is_some(){b.text(msg!(ReadbackValue,state(*readback)));}
                 b.preserve_original(self.status_text());
             },
             Self::Plan{action,message,plan}=>{
                 b.styled(Role::Heading,format!("{action}: {message}"));
                 b.properties(vec![
                     vec![msg!(Operation).into(),plan.operation_state.clone()],
-                    vec![msg!(Deployment).into(),if plan.confirmed_deployment{"yes"}else{"no"}.into()],
+                    vec![msg!(Deployment).into(),if plan.confirmed_deployment{msg!(YesSmall)}else{msg!(NoSmall)}.into()],
                     vec![msg!(Authority).into(),value(plan.authority.clone())],
                     vec![msg!(AppliedRo).into(),value(plan.applied_ro_spec_id.map(|id|id.to_string()))],
                     vec![msg!(Lifetime).into(),value(plan.lifetime.clone())],
                 ]);
                 if let Some(d)=&plan.definition{
-                    b.styled(Role::Heading,format!("Local Plan: {} | {} | {} AccessSpecs",d.protocol_version,d.ro_spec_type,d.access_spec_count));
+                    b.styled(Role::Heading,msg!(LocalPlan,d.protocol_version,d.ro_spec_type,d.access_spec_count));
                     if action=="plan.show"{
                         b.preview_end=Some(b.sections.len());
                         b.styled(Role::Heading,msg!(RospecBytes));
                         presentation::hex(&mut b,&d.ro_spec_hex);
                         for (n,h) in d.access_spec_hex.iter().enumerate(){
-                            b.styled(Role::Heading,format!("AccessSpec {} bytes",n+1));
+                            b.styled(Role::Heading,msg!(AccessSize,n+1));
                             presentation::hex(&mut b,h);
                         }
                     }
@@ -423,7 +436,7 @@ impl ResultData {
                 b.text(message.clone());
                 b.properties(vec![
                     vec![msg!(SessionMode).into(),mode.clone()],vec![msg!(State).into(),state.clone()],
-                    vec![msg!(Completed).into(),if *completed{"yes"}else{"no"}.into()],
+                    vec![msg!(Completed).into(),if *completed{msg!(YesSmall)}else{msg!(NoSmall)}.into()],
                 ]);
                 b.preserve_original(self.status_text());
             },
@@ -448,7 +461,7 @@ impl ResultData {
                 b.preserve_original(self.status_text());
             },
             Self::BulkDeletion{deletion:d} if d.authorization.is_none()=>{
-                b.styled(Role::Heading,format!("All standard resources: {}",d.outcome));
+                b.styled(Role::Heading,msg!(ResourcesAll,local_state(&d.outcome)));
                 b.text(d.message.clone());
                 resource_table(&mut b,&d.resources);
                 if d.review_required{b.styled(Role::Warning,msg!(ReviewResources));}
@@ -470,7 +483,7 @@ impl ResultData {
         match self{
             Self::Capabilities{capabilities}=>capabilities.render(),
             Self::ExpertResources{resource,total,items,observed_state}=>{
-                let mut rows=vec![format!("{resource}: {total} item(s) | Observation: {observed_state}")];
+                let mut rows=vec![format!("{}: {} item(s) | Observation: {}",resource,total,observed_state)];
                 for item in items{
                     let target=item.ro_spec_id.map_or_else(String::new,|id|format!(" | ROSpec {id}"));
                     rows.push(format!("{} {}: {}{}{}",item.resource_type,item.id,item.state,target,if item.managed_or_reserved{" | managed/reserved"}else{""}));
@@ -479,7 +492,7 @@ impl ResultData {
                 rows.join("\n")
             },
             Self::ExpertReview{pending,review_required,observed_state,ro_specs,access_specs,message}=>{
-                let mut rows=vec![message.clone(),format!("Review required: {} | Observation: {observed_state}",if *review_required{"yes"}else{"no"})];
+                let mut rows=vec![message.clone(),format!("Review required: {} | Observation: {}",if *review_required{"yes"}else{"no"},observed_state)];
                 if let Some(p)=pending{rows.push(format!("Previous action: {} {} {}",p.resource,p.id,p.action));}
                 for list in [ro_specs,access_specs]{
                     rows.push(format!("{}: {} item(s)",list.resource,list.total));
@@ -492,7 +505,7 @@ impl ResultData {
                 rows.join("\n")
             },
             Self::TagTargets{total,candidates,live}=>{
-                let mut rows=vec![format!("Observed tag candidates: {total} | Live: {} | Uniqueness not proven; explicit target required",if *live{"yes"}else{"no"})];
+                let mut rows=vec![format!("Observed tag candidates: {} | Live: {} | Uniqueness not proven; explicit target required",total,if *live{"yes"}else{"no"})];
                 for tag in candidates{
                     rows.push(format!("{} | EPC: {} | Antenna: {} | Reads: {} | RSSI: {}",tag.selector,tag.epc,tag.antenna.map_or_else(||"-".into(),|v|v.to_string()),tag.reads,tag.rssi.map_or_else(||"-".into(),|v|v.to_string())));
                 }
@@ -508,7 +521,7 @@ impl ResultData {
                     rows.push(format!("OpSpec {}: {} | Read: {} ({} words) | Written: {}{}",op.op_spec_id,if op.success{"SUCCESS"}else{"FAILED"},op.read_data_hex,op.total_words,op.words_written.map_or_else(||"-".into(),|v|v.to_string()),if op.truncated{" [truncated]"}else{""}));
                     if let Some(error)=&op.error{rows.push(format!("Error: {error}"));}
                 }
-                if let Some(risk)=&m.risk{rows.push(format!("Risk: {risk}"));}
+                if let Some(risk)=&m.risk{rows.push(format!("Risk: {}",risk));}
                 if let Some(c)=&m.confirmation{
                     rows.push(if let Some(a)=&m.authorization{format!("Strong confirmation: --authorize \"{a}\" --confirm {c}")}else{format!("Confirmation: --confirm {c}")});
                 }
@@ -524,7 +537,7 @@ impl ResultData {
                     rows.push(format!("RX hex: {}",r.raw_hex));
                     for f in &r.fields{if let Some(v)=&f.value{rows.push(format!("{} = {}",f.path,v));}}
                 }
-                if let Some(risk)=&e.risk{rows.push(format!("Risk: {risk}"));}
+                if let Some(risk)=&e.risk{rows.push(format!("Risk: {}",risk));}
                 if let Some(c)=&e.confirmation{rows.push(if let Some(a)=&e.authorization{format!("Strong confirmation: --authorize \"{a}\" --confirm {c}")}else{format!("Confirmation: --confirm {c}")});}
                 if let Some(status)=&e.status{rows.push(format!("LLRPStatus: {} ({}) {}",status.name,status.code,status.description));}
                 rows.push(format!("Observation: {}",e.observation));
@@ -633,7 +646,7 @@ impl ResultData {
             Self::ConfigurationField{field,value}=>format!("Configuration: {field}\n{}",serde_json::to_string_pretty(value).unwrap_or_default()),
             Self::ConfigurationSaved{file}=>format!("Configuration saved: {file}"),
             Self::GpioPorts{direction,captured_at_utc,ports}=>{
-                let mut rows=vec![format!("GPIO {direction} ports"),format!("Captured: {captured_at_utc}")];
+                let mut rows=vec![format!("GPIO {direction} ports"),format!("Captured: {}",captured_at_utc)];
                 if ports.is_empty(){rows.push("No ports reported; hardware availability unknown.".into());}
                 for p in ports{
                     let state=p.state.as_bool().map_or_else(||p.state.as_str().unwrap_or("Unknown"),|v|if v{"On"}else{"Off"});

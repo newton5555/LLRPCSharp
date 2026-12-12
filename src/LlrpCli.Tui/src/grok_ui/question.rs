@@ -24,7 +24,7 @@ impl Question{
         let choices=p.choices;
         if choices.is_empty()&&!numeric{return None;}
         if choices.len()>128||choices.iter().any(|v|!safe_token(v)){return None;}
-        let label=format!("{} ({})",p.name,p.unit.as_deref().unwrap_or(&p.kind));
+        let label=format!("{} ({})",p.name,p.unit.as_deref().unwrap_or_else(||crate::locale::parameter(&p.kind)));
         Some(Self{draft:draft.into(),label,kind:p.kind,choices,selected:None,input:LineEditor::default(),error:false,painted:None})
     }
     pub fn usable(area:Rect)->bool{area.width>=32&&area.height>=6}
@@ -83,10 +83,10 @@ impl Question{
         let glyph=if super::terminal_caps::TerminalCaps::detect().ascii{"|"}else{"\u{2502}"};
         for y in area.y..area.bottom(){buf.set_string(area.x,y,glyph,theme.primary().fg(theme.accent_user));}
         let x=area.x+2;let w=area.width.saturating_sub(3) as usize;
-        buf.set_string(x,area.y,truncate_str("Parameter question - draft only",w),bg.add_modifier(Modifier::BOLD));
+        buf.set_string(x,area.y,truncate_str(msg!(ParamQuestion),w),bg.add_modifier(Modifier::BOLD));
         buf.set_string(x,area.y+1,truncate_str(&self.label,w),bg);
-        buf.set_string(x,area.bottom()-2,truncate_str(if self.error{"Select a visible valid value"}else{"Answer inserts value; no command sent"},w),muted);
-        buf.set_string(x,area.bottom()-1,truncate_str(if self.choices.is_empty(){"Type value | Enter insert | Esc cancel"}else{"Up/Down choose | Enter insert | Esc cancel"},w),muted);
+        buf.set_string(x,area.bottom()-2,truncate_str(if self.error{msg!(ValidChoice)}else{msg!(OnlyDraft)},w),muted);
+        buf.set_string(x,area.bottom()-1,truncate_str(if self.choices.is_empty(){msg!(TypeValue)}else{msg!(ChooseValue)},w),muted);
         let cursor=if self.choices.is_empty(){
             let view=self.input.viewport(w.saturating_sub(2));
             buf.set_string(x,area.y+2,"> ",bg);

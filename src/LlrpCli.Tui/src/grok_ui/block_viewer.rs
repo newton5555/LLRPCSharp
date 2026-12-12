@@ -68,7 +68,7 @@ impl BlockViewer{
     fn toggle_semantic(&mut self){self.project(false);}
     fn project(&mut self,sort:bool){
         if self.state.matcher().is_some()||self.state.visual_mode{
-            self.status=Some("Clear search/selection before reflow".into());return;
+            self.status=Some(msg!(LabelReflow).into());return;
         }
         let Some(block)=&self.semantic else{return;};
         let selection=if let Some((rows,clipped,selected))=self.original.take(){
@@ -107,7 +107,7 @@ impl BlockViewer{
     pub fn historical_tree(&mut self)->Option<Self>{
         if !self.has_historical_tree(){return None;}
         if self.composing()||self.state.matcher().is_some()||self.state.visual_mode{
-            self.status=Some("Clear search/selection before opening tree".into());return None;
+            self.status=Some(msg!(TreeSearch).into());return None;
         }
         Some(Self::from_tree(self.semantic.as_ref()?.tree()?))
     }
@@ -159,12 +159,12 @@ impl BlockViewer{
         self.prepare();self.state.reveal_selection();
     }
     fn toggle_branch(&mut self){
-        if self.state.matcher().is_some(){self.status=Some("Clear search/filter before folding".into());return;}
+        if self.state.matcher().is_some(){self.status=Some(msg!(TreeFilter).into());return;}
         let Some(id)=self.state.selected_id()else{return;};
         let Some(path)=self.rows.iter().find(|r|r.id==id).and_then(|r|r.path.clone())else{return;};
         let Some(tree)=self.tree.as_mut()else{return;};
         if !tree.all.iter().any(|r|descendant(r.path.as_deref().unwrap_or(""),&path)){
-            self.status=Some("No loaded children".into());return;
+            self.status=Some(msg!(NoChildren).into());return;
         }
         if !tree.folded.remove(&path){tree.folded.insert(path);}
         self.rebuild_tree(Some(id));
@@ -180,10 +180,10 @@ impl BlockViewer{
                 return msg!(HexKeys);
             }
             if self.has_historical_tree(){return msg!(ViewTree);}
-            if self.table_index().is_some(){return if direct{"[ ] groups | c copy table | Esc close"}else{"[ ] groups | c copy table | Esc back"};}
-            return if direct{"[ ] groups | / search | Esc close"}else{"[ ] groups | / search | Esc back"};
+            if self.table_index().is_some(){return if direct{msg!(GroupsCopyClose)}else{msg!(GroupsCopyBack)};}
+            return if direct{msg!(GroupsFindClose)}else{msg!(GroupsFindBack)};
         }
-        if fullscreen{"F3 fullscreen | / search | Esc back"}else{"/ search | Esc back"}
+        if fullscreen{msg!(FullFind)}else{msg!(FindBack)}
     }
     pub fn composing(&self)->bool{self.copy_menu.is_some()||self.state.input_mode().is_some()}
     fn section(&self)->Option<usize>{
@@ -251,14 +251,14 @@ impl BlockViewer{
         if !self.composing() && REGISTRY.matches_id(ActionId::CloseBlock,&k) && k.code!=KeyCode::Esc{return false;}
         if !self.composing() && k.modifiers.is_empty(){
             if k.code==KeyCode::Char('c') && self.original.is_some() && !self.state.visual_mode{
-                if self.state.matcher().is_some(){self.status=Some("Clear search/filter before copying a whole table".into());}
+                if self.state.matcher().is_some(){self.status=Some(msg!(CopyFilter).into());}
                 else if let Some(i)=self.table_index(){self.copy_menu=Some(i);}
                 else if let Some(bytes)=self.section().and_then(|i|self.semantic.as_ref()?.hex_at(i)){
                     let dest=if copy_system(&bytes){"clipboard"}else{"internal only"};
                     self.status=Some(format!("Hex | {} bytes | {dest}",bytes.len()/2));
                     *self.capture.0.borrow_mut()=Some(bytes);
                 }
-                else{self.status=Some("Move to a table or hex row to copy".into());}
+                else{self.status=Some(msg!(CopyRow).into());}
                 return true;
             }
             if self.original.is_some() && matches!(k.code,KeyCode::Char('['|']'))
@@ -283,7 +283,7 @@ impl BlockViewer{
             if k.code==KeyCode::Char('s')&&self.semantic.as_ref().is_some_and(|b|b.sortable()){
                 if self.original.is_some() && self.state.matcher().is_none() && !self.state.visual_mode{self.project(false);}
                 self.project(true);
-                if self.original.is_some()&&self.status.is_none(){self.status=Some("Sorted by reads / ID / EPC | r original".into());}
+                if self.original.is_some()&&self.status.is_none(){self.status=Some(msg!(Sorted).into());}
                 return true;
             }
             if k.code==KeyCode::Char('r')&&self.semantic.is_some(){self.toggle_semantic();return true;}
@@ -307,7 +307,7 @@ impl BlockViewer{
             if self.tree.is_some()&&k.code==KeyCode::Char(' '){self.toggle_branch();return true;}
             if self.tree.is_some()&&k.code==KeyCode::Char('p'){
                 if let Some(path)=self.state.selected_id().and_then(|id|self.rows.iter().find(|r|r.id==id)).and_then(|r|r.path.as_ref()){
-                    self.status=Some(if copy_system(path){"Path copied to clipboard".into()}else{"Path copied internally; system clipboard unavailable".into()});
+                    self.status=Some(if copy_system(path){msg!(PathCopied).into()}else{"Path copied internally; system clipboard unavailable".into()});
                     *self.capture.0.borrow_mut()=Some(path.clone());
                 }
                 return true;

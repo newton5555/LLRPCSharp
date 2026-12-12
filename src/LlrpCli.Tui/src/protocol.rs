@@ -410,6 +410,7 @@ impl ResultData{
 pub enum HostEvent{
     Hello{#[serde(default,rename="wireCapture")] wire_capture:bool,protocol:u32,simulated:bool,commands:Vec<String>,hints:BTreeMap<String,String>,#[serde(default)] operations:Option<Vec<CommandMetadata>>},
     Capture(crate::capture::Batch),
+    DecodedView(crate::capture::Decoded),
     TagView(crate::inventory_view::TagPage),
     Inventory{running:bool,total:u64,unique:u64,rate:i64,tags:serde_json::Value,
         #[serde(default)] epoch:u64, #[serde(default)] revision:u64,
@@ -672,8 +673,11 @@ mod tests{
 #[ignore = "tools/Test-TuiCatalog.py supplies temporary loopback responses"]
 fn catalog_replay(){
     let input=std::fs::read_to_string(std::env::var("LLRP_TUI_REPLAY").unwrap()).unwrap();
-    let mut count=0;
-    for line in input.lines(){
+    // This ignored, isolated replay is run in a dedicated test process.
+    for language in [crate::locale::Language::English,crate::locale::Language::Chinese]{
+      crate::locale::initialize(Some(language));
+      let mut count=0;
+      for line in input.lines(){
         let HostEvent::Result{data,text,..}=serde_json::from_str(line).unwrap() else{panic!()};
         let mut block=crate::result_layout::OutputBlock::default();
         let token=data.as_ref().and_then(|d|d.confirmation()).map(|c|c.0);
@@ -688,7 +692,8 @@ fn catalog_replay(){
             }
         }
         count+=1;
+      }
+      assert!(count>=81);
+      println!("Replayed {count} responses at four widths in {language:?}");
     }
-    assert!(count>=81);
-    println!("Replayed {count} responses at four widths");
 }

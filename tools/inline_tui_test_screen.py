@@ -1,6 +1,11 @@
-"""Small cursor-addressed ASCII assertion helper, not a full terminal emulator."""
+"""Small cursor-addressed screen assertion helper, not a full terminal emulator."""
+import os
 import re
 import time
+
+# English screen fixtures must not depend on a user's saved /language choice.
+# The language-specific test explicitly removes this override.
+os.environ["LLRP_TUI_LANG"] = "en-US"
 
 def painted_contains(data, needle):
     """True when the needle is contiguous, or its words were painted with unchanged spaces skipped."""

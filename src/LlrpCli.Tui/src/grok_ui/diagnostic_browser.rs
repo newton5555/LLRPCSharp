@@ -12,6 +12,9 @@ pub struct Browser{
     painted:Option<(EntryId,String)>,
     visible:usize,
     detail:Option<String>,
+    fields:Option<crate::capture::Decoded>,
+    show_fields:bool,
+    requested:bool,
     detail_offset:usize,
     detail_lines:usize,
     detail_height:usize,
@@ -34,7 +37,24 @@ impl Browser{
     pub fn invalidate(&mut self){self.painted=None;self.hit.clear();}
     pub fn follow(&mut self){self.selected=None;self.invalidate();}
     pub fn in_detail(&self)->bool{self.detail.is_some()}
-    pub fn close_detail(&mut self){self.detail=None;self.detail_offset=0;self.invalidate();}
+    fn wire_hex(&self)->Option<&str>{
+        let (h,hex)=self.detail.as_deref()?.split_once(" | hex=")?;
+        ((h.contains(" UTC [TX] ")||h.contains(" UTC [RX] "))&&(20..=8192).contains(&hex.len())
+            &&hex.len()%2==0&&hex.bytes().all(|v|v.is_ascii_hexdigit())).then_some(hex)
+    }
+    pub fn can_decode(&self)->bool{self.wire_hex().is_some()}
+    pub fn toggle_fields(&mut self){
+        if self.can_decode(){self.show_fields=!self.show_fields;self.detail_offset=0;}
+    }
+    pub fn request(&mut self)->Option<String>{
+        if !self.show_fields||self.requested||self.fields.is_some(){return None;}
+        self.requested=true;
+        self.wire_hex().map(str::to_owned)
+    }
+    pub fn receive(&mut self,view:crate::capture::Decoded){
+        if self.requested&&self.wire_hex()==Some(&view.hex){self.fields=Some(view);}
+    }
+    pub fn close_detail(&mut self){self.fields=None;self.show_fields=false;self.requested=false;self.detail=None;self.detail_offset=0;self.invalidate();}
     pub fn open_detail(&mut self){
         if let Some((_,text))=&self.painted{
             self.detail=Some(text.clone());self.detail_offset=0;self.detail_lines=0;self.detail_height=0;
@@ -78,7 +98,27 @@ impl Browser{
                 if used>0&&used+n>width{lines.push(String::new());used=0;}
                 lines.last_mut().unwrap().push_str(g);used+=n;
             }
-            if let Some((_,hex))=wire{
+            if self.show_fields{
+                match &self.fields{
+                    None=>lines.push(msg!(Decoding).into()),
+                    Some(view)=>{
+                        if view.fields.is_empty(){lines.push(msg!(RawOnly).into());}
+                        for f in &view.fields{
+                            let v=f.value.as_deref().unwrap_or(&f.kind);
+                            let path=crate::clean_paste(&f.path);
+                            let line=format!("{}{} = {}","  ".repeat(path.matches('.').count().min(6)),path,crate::clean_paste(v));
+                            lines.push(String::new());
+                            let mut used=0;
+                            for g in line.graphemes(true){
+                                if used+g.width()>width{lines.push(String::new());used=0;}
+                                lines.last_mut().unwrap().push_str(g);
+                                used+=g.width();
+                            }
+                        }
+                        if view.truncated{lines.push(msg!(FieldsLimit).into());}
+                    }
+                }
+            }else if let Some((_,hex))=wire{
                 let per_line=((width-6)/3).clamp(1,16);
                 for (i,chunk) in hex.as_bytes().chunks(per_line*2).enumerate(){
                     let mut row=format!("{:04X}  ",i*per_line);
