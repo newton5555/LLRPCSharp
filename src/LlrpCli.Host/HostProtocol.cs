@@ -9,7 +9,8 @@ internal sealed class HostProtocol
     public const int MaxCommandChars = 16384;
     private long lastId;
 
-    internal sealed record Request(long Id, string? Command, bool IsCancel);
+    internal sealed record TagQuery(long Epoch, long After);
+    internal sealed record Request(long Id, string? Command, bool IsCancel, TagQuery? Tags = null);
     internal sealed record StatusData(string Kind, bool Simulated, bool Connected, string Endpoint,
         string Inventory, bool Frames, ReaderStatusSnapshot? Reader = null);
 
@@ -28,7 +29,7 @@ internal sealed class HostProtocol
 
     // IDs are positive and strictly increasing for command requests; cancellation
     // references an existing ID and never allocates a new one.
-    public Request Parse(string line)
+    public Request Parse(string line, bool allowViews = false)
     {
         using var doc = JsonDocument.Parse(line);
         var root = doc.RootElement;
@@ -37,6 +38,15 @@ internal sealed class HostProtocol
             throw new FormatException("Expected a request object.");
         }
         var fields = root.EnumerateObject().ToArray();
+        // Local views read Host projections. They never consume a command ID,
+        // enter command dispatch, cancel work or change reader state.
+        if (allowViews && fields.Length == 3 && root.TryGetProperty("view", out var view) &&
+            view.GetString() == "tags" && root.TryGetProperty("epoch", out var epoch) &&
+            epoch.TryGetInt64(out long generation) && generation > 0 &&
+            root.TryGetProperty("after", out var after) && after.TryGetInt64(out long revision) && revision >= 0)
+        {
+            return new(0, null, false, new(generation, revision));
+        }
         if (fields.Length == 1 && root.TryGetProperty("cancel", out var cancel) &&
             cancel.TryGetInt64(out long target) && target > 0)
         {

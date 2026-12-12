@@ -1,5 +1,9 @@
 # 当前状态
 
+## V3 TUI tracked inventory (2026-12-12)
+
+Rust controller input, focus, command dispatch, Host events and rendering now have separate modules. SDK Dashboard Tags fetches all tracked EPCs (up to 10,000) on demand using atomic revisioned pages, with local sort, filter, copy and draft selection. Stop retains rows until a new inventory or disconnect. Inline telemetry and the /tags picker still use the top 32 sample. Untracked reads are not reconstructable. Test-TuiTagView.py verified 238 tracked, 129 changed, stopped snapshot equality and disconnect reset on loopback. Rust default 423 passed and SDK ConPTY passed.
+
 ## V3 TUI local UI verification (2026-12-12)
 
 [Implementation 7fcb402 and 81-path acceptance matrix](images/tui-q30/acceptance.md). Both Rust configurations passed 421 tests each. Separate catalog replay covered 83 loopback responses, including 12 preview paths. All 13 PTY scripts passed. Windows table copy supports Unicode text and rich HTML for TSV and HTML. A live R420 check and separate 1,024-tag loopback stress run are recorded with their build identifiers. Hardware qualification and real Diagnostics remain separate.

@@ -272,6 +272,11 @@ impl ReaderConsole {
                 };
                 if self.apply_host_event(event,t)?{return Ok(());}
             }
+            if self.live_monitor.as_ref().is_some_and(|m|m.tags_open()&&!m.is_diagnostics()){
+                if let Some(query)=self.inventory.tracked.request(Instant::now(),self.inventory.running){
+                    send(input,query)?;
+                }
+            }
             if self.dirty { self.draw(t)?; }
             if !event::poll(Duration::from_millis(50))? { continue; }
             if self.handle_input(event::read()?,t,input)? { return Ok(()); }
@@ -299,4 +304,3 @@ pub(super) fn run(t: &mut Term, input: &mut impl Write, rx: &mpsc::Receiver<io::
     }
     result.map(|()| console.exit_notice)
 }
-

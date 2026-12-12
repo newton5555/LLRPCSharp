@@ -61,7 +61,7 @@ impl ReaderConsole {
             monitor.draw_dashboard(buf,area,&self.theme,grok_ui::telemetry::DashboardContext{
                 sdk:self.sdk,ready:self.ready,endpoint:&self.endpoint,status:self.inventory.status,
                 inventory_running:self.inventory.running,pending:self.pending.len(),frames:self.running_monitor,
-                diagnostic:self.diagnostic.is_some(),tags:&self.inventory.sample,trend:&self.inventory.trend,ascii:self.caps.ascii,
+                diagnostic:self.diagnostic.is_some(),tags:self.inventory.dashboard_rows(),tag_revision:self.inventory.tracked.revision(),trend:&self.inventory.trend,ascii:self.caps.ascii,
                 diagnostic_log:&self.diagnostic_log,
             });
             self.hit.output=area;

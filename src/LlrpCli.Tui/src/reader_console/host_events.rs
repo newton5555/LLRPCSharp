@@ -4,7 +4,7 @@ use super::*;
 impl ReaderConsole {
     pub(super) fn apply_host_event(&mut self,event:HostEvent,t:&mut Term)->Result<bool>{
         // Passive updates must never dismiss an observer and expose the draft to its keys.
-        let passive=matches!(&event,HostEvent::Inventory{..}|HostEvent::Frame{..}|HostEvent::Monitor{..})
+        let passive=matches!(&event,HostEvent::TagView(_)|HostEvent::Inventory{..}|HostEvent::Frame{..}|HostEvent::Monitor{..})
             ||matches!(&event,HostEvent::Result{id,..} if self.diagnostic==Some(*id));
         if self.viewing()&&!passive{self.leave_fullscreen(t)?;}
         if !self.ready && !matches!(event,HostEvent::Hello{..}){return Err("Host event before hello".into());}
@@ -26,7 +26,12 @@ impl ReaderConsole {
                 self.stats=if self.sdk {"SDK inventory idle"} else {"SIM inventory idle"}.to_string();
                 if self.modal.question().is_some(){self.modal.close();}if let Some(p)=self.modal.palette_mut(){p.sync_operations(&self.commands,&self.hints,&self.composer.parameters.operations);}
             }
-            HostEvent::Inventory{running,total,unique,rate,tags:rows,untracked,dropped}=>{
+            HostEvent::TagView(page)=>{
+                if !self.inventory.tracked.receive(page)?{return Ok(false);}
+                if let Some(m)=self.live_monitor.as_mut(){m.observe(self.inventory.dashboard_rows());}
+            }
+            HostEvent::Inventory{running,total,unique,rate,tags:rows,untracked,dropped,epoch,revision}=>{
+                let new_epoch=self.inventory.tracked.observe(epoch,revision);
                 if self.inventory.running!=running{
                     self.copy_feedback=None;
                     self.guidance=(!running).then_some("tag targets  |  inventory get  |  inventory status");
@@ -34,8 +39,8 @@ impl ReaderConsole {
                 let status=TelemetryStatus{running,unique,reads:total,rate,sample:0,untracked,dropped};
                 let changed=self.inventory.update(status,&rows,Instant::now());
                 if let Some(m)=self.live_monitor.as_mut(){
-                    if changed{m.reset_epoch();}
-                    m.observe(&self.inventory.sample);
+                    if changed||new_epoch{m.reset_epoch();}
+                    m.observe(self.inventory.dashboard_rows());
                 }
             }
             HostEvent::Connection{connected,endpoint:address}=>{self.reader_changed(connected);self.confirmation_card=None;self.last_tree=None;self.inventory=Default::default();

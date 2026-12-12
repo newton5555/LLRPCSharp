@@ -104,15 +104,15 @@ impl ReaderConsole {
     pub(super) fn monitor_input(&mut self,ev:Event,t:&mut Term)->Result<bool>{
         let usable=self.hit.output.width>=24&&self.hit.output.height>=12;
         let action=match ev{
-            Event::Key(k)=>self.live_monitor.as_mut().unwrap().dashboard_key(k,&self.inventory.sample,usable),
+            Event::Key(k)=>self.live_monitor.as_mut().unwrap().dashboard_key(k,self.inventory.dashboard_rows(),usable),
             Event::Paste(text)=>{self.live_monitor.as_mut().unwrap().dashboard_paste(&text,usable);MonitorAction::Stay},
             Event::Mouse(m) if m.kind==MouseEventKind::Down(MouseButton::Left)
                 &&self.hit.dialog_close.is_some_and(|r|r.contains((m.column,m.row).into()))=>MonitorAction::Close,
             Event::Mouse(m) if usable=>{
                 match m.kind{
-                    MouseEventKind::Down(MouseButton::Left)=>self.live_monitor.as_mut().unwrap().click(self.hit.output,m.column,m.row),
-                    MouseEventKind::ScrollUp=>{self.live_monitor.as_mut().unwrap().scroll(-3,&self.inventory.sample);MonitorAction::Stay},
-                    MouseEventKind::ScrollDown=>{self.live_monitor.as_mut().unwrap().scroll(3,&self.inventory.sample);MonitorAction::Stay},
+                    MouseEventKind::Down(MouseButton::Left)=>self.live_monitor.as_mut().unwrap().click(self.hit.output,m.column,m.row,self.inventory.dashboard_rows()),
+                    MouseEventKind::ScrollUp=>{self.live_monitor.as_mut().unwrap().scroll(-3,self.inventory.dashboard_rows());MonitorAction::Stay},
+                    MouseEventKind::ScrollDown=>{self.live_monitor.as_mut().unwrap().scroll(3,self.inventory.dashboard_rows());MonitorAction::Stay},
                     _=>MonitorAction::Stay,
                 }
             },
@@ -123,7 +123,7 @@ impl ReaderConsole {
             MonitorAction::Close=>self.leave_fullscreen(t)?,
             MonitorAction::Export(format,text)=>{
                 let copied=format.copy(&text);
-                self.live_monitor.as_mut().unwrap().notice(if copied{"Filtered sample copied"}else{"System clipboard unavailable"});
+                self.live_monitor.as_mut().unwrap().notice(if copied{"Filtered tags copied"}else{"System clipboard unavailable"});
             },
             MonitorAction::Copy(epc)=>{
                 let copied=grok_ui::block_viewer::copy_system(&epc);
@@ -137,8 +137,8 @@ impl ReaderConsole {
                     self.leave_fullscreen(t)?;
                     self.composer.put(&draft);self.editor_state=TextAreaState::default();
                     self.draft_context_changed=false;
-                    let note=if self.inventory.running{"Sampled EPC selected; complete parameters and press Enter explicitly. Uniqueness not proven."}
-                        else{"Sampled EPC selected from last sample; presence not verified. Complete parameters and press Enter explicitly. Uniqueness not proven."};
+                    let note=if self.inventory.running{"Tracked EPC selected; complete parameters and press Enter explicitly. Uniqueness not proven."}
+                        else{"Tracked EPC selected from previous inventory; presence not verified. Complete parameters and press Enter explicitly. Uniqueness not proven."};
                     self.record(t,note,Color::Cyan)?;
                 }
             }

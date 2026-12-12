@@ -6,7 +6,7 @@ using LlrpCli.Commands;
 namespace LlrpCli.Host;
 
 /// <summary>Experimental SDK-backed TUI transport. Uses only the frozen public SDK API.</summary>
-internal sealed class SdkSession : IAsyncDisposable
+internal sealed partial class SdkSession : IAsyncDisposable
 {
     private const int MaxDistinctTags = 10000;
     private const int MaxTelemetrySample = 32;
@@ -42,7 +42,7 @@ internal sealed class SdkSession : IAsyncDisposable
     private string endpoint => reader is { } current ? $"{current.Options.Host}:{current.Options.Port}" : "";
     private bool running;
 
-    private sealed record Observation(ushort? Antenna, long Reads, sbyte? Rssi);
+    private sealed record Observation(ushort? Antenna, long Reads, sbyte? Rssi, long Revision);
 
     private static readonly IReadOnlyDictionary<string, string> Hints = InteractiveCommandCatalog.CreateHints();
 
@@ -52,21 +52,6 @@ internal sealed class SdkSession : IAsyncDisposable
         {
             Console.WriteLine(JsonSerializer.Serialize(value, JsonOptions));
             Console.Out.Flush();
-        }
-    }
-
-    private void Snapshot()
-    {
-        lock (tagsGate)
-        {
-            long now = Stopwatch.GetTimestamp();
-            double elapsed = Stopwatch.GetElapsedTime(lastTick, now).TotalSeconds;
-            long rate = running && elapsed > 0 ? (long)Math.Round((total - lastTotal) / elapsed) : 0;
-            lastTotal = total;
-            lastTick = now;
-            var sample = tags.OrderByDescending(pair => pair.Value.Reads).ThenBy(pair => pair.Key, StringComparer.Ordinal)
-                .Take(MaxTelemetrySample).Select(pair => new { epc = pair.Key, antenna = pair.Value.Antenna, reads = pair.Value.Reads, rssi = pair.Value.Rssi }).ToArray();
-            Send(new { type = "inventory", running, total, unique = tags.Count, rate, tags = sample, untracked, dropped = inventory?.DroppedReportCount ?? 0 });
         }
     }
 
@@ -103,7 +88,7 @@ internal sealed class SdkSession : IAsyncDisposable
                         continue;
                     }
                     tags.TryGetValue(epc, out var previous);
-                    tags[epc] = new(report.AntennaId, (previous?.Reads ?? 0) + reads, report.PeakRssi);
+                    tags[epc] = new(report.AntennaId, (previous?.Reads ?? 0) + reads, report.PeakRssi, ++tagRevision);
                 }
             }
         }
@@ -185,13 +170,13 @@ internal sealed class SdkSession : IAsyncDisposable
             }
             lock (tagsGate)
             {
-                tags.Clear();
+                ResetTrackedTags();
                 total = 0;
                 untracked = 0;
                 lastTotal = 0;
                 lastTick = Stopwatch.GetTimestamp();
-                Snapshot();
             }
+            Snapshot();
             intent.Reset();
             plan.Reset();
             expertReview.Reset();
@@ -307,7 +292,7 @@ internal sealed class SdkSession : IAsyncDisposable
     {
         lock (tagsGate)
         {
-            tags.Clear();
+            ResetTrackedTags();
             total = 0;
             untracked = 0;
             lastTotal = 0;
@@ -1080,7 +1065,12 @@ internal sealed class SdkSession : IAsyncDisposable
                 long id = 0;
                 try
                 {
-                    var request = protocol.Parse(line);
+                    var request = protocol.Parse(line, allowViews: true);
+                    if (request.Tags is { } query)
+                    {
+                        SendTagView(query);
+                        continue;
+                    }
                     if (request.IsCancel)
                     {
                         if (activeTask is not null && request.Id == activeId)
