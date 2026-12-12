@@ -10,7 +10,7 @@ internal sealed class HostProtocol
     private long lastId;
 
     internal sealed record TagQuery(long Epoch, long After);
-    internal sealed record Request(long Id, string? Command, bool IsCancel, TagQuery? Tags = null);
+    internal sealed record Request(long Id, string? Command, bool IsCancel, TagQuery? Tags = null, string? Capture = null);
     internal sealed record StatusData(string Kind, bool Simulated, bool Connected, string Endpoint,
         string Inventory, bool Frames, ReaderStatusSnapshot? Reader = null);
 
@@ -47,6 +47,12 @@ internal sealed class HostProtocol
         {
             return new(0, null, false, new(generation, revision));
         }
+        if (allowViews && fields.Length == 2 && root.TryGetProperty("view", out var kind) &&
+            kind.GetString() == "capture" && root.TryGetProperty("action", out var action) &&
+            action.GetString() is "start" or "stop" or "poll" or "clear")
+        {
+            return new(0, null, false, Capture: action.GetString());
+        }
         if (fields.Length == 1 && root.TryGetProperty("cancel", out var cancel) &&
             cancel.TryGetInt64(out long target) && target > 0)
         {
@@ -71,7 +77,7 @@ internal sealed class HostProtocol
         IReadOnlyList<InteractiveCommandSpec>? operations = null) =>
         new
         {
-            type = "hello", protocol = Version, simulated, commands = hints.Keys, hints,
+            type = "hello", protocol = Version, simulated, wireCapture = !simulated, commands = hints.Keys, hints,
             operations = operations?.Select(spec => new
             {
                 spec.Id, spec.Path, spec.Aliases, spec.Usage, spec.Description,

@@ -4,16 +4,17 @@ use super::*;
 impl ReaderConsole {
     pub(super) fn apply_host_event(&mut self,event:HostEvent,t:&mut Term)->Result<bool>{
         // Passive updates must never dismiss an observer and expose the draft to its keys.
-        let passive=matches!(&event,HostEvent::TagView(_)|HostEvent::Inventory{..}|HostEvent::Frame{..}|HostEvent::Monitor{..})
+        let passive=matches!(&event,HostEvent::Capture(_)|HostEvent::TagView(_)|HostEvent::Inventory{..}|HostEvent::Frame{..}|HostEvent::Monitor{..})
             ||matches!(&event,HostEvent::Result{id,..} if self.diagnostic==Some(*id));
         if self.viewing()&&!passive{self.leave_fullscreen(t)?;}
         if !self.ready && !matches!(event,HostEvent::Hello{..}){return Err("Host event before hello".into());}
         match event {
-            HostEvent::Hello{protocol,simulated,commands:catalog,hints:descriptions,operations} => {
+            HostEvent::Hello{wire_capture,protocol,simulated,commands:catalog,hints:descriptions,operations} => {
                 if self.ready || protocol != protocol::VERSION || simulated != !self.sdk {return Err("Unexpected host protocol".into());}
                 if catalog.len()>1024 || catalog.iter().any(|c|c.is_empty()||c.len()>1024||c.chars().any(char::is_control)){
                     return Err("Invalid host command catalog".into());
                 }
+                self.capture.available=self.sdk&&wire_capture;
                 self.commands=catalog;self.base_hints=descriptions;
                 // Local UI command; handled before any Host dispatch.
                 if !self.commands.iter().any(|s|s=="/dashboard"){self.commands.push("/dashboard".into());}
@@ -26,6 +27,7 @@ impl ReaderConsole {
                 self.stats=if self.sdk {"SDK inventory idle"} else {"SIM inventory idle"}.to_string();
                 if self.modal.question().is_some(){self.modal.close();}if let Some(p)=self.modal.palette_mut(){p.sync_operations(&self.commands,&self.hints,&self.composer.parameters.operations);}
             }
+            HostEvent::Capture(batch)=>self.capture.apply(batch,&mut self.diagnostic_log)?,
             HostEvent::TagView(page)=>{
                 if !self.inventory.tracked.receive(page)?{return Ok(false);}
                 if let Some(m)=self.live_monitor.as_mut(){m.observe(self.inventory.dashboard_rows());}
@@ -43,7 +45,8 @@ impl ReaderConsole {
                     m.observe(self.inventory.dashboard_rows());
                 }
             }
-            HostEvent::Connection{connected,endpoint:address}=>{self.reader_changed(connected);self.confirmation_card=None;self.last_tree=None;self.inventory=Default::default();
+            HostEvent::Connection{connected,endpoint:address}=>{if self.capture.active{self.diagnostic_log.push_event("SDK",if connected{"Connected"}else{"Disconnected"});}
+                self.reader_changed(connected);self.confirmation_card=None;self.last_tree=None;self.inventory=Default::default();
                 if self.modal.palette().is_some_and(|p|p.tag_kind().is_some()){self.modal.close();}
                 if self.sdk{self.stats=if connected{"SDK inventory idle".into()}else{"SDK disconnected".into()};}if self.sdk&&!self.composer.editor.text().is_empty(){self.draft_context_changed=true;}self.composer.parameters.connection(connected);self.hints=self.composer.parameters.annotate_hints(&self.base_hints);if self.modal.question().is_some(){self.modal.close();}if let Some(p)=self.modal.palette_mut(){p.sync_operations(&self.commands,&self.hints,&self.composer.parameters.operations);}self.composer.suggestions.invalidate_draft();self.endpoint=if connected{clean_paste(&address)}else{String::new()};}
             HostEvent::Monitor{frames}=>self.running_monitor=frames,
@@ -65,6 +68,7 @@ impl ReaderConsole {
                 }
                 let finished=if self.activity.as_ref().is_some_and(|a|a.id==id){self.cancel_hint=None;self.activity.take()}else{None};
                 let ok=code==ResultCode::Ok;
+                if !ok&&self.capture.active{self.diagnostic_log.push_event("SDK",&format!("Operation {id} {code:?}"));}
                 // Historical and latest tree are observations, never
                 // authorization previews. Keep them independent of live state.
                 let observed_tree=data.as_ref().filter(|d|ok&&d.confirmation().is_none())

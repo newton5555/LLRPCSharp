@@ -1,6 +1,14 @@
 # V3 TUI — open Diagnostics integration issue
 
-Status: OPEN; source review only, 2026-12-12. Reviewed baseline: `6f63954a643242cf0fb64bec0c5b9fca6785f980`.
+## Implemented on feature/v3-tui (2026-12-12)
+
+SDK Host registers a transport observer on each new reader. Open /diagnostics and press c to start or stop. Esc leaves capture running. x clears retained observations. Capture defaults off and stays local, including across reconnects within this Host. Captured bytes can contain sensitive data. Up/Down pauses selection, End follows, Enter opens header and offset hex, y copies the selected line. Filter with / then e.g. `rx type=61`, `id=5` or `link=1.1:5` (session, stream, ID). Shared IDs indicate candidate associations only. Source UTC comes from the observer, SDK notices use receipt UTC.
+
+Host nonblocking queue limits are 128 events, 256 KiB of payload, 4096 bytes per frame with explicit truncation, 16 events per pull. No background stdout frame stream. Rust retains up to 2000 lines / 1 MiB. Capture drops, queue evictions and UI expiration are separate from report loss. Full frames are decoded for their message class with the existing registry, unknown bodies keep raw hex. No file capture. Test-TuiTagView.py exercised real TCP loopback across 1.0.1, 1.1, 2.0, switching during inventory and reconnect. R420 read-only test observed GET_ROSPECS and response, ID 5. Remaining acceptance includes overload, physical load and Zebra. Full parameter tree integration and PCAPNG remain open.
+
+## Historical review and acceptance checklist
+
+Original source review, 2026-12-12. Reviewed baseline: `6f63954a643242cf0fb64bec0c5b9fca6785f980`.
 This is a follow-up to [ADR 0010 Q30](../adr/0010-v3-tui-product-boundary.md) and [Q30 layout](v3-tui-q30.md), not an amendment to accepted ADR decisions or a claim of implementation.
 
 ## Reproduction and impact

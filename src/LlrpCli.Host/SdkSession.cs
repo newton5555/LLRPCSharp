@@ -8,6 +8,7 @@ namespace LlrpCli.Host;
 /// <summary>Experimental SDK-backed TUI transport. Uses only the frozen public SDK API.</summary>
 internal sealed partial class SdkSession : IAsyncDisposable
 {
+    private readonly WireCapture capture = new();
     private const int MaxDistinctTags = 10000;
     private const int MaxTelemetrySample = 32;
     private readonly HostProtocol protocol = new();
@@ -225,7 +226,8 @@ internal sealed partial class SdkSession : IAsyncDisposable
             await DisconnectAsync(token);
         }
 
-        await connection.OpenAsync(options, token, builder => builder.WithRequestTimeout(TimeSpan.FromSeconds(5)));
+        var observer = capture.NewConnection();
+        await connection.OpenAsync(options, token, builder => builder.WithRequestTimeout(TimeSpan.FromSeconds(5)).WithFrameObserver(observer));
         Send(new { type = "connection", connected = true, endpoint });
         return $"SDK connected: {endpoint}; LLRP {reader!.NegotiatedVersion}";
     }
@@ -1066,6 +1068,11 @@ internal sealed partial class SdkSession : IAsyncDisposable
                 try
                 {
                     var request = protocol.Parse(line, allowViews: true);
+                    if (request.Capture is { } action)
+                    {
+                        Send(capture.Read(action));
+                        continue;
+                    }
                     if (request.Tags is { } query)
                     {
                         SendTagView(query);

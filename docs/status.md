@@ -1,5 +1,9 @@
 # 当前状态
 
+## V3 TUI wire diagnostics (2026-12-12)
+
+[Capture controls, bounds, known gaps](agents/v3-tui-diagnostics.md). SDK observer and typed IPC available. Default Rust tests 425 passed. Three virtual protocol versions passed wire and tracked-view checks. Hardware load qualification remains separate.
+
 ## V3 TUI tracked inventory (2026-12-12)
 
 Rust controller input, focus, command dispatch, Host events and rendering now have separate modules. SDK Dashboard Tags fetches all tracked EPCs (up to 10,000) on demand using atomic revisioned pages, with local sort, filter, copy and draft selection. Stop retains rows until a new inventory or disconnect. Inline telemetry and the /tags picker still use the top 32 sample. Untracked reads are not reconstructable. Test-TuiTagView.py verified 238 tracked, 129 changed, stopped snapshot equality and disconnect reset on loopback. Rust default 423 passed and SDK ConPTY passed.

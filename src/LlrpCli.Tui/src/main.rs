@@ -45,6 +45,7 @@ use grok_ui::console_layout::ConsoleLayout;
 const MAX_COMMAND_CHARS: usize = 16384;
 const MAX_TAG_ROWS: usize = 5;
 mod inventory_view;
+mod capture;
 use inventory_view::{TagRow,tag_rows};
 #[cfg(test)] use inventory_view::MAX_TAG_SAMPLE;
 fn hidden_selection(history:bool,history_rows:u16,dropdown:bool,menu_rows:u16)->bool{

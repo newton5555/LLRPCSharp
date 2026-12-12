@@ -1,11 +1,11 @@
 """Exercise the complete inventory projection on a disposable loopback reader."""
-import json, os, queue, socket, subprocess, tempfile, threading, time
+import json, queue, socket, subprocess, tempfile, threading, time
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
 VIRTUAL=ROOT/"src/LlrpVirtualDevice.Cli/bin/Debug/net10.0/LlrpVirtualDevice.Cli.dll"
 HOST=ROOT/"src/LlrpCli.Host/bin/Debug/net10.0/LlrpCli.Host.dll"
-def run(tmp,port):
+def run(tmp,port,version):
     host=subprocess.Popen(["dotnet",str(HOST),"--sdk"],cwd=tmp,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,encoding="utf8")
     events=queue.Queue()
     def collect():
@@ -13,7 +13,28 @@ def run(tmp,port):
             events.put(json.loads(line))
     threading.Thread(target=collect,daemon=True).start()
     try:
-        assert events.get(timeout=15)["type"]=="hello"
+        assert events.get(timeout=15)["wireCapture"]
+        def capture(action):
+            send(view="capture",action=action)
+            while True:
+                e=events.get(timeout=10)
+                if e["type"]=="capture":
+                    assert e["action"]==action and len(e["frames"])<=16
+                    for f in e["frames"]:
+                        raw=bytes.fromhex(f["hex"])
+                        assert len(raw)==min(4096,f["length"])
+                        assert int.from_bytes(raw[6:10],"big")==f["id"]
+                        assert int.from_bytes(raw[2:6],"big")==f["length"]==f["declared"]
+                        assert f["messageType"]==int.from_bytes(raw[:2],"big")&1023
+                    return e
+        def drain():
+            frames=[]
+            for _ in range(100):
+                e=capture("poll")
+                frames.extend(e["frames"])
+                if not e["pending"]:
+                    return frames
+            raise AssertionError("Backlog did not drain")
         def send(**fields):
             host.stdin.write(json.dumps(fields)+"\n")
             host.stdin.flush()
@@ -41,7 +62,13 @@ def run(tmp,port):
                     rows[row["epc"]]=row
                 if e["last"]:
                     return (*version,rows)
-        command(1,f"reader connect 127.0.0.1 {port}")
+        assert not capture("poll")["active"]
+        assert capture("start")["active"]
+        command(1,f"reader connect 127.0.0.1 {port} --llrp {version}")
+        frames=drain()
+        assert any(f["direction"]=="RX" for f in frames)
+        old=frames[-1]["session"]
+        print(version,"handshake",len(frames),flush=True)
         command(2,"inventory start")
         deadline=time.monotonic()+15
         while True:
@@ -51,6 +78,14 @@ def run(tmp,port):
                 break
         epoch,rev,n,rows=cut(e["epoch"],0)
         assert len(rows)==n>48
+        frames=drain()
+        assert any(f["messageType"]==61 and f["direction"]=="RX" for f in frames)
+        assert any(a["direction"]=="TX" and b["direction"]=="RX" and a["id"]==b["id"]
+                   and a["id"] and a["session"]==b["session"] for a in frames for b in frames)
+        assert not capture("stop")["active"]
+        time.sleep(.24)
+        assert not drain()
+        assert capture("start")["active"]
         time.sleep(.45)
         command(3,"inventory stop")
         _,end,count,delta=cut(epoch,rev)
@@ -58,7 +93,13 @@ def run(tmp,port):
         assert end>rev and len(rows)==count
         assert cut(epoch,0)==(epoch,end,count,rows)
         assert cut(epoch,end)==(epoch,end,count,{})
-        command(4,"reader disconnect")
+        stopped=drain()
+        assert any(f["direction"]=="TX" for f in stopped)
+        assert any(f.get("name") for f in stopped)
+        command(4,"reader reconnect")
+        assert max(f["session"] for f in drain())>old
+        assert not capture("clear")["frames"]
+        command(5,"reader disconnect")
         new,_,n,remaining=cut(epoch,end)
         assert new!=epoch and not n and not remaining
         print("PASS tracked",count,"changed",len(delta),"stopped and cleared")
@@ -70,12 +111,13 @@ if __name__=="__main__":
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0))
         port=sock.getsockname()[1]
-    with tempfile.TemporaryDirectory() as tmp:
+    for version in ("1.0.1","1.1","2.0"):
+      with tempfile.TemporaryDirectory() as tmp:
         source=Path(tmp)/"fixture.json"
         source.write_text(json.dumps(dict(schemaVersion=1,id="stress",tags=[
             dict(epc=f"{i:024d}",tid=f"E2003412{i:016d}",peakRssi=-43,antennaId=1,channelIndex=1,userMemory=[0]*4)
             for i in range(1,1025)])))
-        device=subprocess.Popen(["dotnet",str(VIRTUAL),"run","--listen","127.0.0.1","--port",str(port),"--data-source",str(source),"--max-tags-per-round","64","--interval-ms","100","--count","0"],cwd=tmp,stdout=subprocess.PIPE,text=True,encoding="utf8")
+        device=subprocess.Popen(["dotnet",str(VIRTUAL),"run","--llrp",version,"--listen","127.0.0.1","--port",str(port),"--data-source",str(source),"--max-tags-per-round","64","--interval-ms","100","--count","0"],cwd=tmp,stdout=subprocess.PIPE,text=True,encoding="utf8")
         try:
             if not any("listening on" in line and str(port) in line for line in device.stdout):
                 raise RuntimeError("virtual reader unavailable")
@@ -83,7 +125,7 @@ if __name__=="__main__":
                 for _ in device.stdout:
                     pass
             threading.Thread(target=drain,daemon=True).start()
-            run(Path(tmp),port)
+            run(Path(tmp),port,version)
         finally:
             device.kill()
             device.wait()

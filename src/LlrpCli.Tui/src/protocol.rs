@@ -408,7 +408,8 @@ impl ResultData{
 #[derive(Debug,Deserialize)]
 #[serde(tag="type",rename_all="snake_case")]
 pub enum HostEvent{
-    Hello{protocol:u32,simulated:bool,commands:Vec<String>,hints:BTreeMap<String,String>,#[serde(default)] operations:Option<Vec<CommandMetadata>>},
+    Hello{#[serde(default,rename="wireCapture")] wire_capture:bool,protocol:u32,simulated:bool,commands:Vec<String>,hints:BTreeMap<String,String>,#[serde(default)] operations:Option<Vec<CommandMetadata>>},
+    Capture(crate::capture::Batch),
     TagView(crate::inventory_view::TagPage),
     Inventory{running:bool,total:u64,unique:u64,rate:i64,tags:serde_json::Value,
         #[serde(default)] epoch:u64, #[serde(default)] revision:u64,

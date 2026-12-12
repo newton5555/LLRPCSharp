@@ -129,6 +129,7 @@ struct ReaderConsole {
     live_monitor: Option<LiveMonitor>,
     inventory: inventory_view::InventoryView,
     output_log: OutputLog,
+    capture:crate::capture::Capture,
     diagnostic_log: OutputLog,
     last_tree: Option<protocol::TreeSnapshot>,
     modal: Modal,
@@ -179,6 +180,7 @@ impl ReaderConsole {
             live_monitor: None,
             inventory: Default::default(),
             output_log: OutputLog::default(),
+            capture:Default::default(),
             diagnostic_log: OutputLog::default(),
             last_tree: None,
             modal: Modal::default(),
@@ -271,6 +273,9 @@ impl ReaderConsole {
                     Err(mpsc::TryRecvError::Disconnected) => return Err("C# host disconnected".into()),
                 };
                 if self.apply_host_event(event,t)?{return Ok(());}
+            }
+            if let Some(query)=self.capture.request(self.live_monitor.as_ref().is_some_and(LiveMonitor::is_diagnostics),Instant::now()){
+                send(input,query)?;
             }
             if self.live_monitor.as_ref().is_some_and(|m|m.tags_open()&&!m.is_diagnostics()){
                 if let Some(query)=self.inventory.tracked.request(Instant::now(),self.inventory.running){

@@ -70,10 +70,21 @@ impl Browser{
         if let Some(text)=&self.detail{
             let mut lines=vec![String::new()];let mut used=0;
             let width=area.width as usize;
-            for g in text.graphemes(true){
+            let wire=text.split_once(" | hex=").filter(|(_,hex)|hex.bytes().all(|v|v.is_ascii_hexdigit())&&
+                (text.contains(" UTC [TX] ")||text.contains(" UTC [RX] ")));
+            let header=wire.map_or(text.as_str(),|(h,_)|h);
+            for g in header.graphemes(true){
                 let n=g.width();
                 if used>0&&used+n>width{lines.push(String::new());used=0;}
                 lines.last_mut().unwrap().push_str(g);used+=n;
+            }
+            if let Some((_,hex))=wire{
+                let per_line=((width-6)/3).clamp(1,16);
+                for (i,chunk) in hex.as_bytes().chunks(per_line*2).enumerate(){
+                    let mut row=format!("{:04X}  ",i*per_line);
+                    for byte in chunk.chunks(2){row.push_str(std::str::from_utf8(byte).unwrap());row.push(' ');}
+                    lines.push(row);
+                }
             }
             self.detail_lines=lines.len();self.detail_height=area.height.saturating_sub(1) as usize;
             self.detail_offset=self.detail_offset.min(lines.len().saturating_sub(self.detail_height));

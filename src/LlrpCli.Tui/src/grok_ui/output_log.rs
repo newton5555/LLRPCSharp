@@ -68,7 +68,18 @@ impl OutputLog {
     pub fn matching(&self,query:&str)->Self{
         let mut view=self.clone();
         let query=query.to_lowercase();
-        view.rows.retain(|e|e.text.to_lowercase().contains(&query));
+        view.rows.retain(|e|{
+            let line=e.text.to_lowercase();
+            if let Some((head,_))=line.split_once(" | hex="){
+                return query.split_whitespace().all(|term|{
+                    if matches!(term,"tx"|"rx"){head.contains(&format!("[{term}]"))}
+                    else if term.starts_with("id=")||term.starts_with("type=")||term.starts_with("link="){
+                        head.split_whitespace().any(|v|v==term)
+                    }else{line.contains(term)}
+                });
+            }
+            line.contains(&query)
+        });
         view.bytes=view.rows.iter().map(|e|e.text.len()).sum();
         view
     }

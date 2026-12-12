@@ -119,6 +119,7 @@ impl ReaderConsole {
             _=>MonitorAction::Stay,
         };
         match action{
+            MonitorAction::Capture(clear)=>self.capture.control(clear),
             MonitorAction::Stay=>{},
             MonitorAction::Close=>self.leave_fullscreen(t)?,
             MonitorAction::Export(format,text)=>{

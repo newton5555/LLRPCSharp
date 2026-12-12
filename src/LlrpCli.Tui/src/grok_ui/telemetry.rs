@@ -77,7 +77,7 @@ impl Sort{
     fn label(self)->&'static str{match self{Self::Reads=>"Reads",Self::Rssi=>"RSSI",Self::Epc=>"EPC",Self::Ant=>"Ant"}}
 }
 #[derive(Debug,PartialEq,Eq)]
-pub(crate) enum MonitorAction{Stay,Close,Copy(String),Export(super::table_copy::Format,String),Draft(String)}
+pub(crate) enum MonitorAction{Capture(bool),Stay,Close,Copy(String),Export(super::table_copy::Format,String),Draft(String)}
 #[derive(Clone,Copy,Default,Debug,PartialEq,Eq)]
 enum DashboardTab{#[default] Overview,Tags}
 impl DashboardTab{
@@ -124,6 +124,7 @@ pub(crate) struct DashboardContext<'a>{
     pub sdk:bool,pub ready:bool,pub endpoint:&'a str,pub status:Option<TelemetryStatus>,
     pub inventory_running:bool,pub pending:usize,pub frames:bool,pub diagnostic:bool,
     pub tag_revision:Option<(u64,u64)>,pub tags:&'a [TagRow],pub trend:&'a RateTrend,pub ascii:bool,
+    pub capture:&'a crate::capture::Capture,
     pub diagnostic_log:&'a super::output_log::OutputLog,
 }
 impl LiveMonitor{
@@ -173,6 +174,10 @@ impl LiveMonitor{
                         if self.diagnostic_view.in_detail(){self.diagnostic_view.close_detail();return MonitorAction::Stay;}
                         if self.diagnostic_direct{return MonitorAction::Close;}
                         self.diagnostics=false;self.invalidate();
+                    },
+                    KeyCode::Char(c @ ('c'|'x')) if usable&&key.kind==KeyEventKind::Press&&!self.diagnostic_view.in_detail()=>{
+                        if c=='x'{self.diagnostic_view=Default::default();}
+                        return MonitorAction::Capture(c=='x');
                     },
                     KeyCode::Char('/') if usable&&!self.diagnostic_view.in_detail()=>self.event_edit=Some(self.event_filter.clone()),
                     KeyCode::Enter if usable=>self.diagnostic_view.open_detail(),
@@ -341,12 +346,12 @@ impl LiveMonitor{
             buf.set_stringn(area.x,y,s,area.width as usize,style);
         };
         let sep=if ctx.ascii{"-"}else{"\u{2500}"};
-        put(buf,area.y,"Diagnostics",theme.primary().add_modifier(Modifier::BOLD));
+        put(buf,area.y,if ctx.capture.available{if ctx.capture.active{"Diagnostics  ·  c stop  ·  x clear"}else{"Diagnostics  ·  c start  ·  x clear"}}else{"Diagnostics"},theme.primary().add_modifier(Modifier::BOLD));
         put(buf,area.y+1,&sep.repeat(area.width as usize),theme.muted());
         let fields=[
             ("Host",if ctx.ready{"Ready"}else{"Starting"}.to_owned()),
-            ("Frame observation",if ctx.frames{"On"}else{"Off"}.to_owned()),
-            ("Diagnostic active",if ctx.diagnostic{"Yes"}else{"No"}.to_owned()),
+            ("Frame observation",if ctx.capture.available{if ctx.capture.active{"On · remains on after Esc"}else{"Off"}}else if ctx.sdk{"Unavailable"}else if ctx.frames{"On (SIM)"}else{"Off (SIM)"}.to_owned()),
+            if ctx.capture.available{("Wire capture",ctx.capture.summary.clone())}else{("Diagnostic active",if ctx.diagnostic{"Yes"}else{"No"}.to_owned())},
             ("Pending commands",ctx.pending.to_string()),
             ("Untracked EPCs",ctx.status.map_or_else(||"Not reported".into(),|v|v.untracked.to_string())),
             ("Dropped reports",ctx.status.map_or_else(||"Not reported".into(),|v|v.dropped.to_string())),
@@ -368,13 +373,14 @@ impl LiveMonitor{
         let log=Rect::new(area.x,area.y+9+spacing,area.width,area.height.saturating_sub(10+spacing));
         self.diagnostic_view.invalidate();
         if events.len()==0&&!self.diagnostic_view.in_detail(){
-            put(buf,log.y,if self.event_filter.is_empty(){"No diagnostic events received"}else{"No matching events"},theme.muted());
+            put(buf,log.y,if self.event_filter.is_empty()&&ctx.capture.available&&!ctx.capture.active{"c start capture | May include sensitive tag data"}else if self.event_filter.is_empty(){"No diagnostic events received"}else{"No matching events"},theme.muted());
         }else{
             self.diagnostic_view.draw(events,buf,log,theme,ctx.ascii);
         }
         let hint=if let Some(q)=&self.event_edit{format!("Filter: {q}_ | Enter apply | Esc cancel")}
             else if let Some(msg)=self.event_notice{msg.to_owned()}
             else if self.diagnostic_view.in_detail(){"PgUp/PgDn scroll | y copy line | Esc back".into()}
+            else if ctx.capture.available{"Up/Down pause | End follow | Enter detail | / filter | Esc back".into()}
             else{"Up/Down select | PgUp/PgDn | End latest | Enter detail | / filter | y copy | Esc back".into()};
         put(buf,area.bottom()-1,&hint,theme.muted());
     }
