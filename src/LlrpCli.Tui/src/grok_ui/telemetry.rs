@@ -56,8 +56,11 @@ impl RateTrend{
         let prefix=if self.last.is_some_and(|t|t.running){"Rate trend"}else{"Last rate trend"};
         let max=self.points.iter().map(|(_,r)|*r).max().unwrap_or(0);
         let span=self.points.back().unwrap().0.saturating_duration_since(self.points.front().unwrap().0).as_secs();
-        let label=format!("{prefix} ({} samples / {span}s, max {max}/s): ",self.points.len());
+        let steady=self.points.iter().all(|(_,r)|*r==max);
+        let label=if steady{format!("{prefix} ({} samples / {span}s, steady {max}/s): ",self.points.len())}
+            else{format!("{prefix} ({} samples / {span}s, max {max}/s): ",self.points.len())};
         let count=width.saturating_sub(label.len()).min(self.points.len());
+        if steady{return super::truncate_str(&(label+&if ascii{"-"}else{"\u{2500}"}.repeat(count)),width);}
         let glyphs=if ascii{['.','1','2','3','4','5','6','7']}else{['\u{2581}','\u{2582}','\u{2583}','\u{2584}','\u{2585}','\u{2586}','\u{2587}','\u{2588}']};
         let graph=self.points.iter().skip(self.points.len()-count).map(|(_,rate)|{
             let i=if max==0{0}else{((*rate as u128*7)/(max as u128)) as usize};
@@ -118,6 +121,7 @@ impl LiveMonitor{
         if key.kind==KeyEventKind::Release{return MonitorAction::Stay;}
         if key.modifiers.is_empty()&&matches!(key.code,KeyCode::F(2)|KeyCode::F(5)){return MonitorAction::Close;}
         if self.diagnostics{
+            if !usable{self.diagnostic_view.invalidate();}
             self.event_notice=None;
             if let Some(query)=&mut self.event_edit{
                 match key.code{
@@ -128,7 +132,7 @@ impl LiveMonitor{
                         self.event_notice=None;
                     },
                     KeyCode::Backspace=>{query.pop();},
-                    KeyCode::Char(c) if !c.is_control()&&query.len()<96=>query.push(c),
+                    KeyCode::Char(c) if !c.is_control()&&query.len()+c.len_utf8()<=96=>query.push(c),
                     _=>{}
                 }
                 return MonitorAction::Stay;

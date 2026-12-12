@@ -10,7 +10,7 @@ import tempfile
 import threading
 import time
 from winpty import PtyProcess
-from inline_tui_test_screen import expect_ready, shown_since
+from inline_tui_test_screen import expect_sim_status, expect_ready, shown_since
 
 PACKAGE=Path(sys.argv[1]).resolve()
 K=ctypes.WinDLL("kernel32",use_last_error=True)
@@ -87,7 +87,8 @@ def run(exe,cwd,sim,abrupt=False):
             print("PASS: Host exits when frontend terminal closes",flush=True)
         else:
             p.write("status\r")
-            expect("SIMULATED host; inventory=False; frames=False" if sim else "SDK disconnected")
+            expect("SIMULATED host | Reader status" if sim else "SDK disconnected")
+            if sim:expect_sim_status(transcript,"stopped",False)
             p.write("exit\r")
             expect("LLRP console exited.")
             assert K.WaitForSingleObject(h,10000)==0,"Host survived normal frontend exit"

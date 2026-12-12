@@ -2,7 +2,7 @@
 from pathlib import Path
 import threading,time
 from winpty import PtyProcess
-from inline_tui_test_screen import expect_ready, shown, shown_since
+from inline_tui_test_screen import expect_sim_status, expect_ready, shown, shown_since
 ROOT=Path(__file__).resolve().parents[1]
 pty=PtyProcess.spawn([str(ROOT/"src/LlrpCli.Tui/target/debug/llrp-tui.exe"),str(ROOT/"src/LlrpCli.Host/bin/Debug/net10.0/LlrpCli.Host.dll")],cwd=str(ROOT),dimensions=(32,120))
 chunks=[];lock=threading.Lock()
@@ -33,11 +33,12 @@ try:
     time.sleep(.25)
     pty.write("\r")
     time.sleep(.3)
-    assert not shown(transcript(), "SIMULATED host;"),"Palette dispatched without confirmation"
+    assert not shown(transcript(), "SIMULATED host | Reader status") and not shown(transcript(), "SIMULATED host;"),"Palette dispatched without confirmation"
     print("PASS: selected device command not sent before confirmation",flush=True)
     checkpoint=len(transcript())
     pty.write("\r")
-    expect("SIMULATED host; inventory=False; frames=False",after=checkpoint)
+    expect("SIMULATED host | Reader status",after=checkpoint)
+    expect_sim_status(transcript,"stopped",False)
     pty.write("st")
     time.sleep(.2)
     pty.write("\x1b")
@@ -53,7 +54,8 @@ try:
     time.sleep(.2)
     checkpoint=len(transcript())
     pty.write("atus\r")
-    expect("SIMULATED host; inventory=False; frames=False",after=checkpoint)
+    expect("SIMULATED host | Reader status",after=checkpoint)
+    expect_sim_status(transcript,"stopped",False)
     pty.write("/commands\r")
     expect("Command palette",after=checkpoint)
     pty.write("\x1b")

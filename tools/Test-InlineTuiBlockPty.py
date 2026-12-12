@@ -2,7 +2,7 @@
 from pathlib import Path
 import threading,time,os
 from winpty import PtyProcess
-from inline_tui_test_screen import expect_ready, shown_since
+from inline_tui_test_screen import expect_sim_status, expect_ready, shown_since
 ROOT=Path(__file__).resolve().parents[1]
 os.environ["LLRP_TUI_NO_SYSTEM_CLIPBOARD"]="1"
 pty=PtyProcess.spawn([str(ROOT/"src/LlrpCli.Tui/target/debug/llrp-tui.exe"),str(ROOT/"src/LlrpCli.Host/bin/Debug/net10.0/LlrpCli.Host.dll")],cwd=str(ROOT),dimensions=(32,120))
@@ -60,7 +60,8 @@ try:
     time.sleep(.2)
     checkpoint=len(transcript())
     pty.write("status\r")
-    expect("SIMULATED host; inventory=False; frames=False",after=checkpoint)
+    expect("SIMULATED host | Reader status",after=checkpoint)
+    expect_sim_status(transcript,"stopped",False)
     pty.write("exit\r")
     expect("LLRP console exited.")
     data=transcript();assert "\x1b[3J" not in data and data.count("\x1b[?1049h")==data.count("\x1b[?1049l")

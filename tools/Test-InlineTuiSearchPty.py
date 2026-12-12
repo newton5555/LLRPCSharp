@@ -2,7 +2,7 @@
 from pathlib import Path
 import threading,time
 from winpty import PtyProcess
-from inline_tui_test_screen import expect_ready, shown_since
+from inline_tui_test_screen import expect_sim_status, expect_ready, shown_since
 ROOT=Path(__file__).resolve().parents[1]
 pty=PtyProcess.spawn([str(ROOT/"src/LlrpCli.Tui/target/debug/llrp-tui.exe"),str(ROOT/"src/LlrpCli.Host/bin/Debug/net10.0/LlrpCli.Host.dll")],cwd=str(ROOT),dimensions=(32,120))
 chunks=[]
@@ -42,7 +42,8 @@ try:
     pty.write("\t")
     checkpoint=len(transcript())
     pty.write("status\r")
-    expect("SIMULATED host; inventory=False; frames=False",after=checkpoint)
+    expect("SIMULATED host | Reader status",after=checkpoint)
+    expect_sim_status(transcript,"stopped",False)
     # /find is local, not a C# command. The current prompt draft survives a search initiated with Ctrl+F.
     pty.write("st")
     time.sleep(.2)
@@ -57,7 +58,8 @@ try:
     pty.write("\t")
     checkpoint=len(transcript())
     pty.write("atus\r")
-    expect("SIMULATED host; inventory=False; frames=False",after=checkpoint)
+    expect("SIMULATED host | Reader status",after=checkpoint)
+    expect_sim_status(transcript,"stopped",False)
     pty.write("/find KEEPALIVE\r")
     expect("scrollback (snapshot)",after=checkpoint)
     time.sleep(.25)

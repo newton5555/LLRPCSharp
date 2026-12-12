@@ -91,3 +91,20 @@ def expect_ready(transcript, needle, rows=32, cols=120, timeout=15):
             return
         time.sleep(.025)
     raise AssertionError("Missing visible readiness "+repr(needle)+"; screen="+ascii(visible_text(transcript(),rows,cols)))
+
+
+def expect_sim_status(transcript, inventory, frames, rows=32, cols=120, timeout=8):
+    """Assert typed fields in the current frame, not unrelated historical text."""
+    import re
+    end=time.monotonic()+timeout
+    while time.monotonic()<end:
+        screen=visible_text(transcript(),rows,cols)
+        lines=screen.splitlines()
+        # Associate the fields with the newest visible status heading.
+        headings=[i for i,line in enumerate(lines) if "SIMULATED host | Reader status" in line]
+        if headings:
+            block=lines[headings[-1]+1:headings[-1]+9]
+            if any(re.fullmatch(r"\s*Inventory\s+"+re.escape(inventory)+r"\s*",line,re.I) for line in block) and any(re.fullmatch(r"\s*Frame observation\s+"+("On" if frames else "Off")+r"\s*",line) for line in block):
+                return
+        time.sleep(.05)
+    raise AssertionError("Missing current typed SIM status: "+ascii(visible_text(transcript(),rows,cols)))
