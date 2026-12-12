@@ -2,6 +2,9 @@
 pub(crate) fn summary<'a>(key: &str, original: &'a str) -> &'a str {
     if !super::chinese() { return original; }
     match key {
+        "review.clear" => "已刷新资源状态，没有待复核的专家操作",
+        "review.pending" => "请检查当前资源。无法推断上次操作结果，检查后可使用 resources review --yes 确认已复核。",
+        "review.ack" => "已确认复核，未修改设备资源",
         "plan.compile" => "已在本地编译盘点计划",
         "plan.show" => "盘点计划定义",
         "plan.validate" => "本地结构与编解码往返校验通过，尚未验证设备是否接受",

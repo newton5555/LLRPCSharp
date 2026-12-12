@@ -15,6 +15,15 @@ impl ParameterCompletion{
         self.connected=connected;
         self.cache.clear();
     }
+    /// Resolve only catalog tokens. Never include argument values in recovery hints.
+    pub fn command_path(&self, draft:&str)->Option<&str>{
+        self.operations.iter().flat_map(|op| {
+            std::iter::once(&op.path).chain(&op.aliases).map(move |path|(op,path))
+        }).filter(|(_,path)|{
+            let mut words=draft.split_whitespace();
+            path.split_whitespace().all(|part|words.next().is_some_and(|w|w.eq_ignore_ascii_case(part)))
+        }).max_by_key(|(_,path)|path.split_whitespace().count()).map(|(op,_)|op.path.as_str())
+    }
     pub fn annotate_hints(&self,base:&BTreeMap<String,String>)->BTreeMap<String,String>{
         let mut hints=base.clone();
         if crate::locale::chinese(){
@@ -135,6 +144,14 @@ mod tests{
         let mut c=ParameterCompletion::default();
         c.operations=serde_json::from_str(r#"[{"path":"inventory set","aliases":["iset"],"requiresConnection":true,"parameters":[{"name":"--session","kind":"choice","position":null,"takesValue":true,"choices":["0","1","2","3"],"completionSource":null,"repeatable":false,"unit":null},{"name":"--mode","kind":"uint16","position":null,"takesValue":true,"choices":[],"completionSource":"rf-mode","repeatable":false,"unit":null}]},{"path":"protocol encode","aliases":["encode"],"requiresConnection":false,"parameters":[{"name":"message","kind":"choice","position":0,"takesValue":true,"choices":["get-rospecs","get-reader-config"],"completionSource":null,"repeatable":false,"unit":null}]}]"#).unwrap();
         c
+    }
+    #[test]fn usage_resolves_only_complete_catalog_tokens(){
+        let c=fixture();
+        assert_eq!(c.command_path("  INVENTORY  set --session 9"),Some("inventory set"));
+        assert_eq!(c.command_path("iset --confirm SECRET"),Some("inventory set"));
+        assert_eq!(c.command_path("encode"),Some("protocol encode"));
+        assert_eq!(c.command_path("isetup"),None);
+        assert_eq!(c.command_path("inventory"),None);
     }
     #[test]fn question_is_explicit_single_value_and_connection_scoped(){
         let mut c=fixture();

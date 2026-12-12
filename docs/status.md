@@ -6,7 +6,7 @@ The private Host result envelope provides optional messageId values for session 
 
 Chinese structured results now localize protocol headers, configuration groups, radio settings, plan lifecycle and resource session messages. Group ordering uses stable keys. Authorization previews retain the original Host warnings alongside localized guidance. Unknown outcomes fall back to the original text.
 
-[Windows Terminal, clipboard, reader and regression evidence](images/tui-q30/tracked-acceptance.md). The current win-x64 self-contained build (llrp.exe SHA-256 prefix A7CB249ECB72) passed package startup/shutdown and Windows Terminal connection and error checks. Both Rust configurations passed 426 tests each. The non-hardware .NET rerun passed 1,005 tests. Catalog replay covered 85 responses in both languages at four widths. R420 read-only checks passed. Physical capture load and Zebra qualification remain outstanding. No complete localization claim for Host prose or third-party error text.
+[Windows Terminal, clipboard, reader and regression evidence](images/tui-q30/tracked-acceptance.md). The current win-x64 self-contained build (llrp.exe SHA-256 prefix 19A6723AE50D) passed package startup/shutdown and Windows Terminal usage, report and resource review checks. Both Rust configurations passed 427 tests each. The non-hardware .NET rerun passed 1,005 tests. Catalog replay covered 85 responses in both languages at four widths. R420 read-only backpressure checks passed with 64 retained pairs, 12 capacity evictions and zero other drops. Streaming physical inventory capture and Zebra qualification remain outstanding. No complete localization claim for Host prose or third-party error text.
 
 ## V3 TUI structured frame details (2026-12-13)
 

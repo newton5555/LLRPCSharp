@@ -695,6 +695,8 @@ fn catalog_replay(){
                         if plan.authority.as_deref()==Some("none"){assert!(visible.contains("无")&&!visible.contains("none"));}
                         "编解码"
                     },
+                    Some(ResultData::InventoryReports{..})=>"独立于实时监控",
+                    Some(ResultData::ExpertReview{pending:None,review_required:false,..})=>"已刷新资源状态",
                     Some(ResultData::ProtocolFrame{..})=>"字节数",
                     Some(ResultData::TagMutation{mutation:m}) if m.outcome=="preview"=>"隔离目标标签",
                     Some(ResultData::ExpertDefinition{action,..}) if action=="new"=>"草稿",

@@ -74,3 +74,11 @@ The overwritten win-x64 folder totals 91,265,543 bytes. llrp.exe SHA-256 is A7CB
 - [Physical R420](zh-session-r420.png) connected at LLRP 1.0.1 and returned the single disabled ROSpec 14150. Disconnected after the read. No physical clear, takeover or inventory.
 - Solution build passed with zero warnings and errors. The 16 non-hardware test assemblies passed 1,005 tests. Both Rust configurations passed 426 tests each. The separate catalog replay exercised 85 responses at four widths per language, including a repeated connect and a clear with no deployment. The self-contained package PTY lifecycle check passed.
 - All 15 non-package scripts passed on this revision. The ConPTY language script now checks the Chinese reconnect and offline validation guidance and the preserved English error. Remaining localization gaps include the reader report summary, usage errors and free-form workflow descriptions.
+
+## Usage, reports and physical observer backpressure
+
+The current win-x64 folder totals 91,268,615 bytes. llrp.exe SHA-256 is 19A6723AE50D7C761E86AD276E5BC48A050CD6DF791F02741F4F43C12EE87A94.
+
+- Windows Terminal 1113 × 627 shows [invalid protocol arguments](zh-invalid-usage.png) with catalog syntax and the original reason. [Reader reports](zh-reader-reports.png) and [resource review](zh-review-state.png) ran on a disposable 1.0.1 loopback reader. The empty report count is independent of Dashboard telemetry.
+- Both Rust suites passed 427 tests each. The dedicated 85-response bilingual replay now asserts report and review text. All 15 interactive scripts passed, including the invalid encode command on ConPTY. Package startup and shutdown passed. The Host source was unchanged since the 1,005-test solution run.
+- On the R420, python -E tools/Test-TuiReadOnlyCapture.py 192.168.40.87 ran against the packaged Host. With no polls during 70 GET_ROSPECS queries in 70.03 seconds, the next drain retained 128 frames, matched 64 pairs and reported 12 evictions and zero other drops. Last response ID 74 was 283 bytes. The decoded view returned fields. One further query after capture stopped yielded no frames. Clear reset counters and the Host disconnected and exited. This exercises a stalled consumer without starting inventory. It does not measure streaming tag-report throughput.

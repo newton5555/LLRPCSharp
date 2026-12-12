@@ -133,7 +133,12 @@ impl ResultData {
                 if items.len()<*total{b.styled(Role::Warning,msg!(Truncated));}
             },
             Self::ExpertReview{pending,review_required,observed_state,ro_specs,access_specs,message}=>{
-                b.text(message.clone());b.styled(if *review_required{Role::Warning}else{Role::Plain},msg!(NeedsReviewState,if *review_required{msg!(YesSmall)}else{msg!(NoSmall)},local_state(observed_state)));
+                let key=match (pending.is_some(),*review_required){
+                    (false,false)=>"review.clear",(true,true)=>"review.pending",
+                    (true,false)=>"review.ack",_=>"",
+                };
+                b.text(summary(key,message));b.styled(if *review_required{Role::Warning}else{Role::Plain},msg!(NeedsReviewState,if *review_required{msg!(YesSmall)}else{msg!(NoSmall)},local_state(observed_state)));
+                b.preserve_original(self.status_text());
                 if let Some(p)=pending{b.text(msg!(LastAction,p.resource,p.id,p.action));}
                 for list in [ro_specs,access_specs]{
                     b.styled(Role::Heading,msg!(Items,list.resource,list.total));resource_table(&mut b,&list.items);
@@ -235,21 +240,21 @@ impl ResultData {
                 b.preserve_original(self.status_text());
             },
             Self::InventoryReports{total,reports}=>{
-                b.styled(Role::Heading,format!("Reader reports: {total} returned; showing {} (separate from live telemetry)",reports.len()));
+                b.styled(Role::Heading,msg!(ReaderReports,total,reports.len()));
                 b.typed_table(&[Epc,Txt,Num,Num,Num],&["EPC","TID",msg!(Ant),"RSSI",msg!(Seen)],reports.iter().map(|r|vec![
                     r.epc.clone(),if r.tid.is_empty(){"-".into()}else{r.tid.clone()},value(r.antenna.map(|n|n.to_string())),
                     value(r.rssi.map(|n|n.to_string())),value(r.seen.map(|n|n.to_string()))]).collect());
             },
             Self::ConfigurationMutation{action,outcome,confirmation,before,candidate,changes,diagnostics,readback,message}=>{
                 b.styled(Role::Heading,format!("{action}: {}",local_state(outcome)));b.text(match outcome.as_str(){"preview"=>review("configuration",message),"unchanged"=>summary("configuration.unchanged",message).to_owned(),_=>message.clone()});
-                let val=|v:&Option<serde_json::Value>|v.as_ref().map_or_else(||"<missing>".into(),|x|x.to_string());
+                let val=|v:&Option<serde_json::Value>|v.as_ref().map_or_else(||msg!(MissingField).into(),|x|x.to_string());
                 b.diff(changes.iter().map(|c|vec![c.path.clone(),val(&c.before),val(&c.after)]).collect());
                 for d in diagnostics{b.styled(diagnostic_role(d),d.render());}
                 if let Some(token)=confirmation{
                     b.styled(Role::Warning,msg!(FullWrite));
                     b.text(msg!(Current,serde_json::to_string(before).unwrap_or_default()));
                     b.text(msg!(Candidate,serde_json::to_string(candidate).unwrap_or_default()));
-                    b.text(format!("Confirmation: --confirm {token}"));
+                    b.text(msg!(ConfirmToken,token));
                 }
                 if let Some(actual)=readback{
                     b.styled(Role::Heading,msg!(Readback));
@@ -317,7 +322,7 @@ impl ResultData {
                     for f in &r.fields{if let Some(v)=&f.value{b.text(format!("{} = {}",f.path,v));}}
                 }
                 if let Some(risk)=&e.risk{b.styled(Role::Warning,msg!(Risk,risk));}
-                if let Some(c)=&e.confirmation{b.styled(Role::Warning,if let Some(a)=&e.authorization{format!("Strong confirmation: --authorize \"{a}\" --confirm {c}")}else{format!("Confirmation: --confirm {c}")});}
+                if let Some(c)=&e.confirmation{b.styled(Role::Warning,if let Some(a)=&e.authorization{msg!(AuthorizeToken,a,c)}else{msg!(ConfirmToken,c)});}
                 if let Some(status)=&e.status{b.styled(Role::Heading,format!("LLRPStatus: {} ({}) {}",status.name,status.code,status.description));}
                 b.text(msg!(ObservationValue,e.observation));
                 if e.review_required{b.styled(Role::Warning,msg!(ReviewResources));}
@@ -370,7 +375,7 @@ impl ResultData {
                 }
                 b.typed_table(&[Num,Txt,Txt,Num,Num,Txt],&["OpSpec ID",msg!(Status),msg!(ReadHex),msg!(Words),msg!(Written),msg!(Error)],m.results.iter().map(|op|vec![
                     op.op_spec_id.to_string(),if op.success{msg!(Success)}else{msg!(Failed)}.into(),
-                    format!("{}{}",op.read_data_hex,if op.truncated{" [truncated]"}else{""}),
+                    format!("{}{}",op.read_data_hex,if op.truncated{msg!(TruncatedData)}else{""}),
                     op.total_words.to_string(),value(op.words_written.map(|n|n.to_string())),value(op.error.clone())]).collect());
                 if let Some(risk)=&m.risk{b.styled(Role::Warning,msg!(Risk,risk));}
                 if m.review_required{b.styled(Role::Warning,msg!(ReviewTag));}
@@ -405,7 +410,7 @@ impl ResultData {
                 b.styled(Role::Heading,format!("gpo.set: {}",local_state(outcome)));
                 b.text(if outcome=="preview"{review("gpio",message)}else{message.clone()});
                 b.diff(vec![vec![format!("Port {port}"),state(*before).into(),state(Some(*requested)).into()]]);
-                if let Some(token)=confirmation{b.styled(Role::Warning,format!("Confirmation: --confirm {token}"));}
+                if let Some(token)=confirmation{b.styled(Role::Warning,msg!(ConfirmToken,token));}
                 if readback.is_some(){b.text(msg!(ReadbackValue,state(*readback)));}
                 b.preserve_original(self.status_text());
             },

@@ -129,8 +129,17 @@ impl ReaderConsole {
                 let width=t.size()?.width as usize;
                 let outcome=activity::Outcome::from_result(&code,data.as_ref().is_some_and(|d|d.confirmation().is_some()));
                 let text=if crate::locale::chinese()&&!ok{
-                    let reason=message_id.as_deref().and_then(crate::locale::outcomes::session_failure);
-                    format!("{}\n{text}",reason.unwrap_or_else(||outcome.label()))
+                    if code==ResultCode::InvalidCommand{
+                        let hint=finished.as_ref().and_then(|a|self.composer.parameters.command_path(&a.command))
+                            .and_then(|path|self.hints.get(path));
+                        match hint{
+                            Some(usage)=>format!("{}\n{usage}\n{text}",msg!(InvalidUsage)),
+                            None=>format!("{}\n{text}",msg!(UnknownUsage)),
+                        }
+                    }else{
+                        let reason=message_id.as_deref().and_then(crate::locale::outcomes::session_failure);
+                        format!("{}\n{text}",reason.unwrap_or_else(||outcome.label()))
+                    }
                 }else{text};
                 let mut block=data.as_ref().map(|d|d.output_block());
                 if crate::locale::chinese()&&ok&&data.is_none(){

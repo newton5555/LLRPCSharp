@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory() as tmp:
     session([], [("", "SDK inventory idle"),("/language zh-CN\r","界面语言已保存"),("\x10","搜索"),
                  ("读卡器能力","reader capabilities"),("\x1b","Ctrl+P 命令"),("reader status\r","SDK 未连接 | 读卡器状态"),
                  ("reader reconnect\r","没有上次连接记录"),("plan validate\r","请先使用 connect"),
-                 ("","Connect a reader first.")])
+                 ("","Connect a reader first."),("protocol encode bad-frame\r","请检查命令参数和用法")])
     assert (Path(tmp)/"language").read_text()=="zh-CN"
     session(["--lang","en-US"],[("","SDK inventory idle")])
     session([],[("","SDK 盘点空闲"),("/language\r","Language saved: English")])
