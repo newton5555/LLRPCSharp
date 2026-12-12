@@ -670,3 +670,5 @@ Welcome is now brand-only with no F6–F8 actions; global help curates primary s
 Q30 follow-up: direct PageUp/PageDown history when the fullscreen prompt is empty, End follows newest output, and scrolled viewport shows position. Dashboard allows passive frame observation and /dashboard completion; no automatic device requests. Updated SIM/SDK/monitor PTY expectations for the tabbed layout; tests not executed.
 Q30.1 candidate: typed capability/configuration/GPIO/status tables, new LLRP wordmark, separate Diagnostics view and bounded frame stream. Windows compile, screenshots, full interaction and hardware validation remain open.
 Q30.1 follow-up: width allocation and multiline cell wrapping keep tables readable before falling back to records; diagnostics can observe an active SIM diagnostic. Source-only regression changes.
+
+Q30.2 visual polish candidate: stronger contrast, spacing, overview metrics, live tag header rules, stable read-only diagnostic line browser, grouped Commands, F1 expanded by default. Based on 74631d3 evidence, not a new verified render. Windows build, full regressions, and fresh captures pending.

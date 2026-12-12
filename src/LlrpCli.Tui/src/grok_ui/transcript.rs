@@ -126,6 +126,7 @@ impl Transcript{
         let rows=self.height.saturating_sub(1).max(1) as isize;
         self.scroll(if back{-rows}else{rows});
     }
+    #[allow(dead_code)]
     pub fn first_visible(&self)->Option<EntryId>{self.rows.get(self.start).map(|row|row.id)}
     pub fn following(&self)->bool{self.anchor.is_none()}
     pub fn follow(&mut self){self.anchor=None;self.start=self.last_start();}

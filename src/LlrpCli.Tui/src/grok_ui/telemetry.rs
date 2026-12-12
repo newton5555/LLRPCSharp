@@ -87,9 +87,8 @@ pub(crate) struct LiveMonitor{
     diagnostic_direct:bool,
     event_filter:String,
     event_edit:Option<String>,
-    visible_event:Option<String>,
     event_notice:Option<&'static str>,
-    diagnostic_view:super::transcript::Transcript,
+    diagnostic_view:super::diagnostic_browser::Browser,
     offset:usize,
     visible:usize,
     selected:Option<String>,
@@ -126,7 +125,7 @@ impl LiveMonitor{
                     KeyCode::Enter=>{
                         self.event_filter=self.event_edit.take().unwrap();
                         self.diagnostic_view=Default::default();
-                        self.visible_event=None;
+                        self.event_notice=None;
                     },
                     KeyCode::Backspace=>{query.pop();},
                     KeyCode::Char(c) if !c.is_control()&&query.len()<96=>query.push(c),
@@ -137,13 +136,15 @@ impl LiveMonitor{
             if key.modifiers.is_empty(){
                 match key.code{
                     KeyCode::Esc=>{
+                        if self.diagnostic_view.in_detail(){self.diagnostic_view.close_detail();return MonitorAction::Stay;}
                         if self.diagnostic_direct{return MonitorAction::Close;}
                         self.diagnostics=false;self.invalidate();
                     },
-                    KeyCode::Char('/') if usable=>self.event_edit=Some(self.event_filter.clone()),
+                    KeyCode::Char('/') if usable&&!self.diagnostic_view.in_detail()=>self.event_edit=Some(self.event_filter.clone()),
+                    KeyCode::Enter if usable=>self.diagnostic_view.open_detail(),
                     KeyCode::Char('y') if usable=>{
-                        self.event_notice=Some(match self.visible_event.as_deref(){
-                            Some(text) if super::block_viewer::copy_system(text)=>"Top event copied",
+                        self.event_notice=Some(match self.diagnostic_view.copy_text(){
+                            Some(text) if super::block_viewer::copy_system(text)=>"Selected line copied",
                             Some(_)=>"Clipboard unavailable",
                             None=>"No visible event",
                         });
@@ -152,7 +153,7 @@ impl LiveMonitor{
                     KeyCode::PageDown if usable=>self.diagnostic_view.page(false),
                     KeyCode::Up if usable=>self.diagnostic_view.scroll(-1),
                     KeyCode::Down if usable=>self.diagnostic_view.scroll(1),
-                    KeyCode::End if usable=>self.diagnostic_view.follow(),
+                    KeyCode::End if usable=>{if self.diagnostic_view.in_detail(){self.diagnostic_view.scroll(isize::MAX);}else{self.diagnostic_view.follow();}},
                     _=>{},
                 }
             }
@@ -171,16 +172,23 @@ impl LiveMonitor{
         if key.code==KeyCode::Esc&&key.modifiers.is_empty(){MonitorAction::Close}else{MonitorAction::Stay}
     }
     pub fn dashboard_paste(&mut self,text:&str,usable:bool){
-        if !self.diagnostics&&self.tab==DashboardTab::Tags{self.paste(text,usable);}
+        if usable&&self.diagnostics{
+            if let Some(q)=self.event_edit.as_mut(){let room=96usize.saturating_sub(q.len());for c in text.chars().filter(|c|!c.is_control()){if c.len_utf8()>96usize.saturating_sub(q.len())||room==0{break;}q.push(c);}}
+        }else if !self.diagnostics&&self.tab==DashboardTab::Tags{self.paste(text,usable);}
     }
     pub fn click_tab(&mut self,area:Rect,x:u16,y:u16){
-        if self.diagnostics||self.editing.is_some()||y!=area.y||x<area.x{return;}
+        if self.diagnostics{
+            if self.event_edit.is_none()&&area.contains((x,y).into()){self.diagnostic_view.click(y);}
+            return;
+        }
+        if self.editing.is_some()||y!=area.y||x<area.x{return;}
         self.tab=match x-area.x{0..=9=>DashboardTab::Overview,10..=15=>DashboardTab::Tags,_=>return};
         self.invalidate();
     }
     pub fn draw_dashboard(&mut self,buf:&mut Buffer,area:Rect,theme:&Theme,ctx:DashboardContext<'_>){
         self.invalidate();
         if area.width<24||area.height<12{
+            self.diagnostic_view.invalidate();
             Paragraph::new("Resize terminal | F2/Esc close").style(theme.muted()).render(area,buf);return;
         }
         let put=|buf:&mut Buffer,y:u16,s:&str,style:Style|{
@@ -274,20 +282,20 @@ impl LiveMonitor{
         let events=if self.event_filter.is_empty(){ctx.diagnostic_log}else{
             filtered=ctx.diagnostic_log.matching(&self.event_filter);&filtered
         };
+        let spacing=u16::from(area.height>=16);
         let heading=format!("Event stream | {} retained lines | UTC | filter: {}",events.len(),if self.event_filter.is_empty(){"all"}else{&self.event_filter});
-        put(buf,area.y+8,&heading,theme.primary().add_modifier(Modifier::BOLD));
-        let log=Rect::new(area.x,area.y+9,area.width,area.height-10);
-        self.visible_event=None;
-        if events.len()==0{
+        put(buf,area.y+8+spacing,&heading,theme.primary().add_modifier(Modifier::BOLD));
+        let log=Rect::new(area.x,area.y+9+spacing,area.width,area.height.saturating_sub(10+spacing));
+        self.diagnostic_view.invalidate();
+        if events.len()==0&&!self.diagnostic_view.in_detail(){
             put(buf,log.y,if self.event_filter.is_empty(){"No diagnostic events received"}else{"No matching events"},theme.muted());
         }else{
-            self.diagnostic_view.draw(events,buf,log,theme);
-            self.visible_event=self.diagnostic_view.first_visible().and_then(|id|events.index_of(id))
-                .and_then(|i|events.row(i)).map(str::to_owned);
+            self.diagnostic_view.draw(events,buf,log,theme,ctx.ascii);
         }
         let hint=if let Some(q)=&self.event_edit{format!("Filter: {q}_ | Enter apply | Esc cancel")}
             else if let Some(msg)=self.event_notice{msg.to_owned()}
-            else{format!("{} | / filter | y copy top line | Esc back",self.diagnostic_view.position_hint().unwrap_or_else(||"PgUp/PgDn scroll | End latest".into()))};
+            else if self.diagnostic_view.in_detail(){"PgUp/PgDn scroll | y copy line | Esc back".into()}
+            else{"Up/Down select | PgUp/PgDn | End latest | Enter detail | / filter | y copy | Esc back".into()};
         put(buf,area.bottom()-1,&hint,theme.muted());
     }
     fn rows<'a>(&self,tags:&'a [TagRow])->Vec<&'a TagRow>{
@@ -391,10 +399,13 @@ impl LiveMonitor{
             buf.set_string(area.x,y,super::truncate_str(text,width),style);
         };
         put(buf,area.y,if status.is_some_and(|t|t.running){"Tags | live sample"}else{"Tags | last sample"},theme.primary().add_modifier(Modifier::BOLD));
-        let summary=status_text(if sdk{"SDK inventory idle"}else{"SIM inventory idle"},sdk,status,endpoint,false,false,width);
+        let summary=if status.is_some_and(TelemetryStatus::warning){
+            status_text(if sdk{"SDK inventory idle"}else{"SIM inventory idle"},sdk,status,endpoint,false,false,width)
+        }else if let Some(s)=status{format!("{} EPCs tracked | {} reads/s",s.unique,s.rate)}
+        else{"Awaiting telemetry".into()};
         let style=if status.is_some_and(TelemetryStatus::warning){theme.primary().fg(theme.warning)}else if status.is_some_and(|t|t.running){theme.primary().fg(theme.accent_success)}else{theme.muted()};
         put(buf,area.y+1,&summary,style);
-        put(buf,area.y+2,&trend.summary(width,ascii),theme.primary());
+        put(buf,area.y+2,&trend.summary(width,ascii),theme.primary().fg(theme.running));
 
         self.observe(tags);
         let rows=self.rows(tags);

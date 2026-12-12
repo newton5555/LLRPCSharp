@@ -81,9 +81,13 @@ def run(disabled):
         key("atus\r")
         expect("SIMULATED host; inventory=True; frames=False" if disabled else "SIMULATED host | Reader status",checkpoint)
         if not disabled:
-            screen=visible_text(transcript(),32,120)
-            assert any('Inventory' in line and 'running' in line.lower() for line in screen.splitlines()),screen
-            assert any('Frame observation' in line and line.rstrip().endswith('Off') for line in screen.splitlines()),screen
+            deadline=time.monotonic()+8
+            while True:
+                screen=visible_text(transcript(),32,120)
+                if any('Inventory' in line and 'running' in line.lower() for line in screen.splitlines()) and any('Frame observation' in line and line.rstrip().endswith('Off') for line in screen.splitlines()):
+                    break
+                assert time.monotonic()<deadline,screen
+                time.sleep(.05)
         key("inventory stop\r")
         expect("SIM inventory stopped")
         key("exit\r")

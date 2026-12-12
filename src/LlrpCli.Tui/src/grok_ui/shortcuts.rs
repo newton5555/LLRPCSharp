@@ -51,7 +51,7 @@ pub struct Help{
 }
 impl Default for Help{
     fn default()->Self{
-        let mut help=Self{state:PickerState::input_active(),collapsed:[false,false,true],rows:vec![],detail:None};
+        let mut help=Self{state:PickerState::input_active(),collapsed:[false,false,false],rows:vec![],detail:None};
         help.refresh(None);
         help
     }

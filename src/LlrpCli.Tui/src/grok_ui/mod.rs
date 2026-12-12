@@ -172,3 +172,4 @@ pub mod theme_manager;
 
 pub mod modal;
 pub mod cell_table;
+mod diagnostic_browser;

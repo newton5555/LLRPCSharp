@@ -31,7 +31,7 @@ fn group(command:&str)->usize{
         "tag"|"/tags"=>2,
         "configuration"|"gpi"|"gpo"=>3,
         "rospec"|"accessspec"|"plan"=>4,
-        "protocol"|"frame"|"frames"|"diagnostics"|"expert"=>5,
+        "protocol"|"frame"|"frames"|"diagnostics"|"expert"|"/diagnostics"=>5,
         c if c.starts_with('/')||matches!(c,"help"|"exit"|"quit")=>6,
         _=>7,
     }
@@ -61,7 +61,7 @@ fn command_label(command:&str)->String{
     }
 }
 #[derive(Clone,Copy)]
-enum DisplayRow{Header(usize),Item(usize)}
+enum DisplayRow{Gap,Header(usize),Item(usize)}
 fn config()->PickerConfig<'static>{
     PickerConfig{title:Some("Commands"),show_search_hint:false,expandable:false,esc_clears_query:false,
         non_selectable:&[],non_selectable_clickable:&[],tabs:None,active_tab:0,filter_label:None,filter_key_hint:None,filter_active:false,
@@ -185,6 +185,7 @@ impl Palette{
         for g in 0..GROUPS.len(){
             let items=self.filtered.iter().enumerate().filter(|(_,i)|group(&self.entries[**i].command)==g).map(|(i,_)|i).collect::<Vec<_>>();
             if !items.is_empty(){
+                if !rows.is_empty(){rows.push(DisplayRow::Gap);}
                 rows.push(DisplayRow::Header(g));
                 rows.extend(items.into_iter().map(DisplayRow::Item));
             }
@@ -215,6 +216,7 @@ impl Palette{
             let y=content.y+3+offset as u16;
             let rect=Rect::new(content.x,y,width,1);
             match *row{
+                DisplayRow::Gap=>{},
                 DisplayRow::Header(g)=>{
                     let heading=format!(" {} ",GROUPS[g]);
                     buf.set_stringn(rect.x,y,&heading,width as usize,theme.primary().add_modifier(Modifier::BOLD));
