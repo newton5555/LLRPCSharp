@@ -184,10 +184,10 @@ impl Help{
                     let key=truncate_str(&a.default_key.display_pretty(),(row_w as usize/2).max(1));
                     let desc=truncate_str(a.description,(row_w as usize).saturating_sub(key.width()+5));
                     buf.set_stringn(rect.x+2,y,desc,row_w.saturating_sub(2) as usize,theme.primary());
-                    buf.set_string(rect.right().saturating_sub(key.width() as u16+1),y,key,theme.muted());
+                    buf.set_string(rect.right().saturating_sub(key.width() as u16+1),y,key,theme.primary().add_modifier(Modifier::BOLD));
                 }
             }
-            if selected{buf.set_style(rect,theme.selection_overlay());}
+            if selected{buf.set_style(rect,theme.list_selection());}
             else if self.state.hovered==Some(i){buf.set_style(rect,theme.hover_overlay());}
             item_rects.push(rect);entry_indices.push(i);
         }

@@ -232,14 +232,14 @@ impl Palette{
                     let marker=if super::terminal_caps::TerminalCaps::detect().ascii{"* "}else{"\u{25c6} "};
                     buf.set_stringn(rect.x+1,y,format!("{marker}{label}"),width.saturating_sub(1) as usize,base);
                     buf.set_string(rect.right().saturating_sub(key.width() as u16+1),y,key,theme.muted());
-                    if selected{buf.set_style(rect,theme.selection_overlay());}
+                    if selected{buf.set_style(rect,theme.list_selection());}
                     else if hovered{buf.set_style(rect,theme.hover_overlay());}
                     item_rects.push(rect);entry_indices.push(i);
                 }
             }
         }
         if visual.len()>height{
-            super::render_scrollbar_styled(buf,Some(Rect::new(content.right()-1,content.y+3,1,height as u16)),visual.len().min(u16::MAX as usize) as u16,height as u16,start.min(u16::MAX as usize) as u16,Style::default().bg(theme.bg_dark),Style::default().fg(theme.gray_dim).bg(theme.bg_dark));
+            super::render_scrollbar_styled(buf,Some(Rect::new(content.right()-1,content.y+3,1,height as u16)),visual.len().min(u16::MAX as usize) as u16,height as u16,start.min(u16::MAX as usize) as u16,Style::default().bg(theme.bg_dark),Style::default().fg(theme.gray_bright).bg(theme.bg_dark));
         }
         if visual.is_empty(){buf.set_stringn(content.x,content.y+3," No matching commands",content.width as usize,theme.muted());}
         self.state.hit_areas=Some(PickerHitAreas{close_button:close,search_bar:search,item_rects,entry_indices,tab_rects:vec![],filter_rect:None});
@@ -294,11 +294,11 @@ impl Palette{
             let label=format!("{prefix}{label}");
             let gap=" ".repeat(label_w.saturating_sub(label.width())+if description.is_empty(){0}else{2});
             buf.set_line(content.x,y,&Line::from(vec![Span::styled(label,style.add_modifier(if selected{Modifier::BOLD}else{Modifier::empty()})),Span::styled(gap,style),Span::styled(description,theme.muted().bg(bg))]),row_width);
-            if selected{buf.set_style(rect,theme.selection_overlay());}else if hovered{buf.set_style(rect,theme.hover_overlay());}
+            if selected{buf.set_style(rect,theme.list_selection());}else if hovered{buf.set_style(rect,theme.hover_overlay());}
             item_rects.push(rect);entry_indices.push(idx);
         }
         if scrollbar{
-            super::render_scrollbar_styled(buf,Some(Rect::new(content.right()-1,content.y+1+divider,1,rows as u16)),total.min(u16::MAX as usize) as u16,rows as u16,start.min(u16::MAX as usize) as u16,Style::default().bg(theme.bg_dark),Style::default().fg(theme.gray_dim).bg(theme.bg_dark));
+            super::render_scrollbar_styled(buf,Some(Rect::new(content.right()-1,content.y+1+divider,1,rows as u16)),total.min(u16::MAX as usize) as u16,rows as u16,start.min(u16::MAX as usize) as u16,Style::default().bg(theme.bg_dark),Style::default().fg(theme.gray_bright).bg(theme.bg_dark));
         }
         if total==0&&rows>0{buf.set_string(content.x,content.y+1+divider,if self.tag_mode.is_some(){" No matching sampled EPCs"}else{" No matching commands"},theme.muted());}
         if footer && content.height>=3{

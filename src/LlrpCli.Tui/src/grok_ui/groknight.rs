@@ -28,7 +28,7 @@ mod palette {
     pub const FG: Color = rgb(225, 225, 225); // #e1e1e1, primary text
     pub const FG_DARK: Color = rgb(200, 200, 200); // #c8c8c8, secondary text
     pub const FG_GUTTER: Color = rgb(65, 65, 65); //  #414141, dim
-    pub const COMMENT: Color = rgb(108, 108, 108); //  #6c6c6c, muted
+    pub const COMMENT: Color = rgb(150, 150, 150); // LLRP readable secondary text
     pub const DARK3: Color = rgb(90, 90, 90); //  #5a5a5a, medium gray
     pub const DARK5: Color = rgb(120, 120, 120); // #787878, bright gray
 
@@ -93,8 +93,8 @@ impl Theme {
             accent_remember: Color::Rgb(139, 195, 74), // #8BC34A, Material Design light green
 
             selection_border: rgb(60, 60, 65),
-            prompt_border: rgb(50, 50, 55), // #323237, dimmer prompt chrome
-            prompt_border_active: rgb(80, 80, 88), // #505058, brighter when focused
+            prompt_border: rgb(105, 105, 112), // LLRP inactive chrome
+            prompt_border_active: rgb(160, 160, 168), // LLRP focused chrome
             hover_border: rgb(30, 30, 34),
 
             accent_model: TEAL,

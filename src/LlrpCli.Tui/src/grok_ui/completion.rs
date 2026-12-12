@@ -126,7 +126,7 @@ pub fn render_dropdown(
         let is_selected = item_idx == selected;
         let is_hovered = hovered == Some(item_idx) && !is_selected;
 
-        let row_bg = if is_selected { theme.bg_visual } else if is_hovered { theme.bg_hover } else { theme.bg_light };
+        let row_bg = if is_selected { theme.bg_visual } else if is_hovered { theme.bg_hover } else { theme.bg_base };
 
         let line = build_item_line(item, is_selected, label_col_w, row_w, row_bg, theme);
 
@@ -146,7 +146,7 @@ pub fn render_dropdown(
         // Terminal theme (Reset bands): reverse video; no-op on RGB themes.
         {
             if is_selected {
-                buf.set_style(row_rect, theme.selection_overlay());
+                buf.set_style(row_rect, theme.list_selection());
             } else if is_hovered {
                 buf.set_style(row_rect, theme.hover_overlay());
             }
@@ -199,7 +199,7 @@ fn build_item_line(
         .add_modifier(bold);
     // muted(): DIM on the terminal theme, where `gray` is Reset and the
     // description would render as heavy as the label.
-    let desc_style = theme.muted().bg(row_bg);
+    let desc_style = if is_selected{normal}else{theme.muted().bg(row_bg)};
     let bg_style = Style::default().bg(row_bg);
 
     let prefix = if is_selected {

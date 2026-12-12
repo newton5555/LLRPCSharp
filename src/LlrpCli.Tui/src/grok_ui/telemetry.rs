@@ -193,7 +193,7 @@ impl LiveMonitor{
 
         let mut x=area.x;
         for (tab,label) in [(DashboardTab::Overview," Overview "),(DashboardTab::Tags," Tags ")]{
-            let style=if self.tab==tab{theme.primary().patch(theme.selection_overlay()).add_modifier(Modifier::BOLD)}else{theme.muted()};
+            let style=if self.tab==tab{theme.primary().patch(theme.list_selection()).add_modifier(Modifier::BOLD)}else{theme.muted()};
             buf.set_stringn(x,area.y,label,area.right().saturating_sub(x) as usize,style);
             x=x.saturating_add(label.len() as u16).min(area.right());
             if x>=area.right(){break;}
@@ -399,7 +399,7 @@ impl LiveMonitor{
             let active=selected==Some(i);
             let epc=format!("{}{}",if active{"> "}else{"  "},t.epc);
             let values=if narrow{vec![epc,t.reads.to_string()]}else{vec![epc,t.antenna.map_or("-".into(),|a|a.to_string()),t.reads.to_string(),t.rssi.map_or("-".into(),|r|r.to_string())]};
-            let style=if active{theme.primary().patch(theme.selection_overlay()).add_modifier(Modifier::BOLD)}else{theme.primary()};
+            let style=if active{theme.primary().patch(theme.list_selection()).add_modifier(Modifier::BOLD)}else{theme.primary()};
             let row=line_area(area.y+5+(i-self.offset) as u16);
             buf.set_style(row,style);
             super::cell_table::Line::fixed(&widths,&values).paint(buf,row,style);

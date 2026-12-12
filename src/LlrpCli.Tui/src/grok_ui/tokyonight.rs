@@ -308,6 +308,16 @@ impl Theme {
         }
     }
 
+    /// High-contrast selection for navigable lists. Preserve the subtle
+    /// selection overlay for other surfaces, including confirmation UI.
+    pub const fn list_selection(&self) -> Style {
+        if self.is_bandless() || matches!(self.bg_base,Color::Reset) || matches!(self.text_primary,Color::Reset) {
+            Style::new().fg(Color::Reset).remove_modifier(Modifier::DIM).add_modifier(Modifier::REVERSED)
+        } else {
+            Style::new().fg(self.bg_base).bg(self.text_primary).remove_modifier(Modifier::DIM)
+        }
+    }
+
     /// Hover analog of [`Self::selection_overlay`], keyed off `bg_hover`.
     /// On the bandless palette hover and selection share reverse video (they shared the same band before); the cursor row stays distinguishable by its marker/bold.
     /// Dropdowns and chips use this. Inline terminal rows use [`Self::row_hover_bg`] instead.
@@ -361,4 +371,19 @@ pub fn pulse_brightness(tick: u64, speed: f32) -> f32 {
     let t = tick as f32 * speed;
     let sin_val = t.sin();
     sin_val * sin_val
+}
+
+#[cfg(test)]
+mod llrp_list_contrast_tests {
+    use super::*;
+    #[test]
+    fn list_selection_uses_inverse_palette_or_terminal_reverse() {
+        for theme in [Theme::groknight(),Theme::grokday()] {
+            let s=theme.list_selection();
+            assert_eq!(s.fg,Some(theme.bg_base));
+            assert_eq!(s.bg,Some(theme.text_primary));
+            assert!(s.sub_modifier.contains(Modifier::DIM));
+        }
+        assert!(Theme::terminal().list_selection().add_modifier.contains(Modifier::REVERSED));
+    }
 }
