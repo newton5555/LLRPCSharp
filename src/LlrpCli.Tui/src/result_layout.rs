@@ -14,7 +14,7 @@ pub enum Section{
     Table{headers:Vec<String>,rows:Vec<Vec<String>>},
 }
 #[derive(Clone,Debug,Default,PartialEq,Eq)]
-pub struct OutputBlock{pub(crate) sections:Vec<Section>,tree:Option<crate::protocol::TreeSnapshot>,original:Option<String>}
+pub struct OutputBlock{pub(crate) preview_end:Option<usize>,pub(crate) sections:Vec<Section>,tree:Option<crate::protocol::TreeSnapshot>,original:Option<String>}
 impl OutputBlock{
     pub fn attach_tree(&mut self,mut tree:crate::protocol::TreeSnapshot){
         tree.sanitize();
@@ -40,6 +40,7 @@ impl OutputBlock{
     }
     pub fn prepend_text(&mut self,text:String){
         if let Some(original)=self.original.as_mut(){*original=format!("{text}\n{original}");}
+        if let Some(end)=&mut self.preview_end{*end+=1;}
         self.sections.insert(0,Section::Styled{role:Role::Error,text});
     }
     /// Sanitize before retaining, not only when painting.
@@ -152,9 +153,15 @@ impl OutputBlock{
                 Section::Text(text)=>push(text.clone(),Role::Plain),
                 Section::Styled{role,text}=>push(text.clone(),*role),
                 Section::Table{headers,rows}=>{
-                    let lines=table(headers,rows,width);
-                    let aligned=lines.get(1).is_some_and(|s|s.chars().all(|c|matches!(c,'-'|'+')));
-                    for (i,line) in lines.into_iter().enumerate(){push(line,if aligned&&i<2{Role::Heading}else{Role::Plain});}
+                    let ascii=crate::grok_ui::terminal_caps::TerminalCaps::detect().ascii;
+                    for line in crate::grok_ui::cell_table::layout(headers,rows,width,ascii){
+                        let mut text=String::new();
+                        for (offset,value) in line.cells{
+                            text.push_str(&" ".repeat(offset.saturating_sub(unicode_width::UnicodeWidthStr::width(text.as_str()))));
+                            text.push_str(&value);
+                        }
+                        push(text,if line.heading{Role::Heading}else{Role::Plain});
+                    }
                 },
                 Section::Diff{rows}=>{
                     for r in rows{
@@ -171,7 +178,7 @@ impl OutputBlock{
     }
 
 }
-fn diff_headers()->Vec<String>{["Field","Before","After"].into_iter().map(str::to_owned).collect()}
+pub(crate) fn diff_headers()->Vec<String>{["Field","Before","After"].into_iter().map(str::to_owned).collect()}
 fn row_bytes(rows:&Vec<Vec<String>>)->usize{
     use std::mem::size_of;
     rows.capacity().saturating_mul(size_of::<Vec<String>>())

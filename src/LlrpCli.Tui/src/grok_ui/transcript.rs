@@ -41,12 +41,20 @@ impl Transcript{
             if semantic_block==Some(block){continue;}
             let available=usize::from(width.saturating_sub(4)).max(1);
             if let Some(snapshot)=semantic.filter(|s|!s.sections.is_empty()){
-                let begin=self.rows.len();
+                use crate::{locale::{tr,Key},result_layout::Section};
+                let mut more=snapshot.preview_end.is_some();
                 let mut ordinal=0usize;
                 let mut metadata=None;
-                for section in &snapshot.sections{
-                    if let crate::result_layout::Section::Table{headers,rows}=section{
-                        let preview=rows.len().min(12);
+                let diff=crate::result_layout::diff_headers();
+                for section in snapshot.sections.iter().take(snapshot.preview_end.unwrap_or(usize::MAX)){
+                    let table=match section{
+                        Section::Table{headers,rows}=>Some((headers,rows)),
+                        Section::Diff{rows}=>Some((&diff,rows)),
+                        _=>None,
+                    };
+                    if let Some((headers,rows))=table{
+                        // Explicit summaries already contain a bounded set of properties.
+                        let preview=if snapshot.preview_end.is_some(){rows.len()}else{rows.len().min(12)};
                         let mut sub=0;
                         let mut last=None;
                         for line in super::cell_table::layout(headers,&rows[..preview],available,ascii){
@@ -57,7 +65,8 @@ impl Transcript{
                         }
                         ordinal+=preview+2;
                         if preview<rows.len(){
-                            self.append_row(id,ordinal<<20,&format!("12 of {} records | Tab then Enter for full block",rows.len()),Role::Warning,color,false,width);
+                            more=true;
+                            self.append_row(id,ordinal<<20,&format!("{preview} / {}",rows.len()),Role::Metadata,color,false,width);
                             ordinal+=1;
                         }
                     }else{
@@ -68,10 +77,8 @@ impl Transcript{
                         }
                     }
                 }
-                // Bound the whole preview too: caps can contain dozens of small tables.
-                if self.rows.len()-begin>18 && snapshot.sections.iter().any(|s|matches!(s,crate::result_layout::Section::Table{..})){
-                    self.rows.truncate(begin+17);
-                    self.append_row(id,ordinal<<20,"More rows | Tab then Enter for full block",Role::Warning,color,false,width);
+                if more{
+                    self.append_row(id,ordinal<<20,&format!("{}  |  {}  ·  Tab + Enter",tr(Key::Details),tr(Key::LatestResult)),Role::Heading,color,false,width);
                 }
                 if let Some(text)=metadata{
                     self.append_row(id,(ordinal+1)<<20,&text,Role::Metadata,color,false,width);
@@ -180,6 +187,28 @@ fn row_style(theme:&Theme,role:Role,color:Color,command:bool)->Style{
 mod tests{
     use super::*;
     use crate::result_layout::OutputBlock;
+    #[test]
+    fn compact_preview_retains_full_details_and_does_not_drop_later_warnings(){
+        let mut b=OutputBlock::default();
+        b.text("Summary");
+        b.preview_end=Some(1);
+        b.table(&["Index"],(0..50).map(|i|vec![i.to_string()]).collect());
+        let mut log=OutputLog::default();
+        log.push_block("original",Some(b));
+        let mut t=Transcript::default();
+        t.refresh(&log,90);
+        assert!(t.rows.iter().any(|r|r.text.contains("F4")));
+        assert!(t.rows.iter().all(|r|r.table.is_none()));
+        assert!(log.semantic_at(0).unwrap().detail_rows(90).iter().any(|r|r.text.trim()=="49"));
+        let mut b=OutputBlock::default();
+        b.diff(vec![vec!["path".into(),"old".into(),"new".into()]]);
+        for i in 0..24{b.text(i.to_string());}
+        b.styled(Role::Warning,"Review required");
+        log.push_block("next",Some(b));
+        t.refresh(&log,90);
+        assert!(t.rows.iter().any(|r|r.table.is_some()));
+        assert_eq!(t.rows.last().unwrap().text,"Review required");
+    }
     #[test]
     fn shaded_command_has_padding_and_top_alignment(){
         let mut log=OutputLog::default();

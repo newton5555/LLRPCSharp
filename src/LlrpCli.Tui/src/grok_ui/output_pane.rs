@@ -28,6 +28,14 @@ impl OutputPane{
     pub fn search_composing(&self)->bool{
         self.viewer.as_ref().map_or_else(||self.search.as_ref().is_some_and(|s|s.is_composing()),|v|v.composing())
     }
+    pub fn latest(log:&OutputLog)->Option<Self>{
+        let index=(0..log.len()).rev().find(|&i|log.semantic_at(i).is_some())?;
+        let mut pane=Self::open(log);
+        pane.selected=index;
+        pane.open_block();
+        pane.viewer.as_mut()?.show_details();
+        Some(pane)
+    }
     fn open_block(&mut self){
         if let Some((log,selected,clipped))=self.log.block_at(self.selected){
             self.viewer=Some(BlockViewer::new(log,selected,clipped));

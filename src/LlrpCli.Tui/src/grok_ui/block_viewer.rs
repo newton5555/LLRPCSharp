@@ -29,6 +29,7 @@ pub struct BlockViewer{
     rows:Vec<Row>,state:ListPaneState,clipped:bool,column:usize,area:Rect,capture:Capture,status:Option<String>,
     tree:Option<TreeState>,
     semantic:Option<std::sync::Arc<crate::result_layout::OutputBlock>>,
+    details_on_open:bool,
     original:Option<(Vec<Row>,bool,Option<u64>)>,
 }
 struct TreeState{title:String,all:Vec<Row>,folded:BTreeSet<String>}
@@ -47,7 +48,7 @@ impl BlockViewer{
         state.set_clipboard_provider(Box::new(capture.clone()));
         if let Some(row)=rows.get(selected){state.select_by_id(row.id);}
         state.prepare_layout(&rows,120,15);state.reveal_selection();
-        Self{rows,state,clipped,column:0,area:Rect::new(0,0,120,15),capture,status:None,tree:None,semantic,original:None}
+        Self{rows,state,clipped,column:0,area:Rect::new(0,0,120,15),capture,status:None,tree:None,semantic,details_on_open:false,original:None}
     }
     pub fn from_tree(snapshot:&TreeSnapshot)->Self{
         let mut viewer=Self::new(OutputLog::default(),0,snapshot.truncated);
@@ -58,6 +59,9 @@ impl BlockViewer{
         viewer.tree=Some(TreeState{title:clean(&snapshot.title),all,folded:BTreeSet::new()});
         viewer.rebuild_tree(Some(1));
         viewer
+    }
+    pub(super) fn show_details(&mut self){
+        self.details_on_open=true;
     }
     fn toggle_semantic(&mut self){self.project(false);}
     fn project(&mut self,sort:bool){
@@ -224,7 +228,9 @@ impl BlockViewer{
     }
     pub fn draw(&mut self,buf:&mut Buffer,area:Rect,theme:&Theme)->Option<(u16,u16)>{
         if area.width<12||area.height<2{return None;}
-        self.area=Rect::new(area.x,area.y+1,area.width,area.height-1);self.apply_roles(theme);self.prepare();
+        self.area=Rect::new(area.x,area.y+1,area.width,area.height-1);
+        if std::mem::take(&mut self.details_on_open){self.project(false);}
+        self.apply_roles(theme);self.prepare();
         let head=format!(" {} | line {} / {} | col {}{}{} ",self.tree.as_ref().map_or_else(||if self.original.is_some(){"Block viewer | reflowed (r original)".into()}else if self.has_historical_tree(){"Block viewer | t tree | r reflow".into()}else if self.semantic.as_ref().is_some_and(|b|b.sortable()){"Block viewer | r reflow | s sort".into()}else if self.semantic.is_some(){"Block viewer | r reflow".into()}else{"Block viewer".into()},|t|format!("Parameter tree snapshot: {}",t.title)),self.state.selected_id().and_then(|id|self.rows.iter().position(|r|r.id==id)).map_or(0,|i|i+1),self.rows.len(),self.column+1,if self.clipped{" | truncated index"}else{""},self.status.as_ref().map(|s|format!(" | {s}")).unwrap_or_default());
         buf.set_style(area,theme.primary().bg(theme.bg_light));
         buf.set_string(area.x,area.y,truncate_str(&head,area.width as usize),theme.muted().bg(theme.bg_base));
@@ -292,7 +298,8 @@ mod tests{
         v.area=Rect::new(0,0,20,10);
         v.key(key(KeyCode::Char('r')));
         assert!(v.original.is_some());
-        assert!(v.rows.iter().any(|r|r.text=="Value: ABCDEFGHIJK"));
+        assert!(v.rows.iter().all(|r|r.text.len()<=16));
+        assert!(v.rows.iter().map(|r|r.text.as_str()).collect::<String>().contains("Value: ABCDEFGHIJK"));
         v.key(key(KeyCode::Char('r')));
         assert_eq!(v.rows.iter().map(|r|r.text.clone()).collect::<Vec<_>>(),original);
         assert_eq!(v.state.selected_index(),Some(2));

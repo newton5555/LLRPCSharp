@@ -452,6 +452,10 @@ impl ResultData{
                     vec!["Max select filters".into(),value(c.resource_limits.max_select_filters.map(|v|v.to_string()))],
                     vec!["Additional parameters".into(),c.additional_parameter_count.to_string()],
                 ]);
+                b.styled(Role::Heading,format!("TX power {}  |  RX sensitivity {}  |  Frequencies {}",
+                    c.tx_powers.len(),c.rx_sensitivities.len(),c.tx_frequencies.len()));
+                b.text(format!("RF modes {}  |  Hop tables {}",c.rf_modes.len(),c.hop_tables.len()));
+                b.preview_end=Some(b.sections.len());
                 for (title,headers,rows) in [
                     ("Transmit power",vec!["Index","Power (dBm)"],c.tx_powers.iter().map(|v|vec![v.index.to_string(),format!("{:.2}",v.transmit_power_dbm)]).collect::<Vec<_>>()),
                     ("Receive sensitivity",vec!["Index","Offset (dB)"],c.rx_sensitivities.iter().map(|v|vec![v.index.to_string(),v.receive_sensitivity_db.to_string()]).collect()),
@@ -517,8 +521,14 @@ impl ResultData{
             },
             Self::TagTargets{total,candidates,live}=>{
                 b.styled(Role::Heading,format!("Observed tag candidates: {total} | Live: {} | Uniqueness not proven; explicit target required",if *live{"yes"}else{"no"}));
+                if !candidates.is_empty() && candidates.iter().all(|r|r.selector.strip_prefix("epc:")==Some(r.epc.as_str())){
+                    b.table(&["Selector","Ant","Reads","RSSI"],candidates.iter().map(|r|vec![
+                        r.selector.clone(),value(r.antenna.map(|n|n.to_string())),r.reads.to_string(),value(r.rssi.map(|n|n.to_string()))]).collect());
+                    b.preserve_original(self.status_text());
+                }else{
                 b.table(&["Selector","EPC","Ant","Reads","RSSI"],candidates.iter().map(|r|vec![
                     r.selector.clone(),r.epc.clone(),value(r.antenna.map(|n|n.to_string())),r.reads.to_string(),value(r.rssi.map(|n|n.to_string()))]).collect());
+                }
                 if candidates.len()<*total{b.styled(Role::Warning,"Candidate list truncated.");}
             },
             Self::InventoryIntent{intent,applied,pending,is_valid,diagnostics,..}=>{
@@ -549,8 +559,11 @@ impl ResultData{
                 if let Some(i)=applied{for p in i.advanced_parameters.iter().filter(|p|p.applicable){
                     if !intent.advanced_parameters.iter().any(|q|q.applicable&&q.option==p.option){advanced.push(vec![p.option.clone(),"-".into(),display(p)]);}
                 }}
-                if !advanced.is_empty(){b.styled(Role::Heading,tr(Key::AdvancedParameters));b.table(&[tr(Key::Property),tr(Key::Current),tr(Key::Applied)],advanced);}
-                b.styled(Role::Metadata,tr(Key::FullIntentHint));
+                if !advanced.is_empty(){
+                    b.styled(Role::Heading,format!("{} ({})",tr(Key::AdvancedParameters),advanced.len()));
+                    b.preview_end=Some(b.sections.len());
+                    b.table(&[tr(Key::Property),tr(Key::Current),tr(Key::Applied)],advanced);
+                }
                 b.preserve_original(original);
             },
             Self::InventoryStatus{status,intent,applied,pending,is_caller_authored,observed_managed_state,session_state,session_completed,dropped_reports,session_mode,session_ro_spec_id}=>{
@@ -574,6 +587,7 @@ impl ResultData{
                     vec![tr(Key::SessionRospec).into(),session_ro_spec_id.map_or_else(||tr(Key::None).into(),|n|n.to_string())],
                     vec![tr(Key::PendingChangesLabel).into(),flag(Some(*pending)).into()],
                 ]);
+                b.preview_end=Some(b.sections.len());
                 b.styled(Role::Heading,tr(Key::CurrentIntent));
                 b.text(intent.as_ref().map_or_else(||tr(Key::NotInitialized).into(),InventoryIntent::render));
                 b.styled(Role::Heading,tr(Key::AppliedIntent));
@@ -643,12 +657,41 @@ impl ResultData{
                     vec![tr(Key::WordsShown).into(),read.read_words.len().to_string()],
                 ]);
                 b.styled(Role::Heading,tr(Key::ReadData));
-                b.styled(Role::Payload,if read.read_data_hex.is_empty(){"-"}else{&read.read_data_hex});
+                let hex=&read.read_data_hex;
+                if !hex.is_empty() && hex.len()%2==0 && hex.bytes().all(|c|c.is_ascii_hexdigit()){
+                    for offset in (0..hex.len()).step_by(16){
+                        let bytes=(offset..hex.len().min(offset+16)).step_by(2).map(|i|&hex[i..i+2]).collect::<Vec<_>>().join(" ");
+                        b.styled(Role::Payload,format!("{:04X}  {bytes}",offset/2));
+                    }
+                }else{b.styled(Role::Payload,if hex.is_empty(){"-"}else{hex});}
                 b.preserve_original(self.status_text());
             },
             Self::SettingsValidation{action,is_valid,diagnostics}=>{
                 b.styled(if *is_valid{Role::Heading}else{Role::Error},format!("{} validation: {}",action,if *is_valid{"valid"}else{"failed"}));
-                for d in diagnostics{b.styled(diagnostic_role(d),d.render());}
+                b.table(&["Severity","Code","Field","Reason"],diagnostics.iter().map(|d|vec![
+                    d.severity.clone(),d.code.clone(),d.path.clone(),d.message.clone()]).collect());
+                b.preserve_original(self.status_text());
+            },
+            Self::TagMutation{mutation:m} if m.confirmation.is_none() && !m.results.is_empty()=>{
+                b.styled(Role::Heading,format!("Tag {}: {}",m.action,m.outcome));
+                b.text(m.message.clone());
+                b.properties(vec![
+                    vec!["Target".into(),m.selector.clone()],
+                    vec!["Requested antenna".into(),m.requested_antenna.to_string()],
+                    vec!["Actual EPC".into(),value(m.epc.clone())],
+                    vec!["TID".into(),value(m.tid.clone())],
+                    vec!["Antenna".into(),value(m.antenna.map(|n|n.to_string()))],
+                ]);
+                b.table(&["Index","Operation","Payload"],m.requested.iter().map(|op|vec![
+                    op.index.to_string(),op.operation.clone(),op.payload.clone()]).collect());
+                b.styled(Role::Heading,format!("Results: {}/{}",m.results.len(),m.expected_count));
+                b.table(&["OpSpec ID","Status","Read hex","Words","Written","Error"],m.results.iter().map(|op|vec![
+                    op.op_spec_id.to_string(),if op.success{"SUCCESS"}else{"FAILED"}.into(),
+                    format!("{}{}",op.read_data_hex,if op.truncated{" [truncated]"}else{""}),
+                    op.total_words.to_string(),value(op.words_written.map(|n|n.to_string())),value(op.error.clone())]).collect());
+                if let Some(risk)=&m.risk{b.styled(Role::Warning,format!("Risk: {risk}"));}
+                if m.review_required{b.styled(Role::Warning,"Tag review required; inspect before retrying.");}
+                b.preserve_original(self.status_text());
             },
             Self::PlanTree{fields,truncated}=>{
                 b.styled(Role::Heading,"Local Plan parameter tree (zero-based collection indexes)");

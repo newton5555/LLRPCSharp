@@ -1241,6 +1241,13 @@ impl ReaderConsole {
                     }
                     self.dirty=true;return Ok(false);
                 }
+                if owner==KeyOwner::Prompt && self.confirmation_card.is_none() && action==Some(A::OpenBlock){
+                    if let Some(p)=OutputPane::latest(&self.output_log){
+                        self.modal.open(Modal::Output(p),&mut self.composer);
+                        self.dirty=true;
+                    }
+                    return Ok(false);
+                }
                 if !overlay && matches!(action,Some(A::FocusOutput|A::Find)){
                     let mut p=OutputPane::open(&self.output_log);if action==Some(A::Find){p.start_search("");}self.modal.open(Modal::Output(p),&mut self.composer);self.dirty=true;return Ok(false);
                 }

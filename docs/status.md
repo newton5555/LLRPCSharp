@@ -1,5 +1,13 @@
 # 当前状态
 
+## V3 TUI result presentation (2026-12-12)
+
+In fullscreen mode, F4 at an empty prompt opens the latest retained structured result. Use Tab and Enter for a historical block, r to switch between original and formatted rows, and F3 for fullscreen detail. Table detail uses the same cell layout as the transcript. Generic tables preview 12 records with a count. The former 18-line block cutoff is gone. Capabilities summarize RF groups, inventory get compares basic settings and counts advanced parameters, and inventory status keeps session properties above detailed intents.
+
+The transcript renders configuration changes in columns, validation diagnostics by field, completed tag operations by OpSpec, and tag reads in eight-byte lines with hexadecimal offsets. Confirmation flows, Host and SDK are unchanged. The original output remains subject to existing retention and redaction limits.
+
+Windows Terminal, 1113 × 627 client area, loopback virtual LLRP 1.0.1 reader — [capabilities](images/tui-q30/result-caps.png), [F4 detail](images/tui-q30/result-detail.png), [inventory get](images/tui-q30/result-inventory.png), [advanced parameters](images/tui-q30/result-advanced.png), [running status](images/tui-q30/result-status.png), [original output](images/tui-q30/result-original.png). Both Rust configurations passed 405 tests each and the SDK loopback PTY flow passed. Switch to English input if the IME consumes r. Remaining work includes localized headings, column metadata independent of labels, structured configuration snapshots and field-level inventory grouping. No physical-reader acceptance or new Grok comparison claimed.
+
 ## V3 TUI — open real Diagnostics integration issue (2026-12-12)
 
 Source review at `6f63954`: the independent Diagnostics browser exists, but real SDK Host frame capture and controls are not wired. SIM frame/diagnose events and ordinary inventory telemetry are distinct. Empty events during physical inventory are consistent with the current implementation. See [open issue and acceptance gates](agents/v3-tui-diagnostics.md). No hardware acceptance or new runtime test claimed.

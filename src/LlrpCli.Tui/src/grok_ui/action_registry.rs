@@ -73,6 +73,7 @@ pub static REGISTRY:LazyLock<ActionRegistry>=LazyLock::new(||ActionRegistry::new
  a(Find,PromptFocused,&[c(Char('f'))],"find","Search terminal output",None,Some("/find")),
  a(Find,ScrollbackFocused,&[c(Char('f'))],"find","Search terminal output",Some(2),None),
  a(Find,BlockViewer,&[k(Char('/'))],"search","Search current output block",Some(2),None),
+ a(OpenBlock,PromptEmpty,&[k(F(4))],"latest","Open latest structured result",None,None),
  a(FocusOutput,PromptEmpty,&[k(Tab)],"scrollback","Focus output from empty input",Some(0),None),
  a(FocusPrompt,ScrollbackFocused,&[k(Tab),k(Char(' ')),k(Esc)],"prompt","Return to prompt",Some(1),None),
  a(Complete,PromptFocused,&[k(Tab)],"complete","Complete command",Some(0),None),
