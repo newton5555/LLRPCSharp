@@ -92,7 +92,8 @@ internal sealed class HostProtocol
             }),
         };
 
-    public static object Result(long id, string code, string text, object? data = null, string? messageId = null) =>
+    public static object Result(long id, string code, string text, object? data = null, string? messageId = null, string? protocolVersion = null) =>
+        protocolVersion is not null ? new { type = "result", id, code, text, data, messageId, protocolVersion } :
         messageId is null ? new { type = "result", id, code, text, data } :
             new { type = "result", id, code, text, data, messageId };
 

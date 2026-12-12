@@ -9,6 +9,8 @@ EPC="E28011710000020D056E9BEE"
 GET="041A0000000A0000002A"
 COMMANDS="""help
 reader connect 127.0.0.1 {port}
+reader connect 127.0.0.1 {port}
+inventory clear
 reader reconnect
 reader status
 reader capabilities
@@ -107,6 +109,7 @@ def run(tmp,port):
         with replay.open("w",encoding="utf8") as out:
             for i,cmd in enumerate(COMMANDS.format(port=port,get=GET,epc=EPC).splitlines(),1):
                 path=max((p for p in paths if cmd==p or cmd.startswith(p+" ")),key=len)
+                repeated=path in seen
                 seen.add(path)
                 host.stdin.write(json.dumps(dict(id=i,command=cmd))+"\n")
                 host.stdin.flush()
@@ -116,6 +119,15 @@ def run(tmp,port):
                     if event["type"]=="result":
                         break
                 assert event["id"]==i
+                if path in ("reader connect","reader reconnect"):
+                    assert event.get("protocolVersion")=="Version101",event
+                    assert event["messageId"]==path.replace(" ","."),event
+                    assert "SDK connected:" in event["text"]
+                    if path=="reader connect" and repeated:
+                        assert "already connected" in event["text"]
+                if path=="inventory clear" and "inventory start" not in seen:
+                    assert event["messageId"]=="inventory.clear.empty",event
+                    assert "Nothing removed" in event["text"]
                 out.write(json.dumps(event)+"\n")
                 data=event.get("data") or {}
                 preview="review" if '"confirmation": "' in json.dumps(data) else "-"

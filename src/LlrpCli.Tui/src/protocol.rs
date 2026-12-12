@@ -418,7 +418,7 @@ pub enum HostEvent{
     Connection{connected:bool,endpoint:String},
     Monitor{frames:bool},
     Started{id:u64,text:String,cancellable:bool},
-    Result{id:u64,code:ResultCode,text:String,data:Option<ResultData>,#[serde(default,rename="messageId")]message_id:Option<String>},
+    Result{id:u64,code:ResultCode,text:String,data:Option<ResultData>,#[serde(default,rename="messageId")]message_id:Option<String>,#[serde(default,rename="protocolVersion")]protocol_version:Option<String>},
     Notice{text:String},
     Frame{text:String},
     Error{text:String},

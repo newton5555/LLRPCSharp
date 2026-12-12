@@ -51,3 +51,41 @@ pub(crate) fn review(key:&str,original:&str)->String {
     };
     format!("{hint}\n{original}")
 }
+
+
+/// Host-owned reasons are stable across language changes. Preserve the entire error below them.
+pub(crate) fn session_failure(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "session.busy" => "SDK 正在执行操作，请等待结果。",
+        "expert.transition_uncertain" => "专家控制操作结果未确认，已关闭会话。重新连接后请检查设备资源。",
+        "plan.transition_uncertain" => "上次计划操作未确认，重新连接后请检查远端资源。",
+        "inventory.offline" => "读卡器离线，无法确认远端是否停止盘点。重新连接后请检查资源。",
+        "connect.inventory" => "请先停止盘点或明确释放当前盘点，再切换连接。",
+        "connect.tag_review" => "请先检查结果不确定的标签操作，或明确断开连接。",
+        "connect.expert_review" => "请先复核结果不确定的资源操作，或明确断开连接。",
+        "connect.draft" => "本地仍有资源草稿，请先清除草稿或明确断开连接以丢弃草稿。",
+        "connect.plan" => "本地仍有计划，请先清除计划或明确断开连接以丢弃计划。",
+        "connect.pending" => "存在未应用的盘点参数，请先应用或明确断开连接以丢弃修改。",
+        "reader.no_previous" => "没有上次连接记录，请先使用 connect <host> [port] 连接读卡器。",
+        "inventory.expert_stop" => "受控运行请使用 rospec stop <id>，仅观察时请使用 rospec detach <id>。",
+        "inventory.plan_stop" => "自定义计划请使用 plan stop 停止。",
+        "reader.required" => "请先使用 connect <host> [port] 连接读卡器。",
+        "inventory.expert_restart" => "请先结束专家会话，再重启普通盘点。",
+        "inventory.running" => "请先停止当前盘点会话。",
+        "resource.add_pending" => "添加资源前，请先结束当前会话并完成计划复核。",
+        "tag.unsynchronized" => "读卡器资源尚未同步，请检查资源后再确认标签复核。",
+        "tag.pending" => "访问标签前，请完成计划复核或结束专家会话。",
+        "bulk.pending" => "批量删除前，请连接空闲读卡器、停止本地会话并完成待处理的复核。",
+        "expert.pending" => "打开专家会话前，请先结束当前会话并完成计划复核。",
+        "expert.no_session" => "当前没有可分离的本地观察会话。",
+        "expert.mismatch" => "会话模式或 ROSpec ID 与请求的操作不匹配。",
+        "expert.mutation" => "修改资源前，请停止或分离当前会话并完成计划复核。",
+        "plan.active" => "清除或释放计划前，请先停止盘点。",
+        "plan.unknown" => "未知的计划操作。",
+        "inventory.takeover" => "接管前，读卡器必须空闲且所有复核均已完成。",
+        "inventory.expert_clear" => "清除普通盘点前，请先结束专家会话。",
+        "inventory.prepare" => "准备下一轮盘点前，请先停止当前盘点。",
+        "inventory.prepare_takeover" => "接管前，请先完成复核并确保当前会话没有持有的部署。",
+        _ => return None,
+    })
+}

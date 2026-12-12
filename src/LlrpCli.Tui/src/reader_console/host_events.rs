@@ -2,7 +2,7 @@
 use super::*;
 
 impl ReaderConsole {
-    fn localized_result(&self,key:&str,raw:&str)->Option<result_layout::OutputBlock>{
+    fn localized_result(&self,key:&str,raw:&str,version:Option<&str>)->Option<result_layout::OutputBlock>{
         let mut block=result_layout::OutputBlock::default();
         match key{
             "help"=>{
@@ -11,7 +11,14 @@ impl ReaderConsole {
                 }).collect();
                 block.table(&["命令","用法与说明"],rows);
             },
-            "reader.connect"|"reader.reconnect"=>block.text(format!("已连接读卡器 {}\n{raw}",self.endpoint)),
+            "reader.connect"|"reader.reconnect"=>{
+                let version=match version{
+                    Some("Version101")=>"1.0.1",Some("Version11")=>"1.1",Some("Version20")=>"2.0",
+                    Some(v)=>v,None=>return None,
+                };
+                block.text(format!("已连接读卡器 {} | LLRP {version}",self.endpoint));
+            },
+            "inventory.clear.empty"=>block.text("本会话没有持有的盘点部署，未删除任何资源。可使用 inventory start 检查默认资源冲突。"),
             "reader.disconnect"=>block.text("SDK 已断开连接"),
             "inventory.stop"=>block.text("已停止盘点"),
             "exit"=>block.text("SDK 会话已关闭"),
@@ -85,7 +92,7 @@ impl ReaderConsole {
                     self.record(t,&text,Color::Cyan)?;
                 }
             }
-            HostEvent::Result{id,code,text,data,message_id}=>{
+            HostEvent::Result{id,code,text,data,message_id,protocol_version}=>{
                 if !self.pending.remove(&id){return Err("Unmatched or duplicate host result".into());}
                 if self.diagnostic==Some(id){
                     self.diagnostic_log.push_event("Host",&clean_history(&text));self.diagnostic=None;
@@ -122,12 +129,13 @@ impl ReaderConsole {
                 let width=t.size()?.width as usize;
                 let outcome=activity::Outcome::from_result(&code,data.as_ref().is_some_and(|d|d.confirmation().is_some()));
                 let text=if crate::locale::chinese()&&!ok{
-                    format!("{}\n{text}",outcome.label())
+                    let reason=message_id.as_deref().and_then(crate::locale::outcomes::session_failure);
+                    format!("{}\n{text}",reason.unwrap_or_else(||outcome.label()))
                 }else{text};
                 let mut block=data.as_ref().map(|d|d.output_block());
                 if crate::locale::chinese()&&ok&&data.is_none(){
                     if let Some(key)=message_id.as_deref(){
-                        block=self.localized_result(key,&text);
+                        block=self.localized_result(key,&text,protocol_version.as_deref());
                     }
                 }
                 if let Some(b)=block.as_mut(){

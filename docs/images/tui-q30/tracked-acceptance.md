@@ -64,3 +64,12 @@ The self-contained win-x64 folder now totals 91,254,279 bytes. llrp.exe SHA-256 
 - [Plan validation](zh-plan-local.png) used the loopback 1.0.1 reader. The first run exposed Idle and none. The published correction displays 空闲 and 无 and keeps the distinction between local validation and device acceptance.
 - The 15 debug PTY scripts passed on 67e0822. After the state label fix both Rust suites passed 426 tests each, the isolated 83-result replay passed in both languages at 32, 64, 120 and 180 columns, and the packaged Host lifecycle test passed. Replay checks localized details and redaction. It does not certify every sentence.
 - No new physical inventory or SDK changes. The R420 screenshots above belong to the earlier package. Host free text, original warnings and unsupported result codes can still appear in English.
+
+## Session result localization
+
+The overwritten win-x64 folder totals 91,265,543 bytes. llrp.exe SHA-256 is A7CB249ECB7255E13C881F95AF29068F3CBC8D577500D259B828DF12C20B60C9.
+
+- Windows Terminal 1113 × 627 showed [no previous reader and disconnected validation](zh-session-failure.png). The original errors remain visible below the localized recovery instructions.
+- [Empty deployment](zh-session-empty.png) used a disposable loopback device only. The new protocolVersion field supplies the negotiated version without echoing the full English connection line. The original message is retained in the native result.
+- [Physical R420](zh-session-r420.png) connected at LLRP 1.0.1 and returned the single disabled ROSpec 14150. Disconnected after the read. No physical clear, takeover or inventory.
+- Solution build passed with zero warnings and errors. The 16 non-hardware test assemblies passed 1,005 tests. Both Rust configurations passed 426 tests each. The separate catalog replay exercised 85 responses at four widths per language, including a repeated connect and a clear with no deployment. The self-contained package PTY lifecycle check passed.

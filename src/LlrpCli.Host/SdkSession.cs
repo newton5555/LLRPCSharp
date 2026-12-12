@@ -147,11 +147,11 @@ internal sealed partial class SdkSession : IAsyncDisposable
             {
                 if (expertReview.NeedsReview && inventory is { Mode: InventorySessionMode.AttachedControl })
                 {
-                    throw new InvalidOperationException("Expert control transition unconfirmed; closing without another explicit stop. Inspect resources after reconnecting.");
+                    throw new SessionFailure("expert.transition_uncertain", "Expert control transition unconfirmed; closing without another explicit stop. Inspect resources after reconnecting.");
                 }
                 if (plan.NeedsReview && inventory is not null)
                 {
-                    throw new InvalidOperationException("Previous Plan transition unconfirmed; closing without another explicit stop. Inspect remote resources after reconnecting.");
+                    throw new SessionFailure("plan.transition_uncertain", "Previous Plan transition unconfirmed; closing without another explicit stop. Inspect remote resources after reconnecting.");
                 }
                 if (current.IsConnected)
                 {
@@ -159,7 +159,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
                 }
                 else if (inventory is not null && inventory.Mode != InventorySessionMode.ObservationOnly)
                 {
-                    throw new InvalidOperationException("Reader offline; remote inventory stop cannot be confirmed. Inspect resources after reconnecting.");
+                    throw new SessionFailure("inventory.offline", "Reader offline; remote inventory stop cannot be confirmed. Inspect resources after reconnecting.");
                 }
             }, token);
         }
@@ -201,27 +201,27 @@ internal sealed partial class SdkSession : IAsyncDisposable
             // for any replacement that could interrupt inventory.
             if (inventory is not null || reader.OperationState != ReaderOperationState.Idle)
             {
-                throw new InvalidOperationException("Connection replacement requires stopping or explicitly releasing the current inventory first.");
+                throw new SessionFailure("connect.inventory", "Connection replacement requires stopping or explicitly releasing the current inventory first.");
             }
             if (tagMutation.NeedsReview)
             {
-                throw new InvalidOperationException("Inspect the uncertain tag mutation or explicitly disconnect first.");
+                throw new SessionFailure("connect.tag_review", "Inspect the uncertain tag mutation or explicitly disconnect first.");
             }
             if (expertReview.NeedsReview)
             {
-                throw new InvalidOperationException("Review uncertain expert mutation or explicitly disconnect before replacing the connection.");
+                throw new SessionFailure("connect.expert_review", "Review uncertain expert mutation or explicitly disconnect before replacing the connection.");
             }
             if (roDraft.HasDefinition || accessDraft.HasDefinition)
             {
-                throw new InvalidOperationException("Local resource definition exists. Clear it or explicitly disconnect to discard it.");
+                throw new SessionFailure("connect.draft", "Local resource definition exists. Clear it or explicitly disconnect to discard it.");
             }
             if (plan.HasDefinition)
             {
-                throw new InvalidOperationException("Local Plan exists. Clear it or explicitly disconnect to discard it.");
+                throw new SessionFailure("connect.plan", "Local Plan exists. Clear it or explicitly disconnect to discard it.");
             }
             if (intent.HasPendingChanges)
             {
-                throw new InvalidOperationException("Unapplied inventory intent. Apply it or explicitly disconnect to discard it.");
+                throw new SessionFailure("connect.pending", "Unapplied inventory intent. Apply it or explicitly disconnect to discard it.");
             }
             await DisconnectAsync(token);
         }
@@ -243,18 +243,18 @@ internal sealed partial class SdkSession : IAsyncDisposable
             case InteractiveOperation.Status:
                 return reader is null ? "SDK disconnected" : $"SDK connected={reader.IsConnected}; endpoint={endpoint}; inventory={reader.OperationState}";
             case InteractiveOperation.Reconnect:
-                return await ConnectAsync(connection.LastOptions ?? throw new InvalidOperationException("No previous reader. Run connect first."), true, token);
+                return await ConnectAsync(connection.LastOptions ?? throw new SessionFailure("reader.no_previous", "No previous reader. Run connect first."), true, token);
             case InteractiveOperation.Disconnect:
                 await DisconnectAsync(token);
                 return "SDK disconnected";
             case InteractiveOperation.InventoryStop:
                 if (inventory is { Mode: not InventorySessionMode.Managed })
                 {
-                    throw new InvalidOperationException("Use rospec stop <id> for controlled execution or rospec detach <id> for observation.");
+                    throw new SessionFailure("inventory.expert_stop", "Use rospec stop <id> for controlled execution or rospec detach <id> for observation.");
                 }
                 if (reader?.AppliedInventory is { IsCallerAuthored: true })
                 {
-                    throw new InvalidOperationException("Use plan stop for caller-authored inventory.");
+                    throw new SessionFailure("inventory.plan_stop", "Use plan stop for caller-authored inventory.");
                 }
                 await StopAsync(token);
                 return "SDK inventory stopped";
@@ -270,20 +270,20 @@ internal sealed partial class SdkSession : IAsyncDisposable
     {
         if (reader is null || !reader.IsConnected)
         {
-            throw new InvalidOperationException("Connect a reader first.");
+            throw new SessionFailure("reader.required", "Connect a reader first.");
         }
         if (restart)
         {
             if (inventory is { Mode: not InventorySessionMode.Managed })
             {
-                throw new InvalidOperationException("End the expert session before restarting ordinary inventory.");
+                throw new SessionFailure("inventory.expert_restart", "End the expert session before restarting ordinary inventory.");
             }
             await intent.ValidateRestartAsync(reader, inventory, token);
             await StopAsync(token);
         }
         else if (inventory is not null)
         {
-            throw new InvalidOperationException("Stop the existing inventory session first.");
+            throw new SessionFailure("inventory.running", "Stop the existing inventory session first.");
         }
         var (session, validation) = await intent.StartWithValidationAsync(reader, token);
         BeginReports(session);
@@ -306,7 +306,13 @@ internal sealed partial class SdkSession : IAsyncDisposable
         reportTask = ReadReportsAsync(session, reportCancellation.Token);
     }
 
-    private sealed record OperationResult(long Id, string Code, string Text, object? Data = null, string? MessageId = null);
+    // Presentation metadata only. Preserve the exception category and original text.
+    private sealed class SessionFailure(string key, string message) : InvalidOperationException(message)
+    {
+        public string Key { get; } = key;
+    }
+
+    private sealed record OperationResult(long Id, string Code, string Text, object? Data = null, string? MessageId = null, string? ProtocolVersion = null);
 
     private static OperationResult ExpertSessionResult(long id, string action, InventorySession session, string message) =>
         new(id, "ok", message, new { kind = "expert_session", action, mode = session.Mode.ToString(),
@@ -366,7 +372,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
             case "add":
                 if (inventory is not null || plan.NeedsReview)
                 {
-                    throw new InvalidOperationException("End the current session and resolve Plan review before adding a resource.");
+                    throw new SessionFailure("resource.add_pending", "End the current session and resolve Plan review before adding a resource.");
                 }
                 expertReview.EnsureReady();
                 var addArgs = OperationConfirmation.Parse(RoutineArguments(args));
@@ -404,7 +410,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
             {
                 if (reader is not { IsConnected: true } protocolReader)
                 {
-                    throw new InvalidOperationException("Connect a reader first.");
+                    throw new SessionFailure("reader.required", "Connect a reader first.");
                 }
                 var view = onlineRaw
                     ? await onlineProtocol.RawAsync(protocolReader, spec.Id["protocol.".Length..], arguments, expertReview,
@@ -423,7 +429,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
             {
                 if (reader is not { IsConnected: true } accessReader)
                 {
-                    throw new InvalidOperationException("Connect a reader first.");
+                    throw new SessionFailure("reader.required", "Connect a reader first.");
                 }
                 TagMutationView view;
                 if (spec.Operation == InteractiveOperation.TagReview)
@@ -438,7 +444,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
                         await accessReader.ObserveResourcesAsync(token);
                         if (accessReader.ObservedState != ReaderObservedState.Synchronized)
                         {
-                            throw new InvalidOperationException("Reader resources are not synchronized; inspect before acknowledging tag review.");
+                            throw new SessionFailure("tag.unsynchronized", "Reader resources are not synchronized; inspect before acknowledging tag review.");
                         }
                     }
                     view = tagMutation.Review(ack);
@@ -448,7 +454,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
                     expertReview.EnsureReady();
                     if (plan.NeedsReview || inventory is { Mode: not InventorySessionMode.Managed })
                     {
-                        throw new InvalidOperationException("Resolve Plan review or end the expert session before tag access.");
+                        throw new SessionFailure("tag.pending", "Resolve Plan review or end the expert session before tag access.");
                     }
                     view = await tagMutation.RunAsync(accessReader, spec.Id[4..], arguments, token);
                 }
@@ -458,7 +464,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
             {
                 if (reader is not { IsConnected: true } tagReader)
                 {
-                    throw new InvalidOperationException("Connect a reader first.");
+                    throw new SessionFailure("reader.required", "Connect a reader first.");
                 }
                 if (spec.Operation == InteractiveOperation.TagTargets)
                 {
@@ -476,7 +482,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
                 expertReview.EnsureReady();
                 if (plan.NeedsReview || inventory is { Mode: not InventorySessionMode.Managed })
                 {
-                    throw new InvalidOperationException("Resolve Plan review or end the expert session before tag access.");
+                    throw new SessionFailure("tag.pending", "Resolve Plan review or end the expert session before tag access.");
                 }
                 var result = await TagReadWorkflow.ExecuteAsync(tagReader, action, input, token);
                 var view = TagReadWorkflow.Project(action, input, result);
@@ -487,7 +493,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
             {
                 if (reader is not { IsConnected: true } bulkReader || inventory is not null || plan.NeedsReview || tagMutation.NeedsReview)
                 {
-                    throw new InvalidOperationException("Connect an idle reader, stop local sessions and resolve pending reviews before bulk deletion.");
+                    throw new SessionFailure("bulk.pending", "Connect an idle reader, stop local sessions and resolve pending reviews before bulk deletion.");
                 }
                 var deletion = await BulkResourceDeletion.RunAsync(bulkReader, arguments, confirmations, expertReview, token);
                 return new(id, "ok", deletion.Message, new { kind = "bulk_deletion", deletion });
@@ -496,7 +502,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
             {
                 if (reader is not { IsConnected: true } reviewReader)
                 {
-                    throw new InvalidOperationException("Connect a reader first.");
+                    throw new SessionFailure("reader.required", "Connect a reader first.");
                 }
                 bool acknowledge = arguments.Length == 1 && arguments[0].Equals("--yes", StringComparison.OrdinalIgnoreCase);
                 if (arguments.Length != 0 && !acknowledge)
@@ -516,7 +522,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
             {
                 if (reader is not { IsConnected: true } expertReader)
                 {
-                    throw new InvalidOperationException("Connect a reader first.");
+                    throw new SessionFailure("reader.required", "Connect a reader first.");
                 }
                 bool ro = spec.Id.StartsWith("rospec.", StringComparison.Ordinal);
                 string action = spec.Id[(spec.Id.IndexOf('.') + 1)..];
@@ -552,7 +558,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
                     if (observe && runArgs.Token is not null) { throw new CliUsageException(spec.Usage); }
                     if (inventory is not null || plan.NeedsReview)
                     {
-                        throw new InvalidOperationException("End the current session and resolve any Plan review before opening an expert session.");
+                        throw new SessionFailure("expert.pending", "End the current session and resolve any Plan review before opening an expert session.");
                     }
                     expertReview.EnsureReady();
                     if (!observe)
@@ -572,10 +578,10 @@ internal sealed partial class SdkSession : IAsyncDisposable
                 {
                     bool detach = action == "detach";
                     uint target = ExpertResourceWorkflow.ParseSessionTarget(detach ? arguments : RoutineArguments(arguments), false);
-                    var session = inventory ?? throw new InvalidOperationException("No local observation session to detach.");
+                    var session = inventory ?? throw new SessionFailure("expert.no_session", "No local observation session to detach.");
                     if (session.RoSpecId != target || session.Mode != (detach ? InventorySessionMode.ObservationOnly : InventorySessionMode.AttachedControl))
                     {
-                        throw new InvalidOperationException("Session mode or ROSpec ID does not match the requested operation.");
+                        throw new SessionFailure("expert.mismatch", "Session mode or ROSpec ID does not match the requested operation.");
                     }
                     try
                     {
@@ -603,7 +609,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
                 }
                 if (inventory is not null || plan.NeedsReview)
                 {
-                    throw new InvalidOperationException("Stop or detach the current session and resolve any Plan review before expert mutation.");
+                    throw new SessionFailure("expert.mutation", "Stop or detach the current session and resolve any Plan review before expert mutation.");
                 }
                 if (action == "delete")
                 {
@@ -633,7 +639,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
             {
                 if (reader is not { IsConnected: true } planReader)
                 {
-                    throw new InvalidOperationException("Connect a reader first.");
+                    throw new SessionFailure("reader.required", "Connect a reader first.");
                 }
                 string message;
                 switch (spec.Operation)
@@ -700,7 +706,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
                     case InteractiveOperation.PlanStart:
                         if (inventory is not null)
                         {
-                            throw new InvalidOperationException("Stop the existing inventory session first.");
+                            throw new SessionFailure("inventory.running", "Stop the existing inventory session first.");
                         }
                         var startArgs = OperationConfirmation.Parse(arguments);
                         if (startArgs.Values.Length > 1 || startArgs.Values.Length == 1 && !startArgs.Values[0].Equals("--retain", StringComparison.OrdinalIgnoreCase))
@@ -725,7 +731,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
                     case InteractiveOperation.PlanClear:
                         if (inventory is not null)
                         {
-                            throw new InvalidOperationException("Stop inventory before clearing or releasing the Plan.");
+                            throw new SessionFailure("plan.active", "Stop inventory before clearing or releasing the Plan.");
                         }
                         if (spec.Operation == InteractiveOperation.PlanRelease)
                         {
@@ -747,7 +753,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
                             message = "Plan cleared";
                         }
                         break;
-                    default: throw new InvalidOperationException("Unknown Plan operation.");
+                    default: throw new SessionFailure("plan.unknown", "Unknown Plan operation.");
                 }
                 return new(id, "ok", message, new { kind = "plan", action = spec.Id, message, plan = plan.Show(planReader) });
             }
@@ -755,7 +761,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
             {
                 if (reader is not { IsConnected: true } gpioReader)
                 {
-                    throw new InvalidOperationException("Connect a reader first.");
+                    throw new SessionFailure("reader.required", "Connect a reader first.");
                 }
                 if (spec.Operation == InteractiveOperation.GpoSet)
                 {
@@ -779,7 +785,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
             {
                 if (reader is not { IsConnected: true } configReader)
                 {
-                    throw new InvalidOperationException("Connect a reader first.");
+                    throw new SessionFailure("reader.required", "Connect a reader first.");
                 }
                 switch (spec.Operation)
                 {
@@ -824,11 +830,11 @@ internal sealed partial class SdkSession : IAsyncDisposable
             {
                 bool restart = spec.Operation == InteractiveOperation.InventoryRestart;
                 var parsed = restart ? new ConfirmationArguments([], null, null) : InventoryTakeover.Parse(arguments);
-                var currentReader = reader is { IsConnected: true } r ? r : throw new InvalidOperationException("Connect a reader first.");
+                var currentReader = reader is { IsConnected: true } r ? r : throw new SessionFailure("reader.required", "Connect a reader first.");
                 bool canTakeover = !restart && inventory is null && !plan.NeedsReview && !tagMutation.NeedsReview && currentReader.AppliedInventory is null;
                 if (parsed.Token is not null)
                 {
-                    if (!canTakeover) { throw new InvalidOperationException("Takeover requires an idle reader and no unresolved review."); }
+                    if (!canTakeover) { throw new SessionFailure("inventory.takeover", "Takeover requires an idle reader and no unresolved review."); }
                     await InventoryTakeover.RunAsync(currentReader, intent, spec.Id, parsed, confirmations, expertReview, token);
                 }
                 (string message, SettingsValidationResult startValidation) started;
@@ -862,7 +868,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
             {
                 if (reader is null || !reader.IsConnected)
                 {
-                    throw new InvalidOperationException("Connect a reader first.");
+                    throw new SessionFailure("reader.required", "Connect a reader first.");
                 }
                 SettingsValidationResult? validation = null;
                 switch (spec.Operation)
@@ -895,7 +901,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
                     case InteractiveOperation.InventoryClear:
                         if (inventory is { Mode: not InventorySessionMode.Managed })
                         {
-                            throw new InvalidOperationException("End the expert session before clearing ordinary inventory.");
+                            throw new SessionFailure("inventory.expert_clear", "End the expert session before clearing ordinary inventory.");
                         }
                         var clearPreview = await ScopedClearConfirmation.ConfirmAsync(reader, false, null, arguments, confirmations, token);
                         if (clearPreview is not null)
@@ -908,7 +914,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
                         }
                         else
                         {
-                            return new(id, "ok", "No inventory deployment owned by this session. Nothing removed. Use inventory start to review any conflicting default resources.");
+                            return new(id, "ok", "No inventory deployment owned by this session. Nothing removed. Use inventory start to review any conflicting default resources.", MessageId: "inventory.clear.empty");
                         }
                         if (inventory is not null || reportTask is not null)
                         {
@@ -918,13 +924,13 @@ internal sealed partial class SdkSession : IAsyncDisposable
                     case InteractiveOperation.InventoryPrepare:
                         if (inventory is not null)
                         {
-                            throw new InvalidOperationException("Stop inventory before preparing another run.");
+                            throw new SessionFailure("inventory.prepare", "Stop inventory before preparing another run.");
                         }
                         var prepareArgs = InventoryTakeover.Parse(arguments);
                         bool canPrepareTakeover = !plan.NeedsReview && !tagMutation.NeedsReview && reader.AppliedInventory is null;
                         if (prepareArgs.Token is not null)
                         {
-                            if (!canPrepareTakeover) { throw new InvalidOperationException("Takeover requires no unresolved review or owned deployment."); }
+                            if (!canPrepareTakeover) { throw new SessionFailure("inventory.prepare_takeover", "Takeover requires no unresolved review or owned deployment."); }
                             await InventoryTakeover.RunAsync(reader, intent, spec.Id, prepareArgs, confirmations, expertReview, token);
                         }
                         try { validation = await intent.PrepareAsync(reader, token); }
@@ -951,7 +957,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
             {
                 if (reader is null || !reader.IsConnected)
                 {
-                    throw new InvalidOperationException("Connect a reader first.");
+                    throw new SessionFailure("reader.required", "Connect a reader first.");
                 }
                 if (spec.Operation == InteractiveOperation.InventoryStatus)
                 {
@@ -978,7 +984,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
             {
                 if (reader is null || !reader.IsConnected)
                 {
-                    throw new InvalidOperationException("Connect a reader first.");
+                    throw new SessionFailure("reader.required", "Connect a reader first.");
                 }
                 var capabilities = await ReaderCapabilitiesSnapshot.RefreshAsync(reader, token);
                 return new(id, "ok", "Reader capabilities", new HostProtocol.CapabilitiesData("capabilities", capabilities));
@@ -993,7 +999,9 @@ internal sealed partial class SdkSession : IAsyncDisposable
                 data = new HostProtocol.StatusData("status", false, snapshot is not null, endpoint,
                     snapshot?.OperationState ?? "Idle", capture.Active, snapshot);
             }
-            return new(id, "ok", text, data, spec.Id);
+            return new(id, "ok", text, data, spec.Id,
+                spec.Operation is InteractiveOperation.Connect or InteractiveOperation.Reconnect
+                    ? reader?.NegotiatedVersion.ToString() : null);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -1022,7 +1030,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
             {
                 message += " | Tag review required: inspect actual tag before retrying.";
             }
-            return new(id, ex is ArgumentException or CliUsageException ? "invalid_command" : "failed", message);
+            return new(id, ex is ArgumentException or CliUsageException ? "invalid_command" : "failed", message, MessageId: (ex as SessionFailure)?.Key);
         }
     }
 
@@ -1049,7 +1057,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
                         activeTask = null;
                         activeCancellation?.Dispose();
                         activeCancellation = null;
-                        Send(HostProtocol.Result(result.Id, result.Code, result.Text, result.Data, result.MessageId));
+                        Send(HostProtocol.Result(result.Id, result.Code, result.Text, result.Data, result.MessageId, result.ProtocolVersion));
                         if (exiting && result.Code == "ok")
                         {
                             break;
@@ -1101,7 +1109,7 @@ internal sealed partial class SdkSession : IAsyncDisposable
                     id = request.Id;
                     if (activeTask is not null)
                     {
-                        Send(HostProtocol.Result(id, "busy", "SDK operation in progress; wait for its result."));
+                        Send(HostProtocol.Result(id, "busy", "SDK operation in progress; wait for its result.", messageId: "session.busy"));
                         continue;
                     }
                     var command = request.Command!;
