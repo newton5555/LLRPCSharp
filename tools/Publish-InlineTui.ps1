@@ -76,8 +76,13 @@ Run llrp.exe --sim for simulation.
 Keep the host folder with the executable.
 Use Ctrl+P to discover commands and F1 for keyboard shortcuts.
 F2 opens the reader Dashboard. F3 expands an open block viewer.
-F4 fills one recognized parameter; monitor tag actions prepare drafts only.
-If default inventory resources conflict, inventory start previews the conflict; select Yes, continue and press Enter to apply the scoped takeover.
+With an empty prompt F4 opens the latest result. With a recognized parameter F4 prepares a draft.
+F2 then Tab opens Tags. SDK mode can filter, sort and copy all tracked EPCs (up to 10,000).
+Stopping retains the list until the next run or disconnect. /tags uses only the latest sample.
+Use /language zh-CN or /language en-US to save a preference. --lang overrides it for one launch.
+/diagnostics opens the event viewer. Press c to start or stop capture. Esc leaves it running.
+Capture can include sensitive bytes. Press x to clear, / to filter, Enter for detail, t for fields.
+Inventory takeover can remove listed resources. Review the full preview and cancel if unsure.
 Candidate for physical-reader acceptance, not a production release.
 Vendor-specific completion and PCAPNG integration are deferred.
 "@ | Set-Content -LiteralPath (Join-Path $stage 'README.txt') -Encoding UTF8

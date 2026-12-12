@@ -74,6 +74,12 @@ def run(tmp,port,version):
         command(1,f"reader connect 127.0.0.1 {port} --llrp {version}")
         frames=drain()
         assert any(f["direction"]=="RX" for f in frames)
+        # Verify correlation before inventory traffic can evict the request.
+        # An asynchronous report may reuse an ID and is not a response.
+        assert any(a["direction"]=="TX" and b["direction"]=="RX" and a["id"]==b["id"]
+                   and (a["session"],a["stream"])==(b["session"],b["stream"])
+                   and a["sequence"]<b["sequence"] and a["messageType"]==1 and b["messageType"]==11
+                   for a in frames for b in frames), [(f["direction"],f["messageType"],f["id"]) for f in frames]
         first=next(f for f in frames if f["direction"]=="RX" and f["messageType"]==63)
         assert decode(first["hex"])
         assert not decode("00000000000000000000")
@@ -92,8 +98,6 @@ def run(tmp,port,version):
         report=next(f for f in frames if f["messageType"]==61 and f["direction"]=="RX")
         fields=decode(report["hex"])
         assert any("TagReportData" in f["path"] for f in fields),[f["path"] for f in fields[:10]]
-        assert any(a["direction"]=="TX" and b["direction"]=="RX" and a["id"]==b["id"]
-                   and a["id"] and a["session"]==b["session"] for a in frames for b in frames)
         assert not capture("stop")["active"]
         time.sleep(.24)
         assert not drain()

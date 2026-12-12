@@ -1,5 +1,9 @@
 # 当前状态
 
+## V3 TUI acceptance candidate fa5195b (2026-12-13)
+
+[Windows Terminal, clipboard, reader and regression evidence](images/tui-q30/tracked-acceptance.md). The current win-x64 self-contained build passed package startup/shutdown and 15 non-package interactive scripts. Both Rust configurations passed 426 tests each. The non-hardware .NET rerun passed 1,005 tests. Catalog replay covered 83 responses in both languages at four widths. R420 read-only checks passed. Physical capture load and Zebra qualification remain outstanding. No complete localization claim for Host prose or third-party error text.
+
 ## V3 TUI structured frame details (2026-12-13)
 
 Selected complete frames support local parameter inspection using the existing version-aware codec, capped at 128 fields. Loopback 1.0.1, 1.1 and 2.0 checks covered reader notifications, tag report parameters and malformed bytes. Additional Chinese UI coverage includes typed status codes, parameter kinds, inventory headings, field changes, and table feedback. Dashboard regression covers 10,000-row export and filtered selection across sizes.

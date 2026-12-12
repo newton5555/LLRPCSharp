@@ -1,0 +1,49 @@
+# Tracked inventory, localization and wire observation
+
+Windows Terminal, 2026-12-12 to 2026-12-13, feature/v3-tui. Client area 1113 × 627 unless otherwise stated. This supplements the [earlier rendering and hardware baseline](acceptance.md). The earlier physical inventory run predates wire capture.
+
+## Inventory and copying
+
+Build fed79f9, win-x64 llrp.exe SHA-256 E31E22012F2D9421FB6A182718C8F394AF00896801238370E5E4A5A438E3A6EE. Loopback virtual reader 1.0.1, 1,024 synthetic numeric EPCs, 100 ms interval setting, 64 tags per round. [Overview](goal-zh-overview.png), [initial synchronization](goal-zh-tags-live.png), [complete live cut](goal-zh-full.png). Second run reached 51,168 reads. After stop, [Chinese](goal-zh-1024.png) and [English](goal-en-stopped.png) both show 1,024 rows with 32 still reported in the sample indicator. Historical command blocks keep their original display language. [Chinese filtered](goal-zh-filter.png), [744 × 502](goal-filter-small.png) and [English filtered](goal-en-filter.png) show the same query. Filter used 22 zeroes, selecting the 99 lowest IDs.
+
+| Clicked format | Full distinct EPCs | Full text characters | Filtered distinct EPCs | Filtered text characters |
+| --- | ---: | ---: | ---: | ---: |
+| TSV | 1024 | 35863 | 99 | 3498 |
+| CSV | 1024 | 35864 | 99 | 3499 |
+| HTML | 1024 | 76910 | 99 | 7545 |
+| Markdown | 1024 | 46141 | 99 | 4526 |
+
+Each button was clicked in Windows Terminal. TSV and HTML pasted in Excel as 1025 × 4 or 100 × 4, with the first 24-digit EPC including leading zeroes intact. All formats pasted exactly into a multiline Windows Forms text box with MaxLength 1048576. Its default input limit truncated the full set. Clipboard contents restored after testing. CSV consumers can still infer numeric types. Host tracks at most 10,000 EPCs. Reads outside this limit cannot be recovered. The /tags draft picker remains a bounded sample.
+
+## Diagnostics
+
+The loopback overload test left capture enabled outside the viewer. [Reopening](goal-zh-wire.png) showed 1,336 evicted frames, 0 capture drops and 0 dropped inventory reports. [RX type 61 filter](goal-filter-wire.png) and [offset hex](goal-hex.png) show retained frames. This is a best-effort queue. It does not provide lossless packet recording.
+
+Physical Impinj R420, 192.168.40.87, negotiated 1.0.1. Candidate SHA-256 FD6F13B5DB2E9B3904994DE9DCE1EF2687BADB45263CC61FEAB9927254FEE934, after adding local decode and before translating additional status codes. [Chinese launch](final-zh-home.png), [resource list](final-r420-list.png), [ID 5 request and response](final-r420-id.png), [decoded fields](final-r420-fields.png), [refresh](final-r420-idle.png), [disconnect](final-r420-off.png). The observer recorded a 10-byte GET_ROSPECS and 283-byte GET_ROSPECS_RESPONSE around 20:31:23 UTC on 2026-12-12. Decoder showed M_Success, ROSpec 14150 Disabled. No report stream was requested. Capture stopped and retained events cleared before disconnect.
+
+## Limitations
+
+Chinese command palette and [grouped listing](goal-zh-palette.png) were compared against the local Grok commands capture of the same dimensions. Command syntax remains visible alongside descriptions. Result grids and the technical viewer are specific to LLRP. Original Host/SDK text, some less common prompts, raw diagnostic details, protocol field paths, enum codes without display labels and authorization phrases can remain English. No physical capture-on/off inventory benchmark or Zebra qualification is claimed. The physical run did not replace 14150, change configuration or write tags. No portable PCAPNG export or reader-side timestamps.
+
+## Final application build fa5195b
+
+Self-contained win-x64 executable SHA-256 EC9B596F139783621664DE0A6B2C5155AFE5EBC76DA685CD457A62182F145FA6. [Launch](candidate-zh-launch.png), [Chinese commands](candidate-zh-commands.png) and [English commands](candidate-en-commands.png) were captured in one terminal with a temporary preference directory. The same build connected to the R420 again at 20:36 UTC on 2026-12-12 (04:36 local, Dec 13). [ROSpec listing](candidate-r420-list.png), [idle and synchronized](candidate-r420-status.png), [ID 5 pair](candidate-r420-pair.png), [decoded parameter tree](candidate-r420-tree.png), [disconnect](candidate-r420-off.png). This check also used read-only queries. The reader reported an existing disabled ROSpec. No inventory takeover.
+
+The packaged Host was also run against a temporary virtual 1.0.1 reader with the same 1,024 numeric EPC fixture. After three seconds of warmup each phase polled the private view at approximately 200 ms intervals for 15 seconds. These are illustrative snapshots during other local test activity, with variable virtual traffic. The latency is the local poll round trip, not reader latency. Working set was sampled once after each phase. Frame loss counters are cumulative.
+
+| Capture | Poll p95 ms | Returned frames | Evictions | Capture drops | Inventory report drops | Working set MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Off | 0.93 | 0 | 0 | 0 | 0 | 58.7 |
+| On | 0.94 | 1118 | 636 | 0 | 0 | 59.6 |
+| Off, draining | 0.71 | 6 | 636 | 0 | 0 | 60.0 |
+
+Stop confirmed 1,024 tracked EPCs, 22,951 reads. A slow consumer can lose wire frames even when inventory reports continue. Working-set samples do not establish a memory ceiling. Turning capture off retains pending frames. Clear explicitly to discard them.
+
+## Regression evidence
+
+- Rust default and no-default-features each passed 426 tests. The default run keeps catalog replay ignored until supplied with real Host responses.
+- Test-TuiCatalog.py covered the 81 SDK operation paths with a disposable virtual device. It replayed 83 responses in English and again in Chinese. The isolated replay checks widths 32, 64, 120 and 180, structured details, table indices and token redaction. It does not assert visual equivalence of every command.
+- Test-TuiTagView.py covers private IPC, retained snapshots, disconnection, generation boundaries, decoding, malformed-data fallback and capture toggling. Virtual protocol versions 1.0.1, 1.1 and 2.0 passed. The Rust 10,000-row fixture tests full TSV export and a filtered set of 100.
+- All 15 non-package Test-InlineTui scripts passed in the final run. English fixtures force en-US so a user's saved zh-CN preference cannot invalidate the test. The language script isolates its config directory and checks both languages. The independent packaged test exercises SDK and SIM startup without dotnet in PATH, shutdown and terminal closure.
+- Solution build with --no-restore passed with zero warnings and errors after the virtual test process released its DLLs. During concurrent load two DeveloperDemoTests connections failed (1.0.1 and 1.1). The whole non-hardware solution suite reran with --no-build --filter "FullyQualifiedName!~LlrpSdk.Hardware" -m:2 and passed 1,005 tests across 16 assemblies, including all 148 Interop tests. This rerun does not establish the cause of those disconnects.
+- A first correlation assertion looked for any pair of matching IDs after inventory started. During load this failed when the bounded queue no longer had the request. The revised check uses GET_READER_CAPABILITIES and its response before streaming, matching type, session, stream generation, ID and sequence order. Three consecutive runs passed across all three versions.
