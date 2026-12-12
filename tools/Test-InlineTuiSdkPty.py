@@ -68,6 +68,16 @@ def review(resize=False):
         pty.write("\x1b[6~")
         time.sleep(.25)
     raise AssertionError("Incomplete visible review")
+def expect_row(label,value,timeout=15):
+    # Typed status is a Property/Value table; match the painted row, not a raw stream.
+    pat=re.compile(r"\s*"+re.escape(label)+r"\s+"+re.escape(value)+r"\s*",re.I)
+    end=time.monotonic()+timeout
+    while time.monotonic()<end:
+        lines=visible_text(transcript()).splitlines()
+        if any(pat.fullmatch(line) for line in lines):
+            print("PASS: typed row",label,"=",value,flush=True);return
+        time.sleep(.05)
+    raise AssertionError("Missing typed row "+label+"="+value+"; screen="+ascii(visible_text(transcript())))
 
 try:
     while True:
@@ -310,7 +320,7 @@ try:
     pty.write("\x1b")
     expect("Confirmation cancelled; no request sent.",after=checkpoint)
     pty.write("status\r")
-    expect("inventory=Inventorying")
+    expect_row("Inventory","Inventorying")
     pty.write("inventory status --refresh\r")
     expect("Observation: Synchronized")
     expect("Local session: Running")
@@ -324,7 +334,7 @@ try:
     pty.write("inventory stop\r")
     expect("SDK inventory stopped")
     pty.write("status\r")
-    expect("inventory=Idle")
+    expect_row("Inventory","Idle")
     checkpoint=len(transcript())
     pty.write("disconnect\r")
     expect("SDK disconnected",after=checkpoint)
