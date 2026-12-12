@@ -51,6 +51,16 @@ def expect(needle, timeout=8, after=0):
         time.sleep(0.05)
     raise AssertionError("Missing " + repr(needle) + "; tail=" + repr(transcript()[-1800:]))
 
+def expect_status(frames, rows=30, cols=100, after=0):
+    expect("SIMULATED host | Reader status", after=after)
+    end=time.monotonic()+8
+    while time.monotonic()<end:
+        lines=visible_text(transcript(),rows,cols).splitlines()
+        if any(re.fullmatch(r"\s*Inventory\s+running\s*",line,re.I) for line in lines) and any(re.fullmatch(r"\s*Frame observation\s+"+("On" if frames else "Off")+r"\s*",line) for line in lines):
+            return
+        time.sleep(.05)
+    raise AssertionError("Missing typed inventory/frame status")
+
 threading.Thread(target=drain, daemon=True).start()
 try:
     expect("Grok fullscreen")
@@ -85,7 +95,7 @@ try:
     pty.write("sta")
     time.sleep(1.2)
     pty.write("\t\r")
-    expect("SIMULATED host; inventory=True; frames=True")
+    expect_status(True)
     # Dashboard can observe frame streaming independently; close restores prompt.
     pty.write("\x1bOQ")
     expect_ready(transcript,"Overview",30,100)
@@ -97,7 +107,7 @@ try:
     time.sleep(.3)
     checkpoint = len(transcript())
     pty.write("status\r")
-    expect("SIMULATED host; inventory=True; frames=True", after=checkpoint)
+    expect_status(True,after=checkpoint)
     pty.setwinsize(24, 70)
     time.sleep(0.2)
     pty.write("frames\r")
@@ -111,12 +121,12 @@ try:
     expect("SIM diagnostic cancelled")
     checkpoint = len(transcript())
     pty.write("status\r")
-    expect("SIMULATED host; inventory=True; frames=True", after=checkpoint)
+    expect_status(True,24,70,after=checkpoint)
     # Ctrl+C with no draft or diagnostic closes only the frame monitor.
     pty.write("\x03")
     expect("SIM frame stream disabled")
     pty.write("status\r")
-    expect("SIMULATED host; inventory=True; frames=False")
+    expect_status(False,24,70)
     pty.write("inventory stop\r")
     expect("SIM inventory stopped")
     pty.write("exit\r")

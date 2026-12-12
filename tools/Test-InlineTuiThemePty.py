@@ -1,7 +1,7 @@
 from pathlib import Path
 import os,threading,time,tempfile
 from winpty import PtyProcess
-from inline_tui_test_screen import expect_ready, shown, shown_since
+from inline_tui_test_screen import visible_text, expect_ready, shown, shown_since
 ROOT=Path(__file__).resolve().parents[1]
 # Explicit test capability, independent of the remote host's terminal profile.
 os.environ.pop("NO_COLOR",None)
@@ -41,7 +41,10 @@ try:
         assert preference.read_text().strip()=="grokday"
     assert not shown(transcript(), "Theme picker")
     pty.write("status\r")
-    expect("SIMULATED host; inventory=False; frames=False")
+    expect("SIMULATED host | Reader status")
+    screen=visible_text(transcript(),32,120)
+    assert any('Inventory' in line and 'stopped' in line.lower() for line in screen.splitlines()),screen
+    assert any('Frame observation' in line and line.rstrip().endswith('Off') for line in screen.splitlines()),screen
     pty.write("exit\r")
     expect("LLRP console exited.")
     data=transcript();assert "\x1b[3J" not in data and data.count("\x1b[?1049h")==data.count("\x1b[?1049l")

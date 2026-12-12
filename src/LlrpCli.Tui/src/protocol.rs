@@ -428,7 +428,7 @@ impl ResultData{
         };
         match self{
             Self::Status{simulated,connected,endpoint,inventory,frames}=>{
-                b.styled(Role::Heading,self.status_text());
+                b.styled(Role::Heading,if *simulated{"SIMULATED host | Reader status"}else if *connected{"SDK connected | Reader status"}else{"SDK disconnected | Reader status"});
                 b.properties(vec![
                     vec!["Mode".into(),if *simulated{"Simulation"}else{"SDK"}.into()],
                     vec!["Connection".into(),if *simulated{"No device access"}else if *connected{"Connected"}else{"Disconnected"}.into()],

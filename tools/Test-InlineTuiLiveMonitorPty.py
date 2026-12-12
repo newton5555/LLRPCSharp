@@ -2,7 +2,7 @@
 from pathlib import Path
 import os,threading,time
 from winpty import PtyProcess
-from inline_tui_test_screen import expect_ready, shown, shown_since
+from inline_tui_test_screen import visible_text, expect_ready, shown, shown_since
 ROOT=Path(__file__).resolve().parents[1]
 ARGS=[str(ROOT/"src/LlrpCli.Tui/target/debug/llrp-tui.exe"),str(ROOT/"src/LlrpCli.Host/bin/Debug/net10.0/LlrpCli.Host.dll")]
 def run(disabled):
@@ -68,7 +68,7 @@ def run(disabled):
             # Input is exclusive: Enter cannot dispatch the parked draft.
             key("\r")
             key("atus")
-            assert not shown(transcript()[n:], "SIMULATED host; inventory=True")
+            assert not shown(transcript()[n:], "SIMULATED host | Reader status")
             pty.setwinsize(4,16)
             expect("Resize terminal")
             pty.setwinsize(32,120)
@@ -77,7 +77,11 @@ def run(disabled):
             expect_ready(transcript,"F2 dashboard")
         n=len(transcript())
         key("atus\r")
-        expect("SIMULATED host; inventory=True; frames=False",n)
+        expect("SIMULATED host; inventory=True; frames=False" if disabled else "SIMULATED host | Reader status",n)
+        if not disabled:
+            screen=visible_text(transcript(),32,120)
+            assert any('Inventory' in line and 'running' in line.lower() for line in screen.splitlines()),screen
+            assert any('Frame observation' in line and line.rstrip().endswith('Off') for line in screen.splitlines()),screen
         key("inventory stop\r")
         expect("SIM inventory stopped")
         key("exit\r")

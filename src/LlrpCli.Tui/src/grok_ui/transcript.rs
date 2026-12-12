@@ -80,6 +80,7 @@ impl Transcript{
                 continue;
             }
             if command&&id==block{
+                if !self.rows.is_empty(){self.rows.push(VisualRow{id,..Default::default()});}
                 self.rows.push(VisualRow{id,command:true,..Default::default()});
             }
             let first=self.rows.len();
@@ -91,6 +92,7 @@ impl Transcript{
             }
             if command&&entries.peek().is_none_or(|e|e.1!=block){
                 self.rows.push(VisualRow{id,byte:text.len()+2,command:true,..Default::default()});
+                self.rows.push(VisualRow{id,byte:text.len()+3,..Default::default()});
             }
         }
     }
@@ -189,7 +191,8 @@ mod tests{
         t.draw(&log,&mut buf,area,&theme);
         for y in 1..4{assert_eq!(buf[(60,y)].bg,theme.bg_light);}
         assert_eq!(buf[(3,2)].symbol(),">");
-        assert_eq!(buf[(3,4)].symbol(),"R");
+        assert_eq!(buf[(3,4)].symbol()," ");
+        assert_eq!(buf[(3,5)].symbol(),"R");
         assert!(t.rows[1].stamp.as_ref().unwrap().ends_with(" UTC"));
         assert_eq!(log.len(),2);
     }

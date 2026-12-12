@@ -2,7 +2,7 @@
 from pathlib import Path
 import os, threading, time
 from winpty import PtyProcess
-from inline_tui_test_screen import expect_ready, shown_since
+from inline_tui_test_screen import visible_text, expect_ready, shown_since
 
 ROOT=Path(__file__).resolve().parents[1]
 ARGS=[str(ROOT/"src/LlrpCli.Tui/target/debug/llrp-tui.exe"),str(ROOT/"src/LlrpCli.Host/bin/Debug/net10.0/LlrpCli.Host.dll")]
@@ -79,7 +79,11 @@ def run(disabled):
             key("\x1b")
         checkpoint=len(transcript())
         key("atus\r")
-        expect("SIMULATED host; inventory=True; frames=False",checkpoint)
+        expect("SIMULATED host; inventory=True; frames=False" if disabled else "SIMULATED host | Reader status",checkpoint)
+        if not disabled:
+            screen=visible_text(transcript(),32,120)
+            assert any('Inventory' in line and 'running' in line.lower() for line in screen.splitlines()),screen
+            assert any('Frame observation' in line and line.rstrip().endswith('Off') for line in screen.splitlines()),screen
         key("inventory stop\r")
         expect("SIM inventory stopped")
         key("exit\r")
