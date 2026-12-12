@@ -1,5 +1,9 @@
 # 当前状态
 
+## V3 TUI command audit (2026-12-12)
+
+The [command matrix and visual checks](images/tui-q30/result-audit.md) cover the 81 canonical catalog paths by source review and a subset by execution. Rust now groups configuration and inventory data, renders frame headers and Plan properties, and supports section navigation, tree connectors and whole-table clipboard formats. F4 opens the latest retained result and Esc returns to the prompt. Popup footers show contextual actions. An idle GET_REPORT timed out on 192.168.40.87. No SDK, Host or Diagnostics integration changes.
+
 ## V3 TUI result presentation (2026-12-12)
 
 In fullscreen mode, F4 at an empty prompt opens the latest retained structured result. Use Tab and Enter for a historical block, r to switch between original and formatted rows, and F3 for fullscreen detail. Table detail uses the same cell layout as the transcript. Generic tables preview 12 records with a count. The former 18-line block cutoff is gone. Capabilities summarize RF groups, inventory get compares basic settings and counts advanced parameters, and inventory status keeps session properties above detailed intents.

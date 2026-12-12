@@ -1,6 +1,8 @@
 # Q30 Windows Terminal captures — 2026-12-12
 
-Fresh captures of the current build replacing the earlier Q30 evidence set. The earlier
+See the [subsequent UI audit and real-reader checks](result-audit.md).
+
+Captures of the earlier Q30 build replacing the earlier Q30 evidence set. The earlier
 Grok reference frames and pre/post comparison series were removed on 2026-12-12 at the
 maintainer's request; historical test output stays in [verification.txt](verification.txt).
 

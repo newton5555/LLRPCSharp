@@ -1,0 +1,38 @@
+# Rust command result audit — 2026-12-12
+
+Scope: the 81 canonical paths in [InteractiveCommandCatalog](../../../src/LlrpCli.Core/InteractiveCommandCatalog.cs), the existing [SDK session](../../../src/LlrpCli.Host/SdkSession.cs) and [Rust result types](../../../src/LlrpCli.Tui/src/protocol.rs). The matrix is a source review. The evidence column identifies runtime samples, not execution of every action. Short acknowledgments, usage errors and unstructured messages remain text. Confirmation scope, risk, target, tokens and manual authorization use the existing review flow.
+
+| Commands | Rust presentation | Runtime samples |
+|---|---|---|
+| help, exit, reader connect / reconnect / disconnect | Text and session state | Connection and exit |
+| reader status / capabilities | Properties, RF counts, power, sensitivity, channels and modes | [Reader](audit-reader.png), [capabilities](audit-caps.png), [group navigation](audit-group.png) |
+| inventory get / set / validate / prepare / start / restart / reset / clear / load / save | Current and applied intent, grouped options, ordered filters, antenna RF, reader limits, diagnostics or scoped review | [Get](audit-inventory.png), virtual set, prepare preview, start, restart |
+| inventory stop / status / reports | Acknowledgment, session properties with intent detail, report rows | [Status](audit-status.png), virtual stop and reports, [physical timeout](audit-reports.png) |
+| configuration show / get / save | Overview, domain groups, scalar record tables, individual values or file location | [Settings](audit-settings.png), virtual keepalive query |
+| configuration set / validate / apply | Change columns, diagnostic fields, full review and grouped readback when supplied | Virtual set preview and cancel |
+| gpi list, gpo list / set | Port state and configuration, requested change and readback | [Inputs](audit-gpi.png), [outputs](audit-gpo.png), virtual output change |
+| plan compile / show / start / stop / release / clear / import / export / validate / set / edit | Deployment properties, authority, local definition, byte detail for show | Virtual compile, show, set, edit, validate and clear |
+| plan tree, rospec tree / draft, accessspec tree / draft | Definition properties or field paths and a foldable tree when fields exist | Virtual Plan tree and local ROSpec draft |
+| rospec list, accessspec list, resources review | Resource rows, observation, pending work | [Resources](audit-access.png) |
+| rospec add / enable / disable / start / stop, accessspec add / enable / disable | Target and observation, reserved resource warnings | Virtual ROSpec add |
+| rospec run / attach / detach | Session properties | Source only |
+| rospec delete, accessspec delete, resources delete-all | Exact scope in review, target and related resource tables on completion | Source only |
+| tag targets / read / read-tid | Selectors, identity and read properties with byte offsets | Physical empty targets, virtual read |
+| tag write / write-epc / lock / kill / erase / sequence / review | Review text or per-OpSpec outcomes when returned | Virtual write dry run and cancelled preview |
+| protocol inspect / decode / validate / encode / tree / edit | Frame header, model, codec result, bytes and available fields | Virtual offline encode |
+| protocol request / transact / send | TX/RX headers, exact or reconstructed response, status, bytes and review | Source only |
+
+## Interaction
+
+At an empty prompt F4 opens the latest retained result. Esc returns directly. Tab and Enter open a historical block. In that viewer r switches between source and formatted output. Brackets jump between groups. On a formatted table c opens a format chooser. 1 copies TSV, 2 Markdown and 3 CSV. The complete retained table is copied, including headings and offscreen rows. It cannot recover data omitted by the Host. Clear a filter first. Spreadsheet formats guard formula-like text with a leading apostrophe. Import identifiers as text in a spreadsheet to preserve leading zeros. The normal y action still copies a line or visual selection. In a tree, Left collapses or moves to the parent, Right expands or enters a child, Space toggles a branch and p copies the original path. Use English input if the IME intercepts letter keys.
+## Verification
+
+Windows Terminal client area 1113 × 627, default dark profile, Unicode. Grok Build 1.0.106 and LLRPCSharp were captured at the same size. The Grok reference pair is local under artifacts/llrp-tui/audit-reference. Both command pickers use a centered grouped list, search and three actions. LLRP keeps its own brand-only [welcome](audit-welcome.png), a catalog counter and a status strip. The [command picker](audit-commands.png) lists 92 instead of 105 rows after folding advertised aliases into canonical entries. [Help](audit-help.png) has three footer actions. The larger result modal deliberately uses 90% width instead of the command picker's 70%.
+
+[Config overview](audit-config.png) · [Grouped settings](audit-settings.png) · [Copy chooser](audit-copy.png) · [Antenna options](audit-rf.png) · [Plan](audit-plan.png) · [Preview](audit-tree-preview.png) · [Tree](audit-tree.png) · [Folded](audit-fold.png) · [Protocol](audit-protocol.png) · [Narrow resize](audit-narrow.png).
+
+The physical reader returned LLRP 1.0.1. The Plan was compiled locally only. No deployment, reader configuration changes, RF inventory, resource changes or tag writes on hardware. Idle GET_REPORT timed out at about 5 seconds. See the [hardware log](../../acceptance/reader-interoperability.md). Screenshots include intermediate checks of GPIO, resources, narrow resize and the timeout before the final shortcut cleanup.
+
+Both Test-InlineTui.ps1 configurations passed 414 tests each. All 12 non-package PTY scripts passed in the working tree, plus Test-InlineTuiPackagePty.py against the self-contained win-x64 folder. The SDK PTY run includes pre-existing local expectations for intent, read data and status rows. Clipboard system writes were disabled for the three interactive copy checks. The formatters and internal copy were tested, not paste into Excel or another external app. Executable SHA-256 079742EE5A750C3C85824A0338E4D458C205ADC2E33369F6A67AB1D47E1AF7B4.
+
+Remaining differences include whole-table rather than rectangular mouse copy, limits on retained data, header-driven sort and numeric alignment, some vendor field names, and text-only Host messages. Width changes preserve the source section where possible. Filtered, visually selected and wrapped content retains its current projection during interaction. Reopen to reflow if needed. Real Diagnostics, localization and full device acceptance are outside this round.
