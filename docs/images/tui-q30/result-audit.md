@@ -48,3 +48,15 @@ Both Rust test configurations passed 416 tests each. The 12 non-package PTY scri
 ## State-based guidance
 
 The six-second timer was removed. Windows Terminal with the self-contained SDK package showed the [connection syntax](tips-connect.png) after eight seconds and [next commands](tips-ready.png) after nine seconds connected to 192.168.40.87. The next [status result](tips-status.png) no longer shows the connection hint. Clicking Copy HTML reached the [clipboard feedback](tips-click.png) with external clipboard writes disabled. The session was disconnected without starting inventory. Both Rust configurations passed 416 tests each and all 13 PTY scripts passed in the working tree. Package SHA-256 B61A3884B2F0CD9590519A29BE565A293FC03DFBF98BDF16E7FCCB606EF9FE2D.
+
+## Resource review and live Tags
+
+Windows Terminal, 1113 × 627 client pixels. The SDK connected to 192.168.40.87 on port 5084 using LLRP 1.0.1. This was a UI smoke test, not a reader interoperability qualification.
+
+- [Connection](ui-connect.png), [preflight](ui-rospec.png), [review](ui-review.png), [cancel and re-list](ui-preserved.png). The reader reported one disabled ROSpec 14150.
+- With explicit permission, [selected Remove & start](ui-selected.png). The old ROSpec was replaced. No restoration of its original configuration was attempted.
+- [Overview](ui-overview.png), [live sample](ui-tags.png), [RSSI header click](ui-sort.png), [row click and Enter](ui-detail.png), [744 × 502 resize](ui-narrow.png). These are live frames at different times. The selected EPC persisted through resize.
+- [Stop](ui-stop.png) showed seven tracked EPCs, 140 reads and zero reads/s. [Post-stop list](ui-after.png) showed ROSpec 14150 disabled with a stale observation indicator. [Disconnect](ui-disconnected.png).
+- The live captures precede the final compact numeric column adjustment and takeover heading cleanup. Very long EPCs are still clipped in the list. Use details or copy for the full identifier. Export covers all matching retained rows, including rows outside the viewport.
+- Final self-contained win-x64 build reconnected for a [read-only list](ui-final-reader.png) and [idle Tags](ui-idle.png), then disconnected without starting another inventory. [Final SIM resize](ui-final-narrow.png) shows a full 24-character EPC at 744 × 502. [TSV click](ui-copy-test.png) verified the unavailable-clipboard path with system clipboard disabled. Format and filter contents were checked by Rust tests, without replacing the desktop clipboard.
+- 418 Rust tests passed. Windows PTY runs passed for Test-InlineTuiPty.py, Test-InlineTuiLiveMonitorPty.py (including explicit fallback) and Test-InlineTuiSdkPty.py (disposable virtual reader). The SDK run included pre-existing local assertion changes in that script.

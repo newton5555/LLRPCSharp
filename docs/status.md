@@ -1,5 +1,11 @@
 # 当前状态
 
+## V3 TUI resource review and Dashboard (2026-12-12)
+
+Fullscreen scoped takeover reviews show the Host warning and a resource grid, distinguish removal from related resources, and default to Cancel. The approval gate still requires contiguous review after resize. Dashboard Overview scrolls and reports loss counters. Tags supports sortable headers, EPC-based row selection, Enter or double-click for local details, and TSV, CSV, HTML source or Markdown export of the filtered retained sample. The sample is bounded and may exclude tracked tags. Rows beginning with a table border are rejected locally at prompt submission.
+
+[Windows Terminal reader checks](images/tui-q30/result-audit.md#resource-review-and-live-tags)
+
 ## V3 TUI inline tables and tips (2026-12-12)
 
 Fullscreen command output now draws bounded table grids. Up to five records use row rules when the transcript has at least 18 lines. Taller tables keep a header rule and outer border. At narrow widths the renderer can switch to stacked fields. On supported mouse terminals the action row below each table copies all retained rows as TSV, CSV, HTML source or Markdown. At less than 30 usable cells the action row is hidden. Keyboard access remains available via F4, c on a table and 1–4. The tip row follows reader state without a timeout. A disconnected SDK session shows connection syntax. After connection it suggests commands until the next dispatch. Inventory transitions, pending intent and available trees supply contextual actions. Ordinary connected results leave the row empty. Editing, history, active commands and reviews take precedence. Copy feedback clears on the next keyboard input.
