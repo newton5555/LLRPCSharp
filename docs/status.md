@@ -2,7 +2,7 @@
 
 ## V3 TUI inline tables and tips (2026-12-12)
 
-Fullscreen command output now draws bounded table grids. Up to five records use row rules when the transcript has at least 18 lines. Taller tables keep a header rule and outer border. At narrow widths the renderer can switch to stacked fields. On supported mouse terminals the action row below each table copies all retained rows as TSV, CSV, HTML source or Markdown. At less than 30 usable cells the action row is hidden. Keyboard access remains available via F4, c on a table and 1–4. A contextual tip shares the area above the prompt with activity feedback, disappears after six seconds or on input, and yields to modal and review surfaces.
+Fullscreen command output now draws bounded table grids. Up to five records use row rules when the transcript has at least 18 lines. Taller tables keep a header rule and outer border. At narrow widths the renderer can switch to stacked fields. On supported mouse terminals the action row below each table copies all retained rows as TSV, CSV, HTML source or Markdown. At less than 30 usable cells the action row is hidden. Keyboard access remains available via F4, c on a table and 1–4. The tip row follows reader state without a timeout. A disconnected SDK session shows connection syntax. After connection it suggests commands until the next dispatch. Inventory transitions, pending intent and available trees supply contextual actions. Ordinary connected results leave the row empty. Editing, history, active commands and reviews take precedence. Copy feedback clears on the next keyboard input.
 
 [Windows Terminal captures and checks](images/tui-q30/result-audit.md#inline-table-follow-up)
 

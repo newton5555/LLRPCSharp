@@ -142,7 +142,8 @@ struct ReaderConsole {
     pending: BTreeSet<u64>,
     ready: bool,
     startup: Instant,
-    tip: Option<(Instant,String)>,
+    guidance: Option<&'static str>,
+    copy_feedback: Option<String>,
     diagnostic: Option<u64>,
     activity: Option<Activity>,
     confirmation_card: Option<grok_ui::confirmation::ConfirmationCard>,
@@ -194,7 +195,8 @@ impl ReaderConsole {
             pending: BTreeSet::new(),
             ready: false,
             startup: Instant::now(),
-            tip: Some((Instant::now(),"Ctrl+P opens commands. Type to filter, then Enter to insert.".into())),
+            guidance: None,
+            copy_feedback: None,
             diagnostic: None,
             activity: None,
             confirmation_card: None,
@@ -298,15 +300,22 @@ impl ReaderConsole {
         history(t,&mut self.output_log,&self.theme,text,color,!self.session_fullscreen)?;
         Ok(())
     }
+    // Guidance belongs to a reader state. Editing/overlays mask it without consuming it.
+    fn prompt_tip(&self)->Option<&str>{
+        if !self.ready || self.activity.is_some() || !self.pending.is_empty()
+            || self.confirmation_card.is_some() || self.exiting.is_some() || self.draft_context_changed
+            || self.modal.active() || self.composer.history.is_active() || self.composer.suggestions.dropdown.open
+            || !self.composer.editor.text().is_empty() || !self.transcript.following(){return None;}
+        if let Some(message)=self.copy_feedback.as_deref(){return Some(message);}
+        if self.sdk && self.endpoint.is_empty(){return Some("connect <host> [port]  |  Default port 5084");}
+        if self.inventory_running{return Some("F2 dashboard  |  inventory status  |  inventory stop");}
+        self.guidance
+    }
+    fn reader_changed(&mut self,connected:bool){
+        self.copy_feedback=None;
+        self.guidance=connected.then_some("status  |  caps  |  inventory get  |  inventory start");
+    }
     fn record_block(&mut self,t:&mut Term,text:&str,color:Color,block:Option<result_layout::OutputBlock>)->Result<()> {
-        self.tip=block.as_ref().and_then(|b|{
-            let message=if b.tree().is_some(){"F4 opens details. Press t to explore the parameter tree."}
-                else if b.preview_end.is_some(){"F4 opens the full result. Use [ and ] to move between groups."}
-                else if b.sections.iter().any(|s|matches!(s,result_layout::Section::Table{..}|result_layout::Section::Diff{..})){
-                    "Select a format below the table to copy all rows."
-                }else{return None;};
-            Some((Instant::now(),message.into()))
-        });
         history_block(t,&mut self.output_log,&self.theme,text,color,block,!self.session_fullscreen)?;
         Ok(())
     }
@@ -472,9 +481,7 @@ impl ReaderConsole {
         let area=grok_ui::console_layout::content_area(screen);
         let prompt_h=3+self.editor_extra(area.width.saturating_sub(u16::from(area.width>=40)*2)).min(4);
         let plan=self.frame_plan(screen.height);
-        let tip=self.tip.as_ref().filter(|_|self.activity.is_none() && self.confirmation_card.is_none()
-            && !self.modal.active() && !self.composer.history.is_active() && !self.composer.suggestions.dropdown.open
-            && self.composer.editor.text().is_empty() && self.transcript.following() && area.height>=20 && area.width>=44).cloned();
+        let tip=self.prompt_tip().filter(|_|area.height>=20 && area.width>=44).map(str::to_owned);
         let frame=grok_ui::console_layout::agent_frame(area,prompt_h,self.activity.is_some()||tip.is_some());
         if frame.prompt.height<3||frame.prompt.width<6{
             Paragraph::new("Resize terminal").render(screen,buf);return None;
@@ -511,7 +518,7 @@ impl ReaderConsole {
         self.paint_transcript(buf,log_area,&theme);
         self.hit.output=log_area;
         if strong_h>0{if let Some(card)=&mut self.confirmation_card{card.draw(buf,strong_area,&theme);}}
-        if let Some((_,message))=tip{
+        if let Some(message)=tip{
             let a=frame.turn_status;
             if a.width>10 && a.height>0{
                 buf.set_string(a.x+2,a.y,"Tip: ",theme.primary().add_modifier(ratatui::style::Modifier::BOLD));
@@ -775,9 +782,6 @@ impl ReaderConsole {
                 self.leave_fullscreen(t)?;
                 self.confirmation_card=None;self.record(t,"Confirmation expired; repeat the command for a fresh preview.",Color::Cyan)?;self.dirty=true;
             }
-            if self.tip.as_ref().is_some_and(|(at,_)|at.elapsed()>=Duration::from_secs(6)){
-                self.tip=None;self.dirty=true;
-            }
             if self.composer.poll(){self.dirty=true;}
             if self.composer.parameters.expire(){self.composer.suggestions.invalidate_draft();self.dirty=true;}
             if self.modal.output_mut().is_some_and(|p|p.poll()){self.dirty=true;}
@@ -816,6 +820,10 @@ impl ReaderConsole {
                         if self.modal.question().is_some(){self.modal.close();}if let Some(p)=self.modal.palette_mut(){p.sync_operations(&self.commands,&self.hints,&self.composer.parameters.operations);}
                     }
                     HostEvent::Inventory{running,total,unique,rate,tags:rows,untracked,dropped}=>{
+                        if self.inventory_running!=running{
+                            self.copy_feedback=None;
+                            self.guidance=(!running).then_some("tag targets  |  inventory get  |  inventory status");
+                        }
                         self.inventory_running=running;
                         self.tags=tag_rows(&rows);
                         if let Some(m)=self.live_monitor.as_mut(){
@@ -824,7 +832,7 @@ impl ReaderConsole {
                         }
                         let status=TelemetryStatus{running,unique,reads:total,rate,sample:self.tags.len(),untracked,dropped};self.rate_trend.observe(status,Instant::now());self.telemetry_status=Some(status);
                     }
-                    HostEvent::Connection{connected,endpoint:address}=>{self.confirmation_card=None;self.last_tree=None;self.tags.clear();self.inventory_running=false;self.telemetry_status=None;self.rate_trend.reset();
+                    HostEvent::Connection{connected,endpoint:address}=>{self.reader_changed(connected);self.confirmation_card=None;self.last_tree=None;self.tags.clear();self.inventory_running=false;self.telemetry_status=None;self.rate_trend.reset();
                         if self.modal.palette().is_some_and(|p|p.tag_kind().is_some()){self.modal.close();}
                         if self.sdk{self.stats=if connected{"SDK inventory idle".into()}else{"SDK disconnected".into()};}if self.sdk&&!self.composer.editor.text().is_empty(){self.draft_context_changed=true;}self.composer.parameters.connection(connected);self.hints=self.composer.parameters.annotate_hints(&self.base_hints);if self.modal.question().is_some(){self.modal.close();}if let Some(p)=self.modal.palette_mut(){p.sync_operations(&self.commands,&self.hints,&self.composer.parameters.operations);}self.composer.suggestions.invalidate_draft();self.endpoint=if connected{clean_paste(&address)}else{String::new()};}
                     HostEvent::Monitor{frames}=>self.running_monitor=frames,
@@ -892,6 +900,15 @@ impl ReaderConsole {
                         }
                         let message=block.as_ref().map_or_else(||clean_history(&text),|b|b.render(width));
                         if let Some(card)=self.confirmation_card.as_mut().filter(|c|c.ordinary()){card.set_details(&message);}
+                        if ok && self.confirmation_card.is_none(){
+                            match data.as_ref(){
+                                Some(protocol::ResultData::InventoryIntent{pending:true,..})=>
+                                    self.guidance=Some("Pending changes  |  inventory get  |  inventory validate"),
+                                _ if block.as_ref().is_some_and(|b|b.tree().is_some())=>
+                                    self.guidance=Some("F4 then t opens the parameter tree."),
+                                _=>{}
+                            }
+                        }
                         self.record_block(t,&message,color,if strong{None}else{block})?;
                         // Native scrollback received this preview before the card was drawn.
                         // Fullscreen has no native scrollback, and the centered review covers the new rows.
@@ -960,7 +977,7 @@ impl ReaderConsole {
             self.dirty=true;return Ok(false);
         }
         if matches!(&ev,Event::Key(k) if k.kind==KeyEventKind::Release){return Ok(false);}
-        if matches!(&ev,Event::Key(_)|Event::Paste(_)) && self.tip.take().is_some(){self.dirty=true;}
+        if matches!(&ev,Event::Key(_)|Event::Paste(_)) && self.copy_feedback.take().is_some(){self.dirty=true;}
         if !self.caps.mouse&&matches!(&ev,Event::Mouse(_)){return Ok(false);}
         let mut owner=self.key_owner();
         if owner==KeyOwner::Closing { return Ok(false); }
@@ -1188,7 +1205,7 @@ impl ReaderConsole {
                     match m.kind{
                         MouseEventKind::Down(MouseButton::Left)=>{
                             if let Some(message)=self.transcript.copy_at(&self.output_log,pos){
-                                self.tip=Some((Instant::now(),message));self.dirty=true;return Ok(false);
+                                self.copy_feedback=Some(message);self.dirty=true;return Ok(false);
                             }
                         },
                         MouseEventKind::ScrollUp=>{self.transcript.scroll(-3);self.dirty=true;return Ok(false);},
@@ -1353,6 +1370,7 @@ impl ReaderConsole {
                             self.record(t,if stale{"Reader context changed. Remove the old confirmation and request a fresh preview."}else{"Reader context changed; review the draft and press Enter again to execute."},Color::Cyan)?;
                             self.dirty=true;return Ok(false);
                         }
+                        self.guidance=None;
                         self.composer.remember(text.clone());
                         if self.sdk{self.confirmation_card=None;self.composer.parameters.dispatched();self.composer.suggestions.invalidate_draft();}
                         self.record(t, &format!("{}{}",grok_ui::prompt_arrow(),text),Color::White)?;
@@ -1652,8 +1670,8 @@ mod tests {
         assert!(c.pending.is_empty());
     }
     #[test]
-    fn ephemeral_tip_shares_the_activity_slot_without_moving_the_prompt(){
-        let mut c=ReaderConsole::new(false);
+    fn state_guidance_shares_the_activity_slot_without_moving_the_prompt(){
+        let mut c=ReaderConsole::new(true);
         c.session_fullscreen=true;c.ready=true;
         let a=Rect::new(0,0,100,32);
         let render=|c:&mut ReaderConsole|{
@@ -1666,8 +1684,19 @@ mod tests {
         assert!(visible);
         c.composer.put("status");
         assert_eq!(render(&mut c),(editor,false));
-        c.composer.put("");c.tip=None;
+        c.composer.put("");
+        assert!(c.prompt_tip().unwrap().contains("connect <host>"));
+        c.endpoint="reader:5084".into();c.reader_changed(true);
+        assert!(c.prompt_tip().unwrap().contains("inventory get"));
+        c.guidance=None;
         assert_eq!(render(&mut c),(editor,false));
+        c.inventory_running=true;
+        assert!(c.prompt_tip().unwrap().contains("inventory stop"));
+        c.pending.insert(7);
+        assert_eq!(c.prompt_tip(),None);
+        c.pending.clear();c.inventory_running=false;
+        c.endpoint.clear();c.reader_changed(false);
+        assert_eq!(render(&mut c),(editor,true));
     }
     #[test]
     fn fullscreen_prompt_stays_when_a_dialog_opens(){

@@ -39,8 +39,12 @@ Remaining differences include whole-table rather than rectangular mouse copy, li
 
 ## Inline table follow-up
 
-Windows Terminal, 1113 × 627, same client size as the Grok comparison. On the Impinj R420 at 192.168.40.87, reader status, inventory get and gpi list were checked without starting inventory or mutating the reader. [Startup](grid-start.png) · [Tip visible](grid-status.png) · [After six seconds](grid-idle.png) · [Inventory](grid-inventory.png) · [Four GPIO rows](grid-ports.png) · [Input replaces tip](grid-input.png).
+Historical grid captures before the state-based tip change. Windows Terminal, 1113 × 627, same client size as the Grok comparison. On the Impinj R420 at 192.168.40.87, reader status, inventory get and gpi list were checked without starting inventory or mutating the reader. [Startup](grid-start.png) · [Tip visible](grid-status.png) · [After six seconds](grid-idle.png) · [Inventory](grid-inventory.png) · [Four GPIO rows](grid-ports.png) · [Input replaces tip](grid-input.png).
 
 The transcript uses full cell borders, a compact grid for longer tables and a mouse action row underneath. The four copy targets use the retained section ID and the painted rectangle. They operate on all retained rows even if only a preview is visible. HTML exports escaped table markup as text. The [clipboard unavailable feedback](grid-feedback.png) was captured with system clipboard writes intentionally disabled. Format and hit-target tests ran locally. External paste and rich HTML clipboard interoperability are unverified. Native inline fallback remains text-only.
 
 Both Rust test configurations passed 416 tests each. The 12 non-package PTY scripts passed, including the virtual SDK run with pre-existing local expectations. The packaged PTY test passed against win-x64. Executable SHA-256 DB5D730B1D7F3913C5D3BB3CCFFCE6194B11849C0125C11EDAE370E8BAFDC78F.
+
+## State-based guidance
+
+The six-second timer was removed. Windows Terminal with the self-contained SDK package showed the [connection syntax](tips-connect.png) after eight seconds and [next commands](tips-ready.png) after nine seconds connected to 192.168.40.87. The next [status result](tips-status.png) no longer shows the connection hint. Clicking Copy HTML reached the [clipboard feedback](tips-click.png) with external clipboard writes disabled. The session was disconnected without starting inventory. Both Rust configurations passed 416 tests each and all 13 PTY scripts passed in the working tree. Package SHA-256 B61A3884B2F0CD9590519A29BE565A293FC03DFBF98BDF16E7FCCB606EF9FE2D.
