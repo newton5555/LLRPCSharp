@@ -8,11 +8,10 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-if (-not $OutputDirectory) {
-    $OutputDirectory = Join-Path $root ('artifacts\llrp-tui\win-x64-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
-}
-$OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
-if (Test-Path -LiteralPath $OutputDirectory) {
+$defaultOutput = [IO.Path]::GetFullPath((Join-Path $root 'artifacts\llrp-tui\win-x64'))
+if (-not $OutputDirectory) { $OutputDirectory = $defaultOutput }
+$OutputDirectory = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($OutputDirectory))
+if ($OutputDirectory -ne $defaultOutput -and (Test-Path -LiteralPath $OutputDirectory)) {
     throw "Output already exists: $OutputDirectory. Use a new output directory."
 }
 $parent = Split-Path $OutputDirectory -Parent
@@ -75,8 +74,8 @@ LLRPCSharp V3 TUI acceptance candidate
 Run llrp.exe to start SDK mode. No device is connected automatically.
 Run llrp.exe --sim for simulation.
 Keep the host folder with the executable.
-Use help or Ctrl+P to discover commands. F6 prepares a connection draft on the welcome screen.
-F2 expands telemetry; F5 opens the temporary RFID sample monitor; F3 opens fullscreen block details.
+Use Ctrl+P to discover commands and F1 for keyboard shortcuts.
+F2 opens the reader Dashboard. F3 expands an open block viewer.
 F4 fills one recognized parameter; monitor tag actions prepare drafts only.
 If default inventory resources conflict, inventory start previews the conflict; select Yes, continue and press Enter to apply the scoped takeover.
 Candidate for physical-reader acceptance, not a production release.
@@ -84,8 +83,33 @@ Vendor-specific completion and PCAPNG integration are deferred.
 "@ | Set-Content -LiteralPath (Join-Path $stage 'README.txt') -Encoding UTF8
     & (Join-Path $stage 'llrp.exe') --help
     if ($LASTEXITCODE -ne 0) { throw 'Launcher help failed' }
-    if (Test-Path -LiteralPath $OutputDirectory) { throw 'Output appeared during publish' }
-    Move-Item -LiteralPath $stage -Destination $OutputDirectory
+    $backup = $null
+    if ($OutputDirectory -eq $defaultOutput -and [IO.Directory]::Exists($defaultOutput)) {
+        $existing = Get-Item -LiteralPath $defaultOutput -Force
+        if ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw "Cannot replace linked directory: $defaultOutput"
+        }
+        $backup = Join-Path $parent ('.previous-' + [guid]::NewGuid().ToString('N'))
+        try {
+            [IO.Directory]::Move($defaultOutput, $backup)
+        } catch [IO.IOException] {
+            throw "Could not replace $defaultOutput. Close any llrp session using this folder and retry. $($_.Exception.Message)"
+        }
+    }
+    try {
+        [IO.Directory]::Move($stage, $OutputDirectory)
+    } catch {
+        if ($backup) { [IO.Directory]::Move($backup, $defaultOutput) }
+        throw
+    }
+    if ($backup) {
+        $resolved = (Resolve-Path -LiteralPath $backup).ProviderPath
+        if ((Split-Path $resolved -Parent) -ne (Split-Path $defaultOutput -Parent) -or
+            (Split-Path $resolved -Leaf) -notmatch '^\.previous-[0-9a-f]{32}$') {
+            throw "Unexpected backup path: $resolved"
+        }
+        Remove-Item -LiteralPath $resolved -Recurse -Force
+    }
     $bytes = (Get-ChildItem -LiteralPath $OutputDirectory -Recurse -File | Measure-Object Length -Sum).Sum
     Write-Output "PUBLISHED: $OutputDirectory"
     Write-Output "SELF_CONTAINED: $(-not $FrameworkDependent)"
