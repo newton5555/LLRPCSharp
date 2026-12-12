@@ -10,6 +10,7 @@ use unicode_width::UnicodeWidthChar;
 pub struct ConfirmationCard{
     command:String,token:String,phrase:Option<String>,started:Instant,
     approve_selected:bool,summary:String,details:String,expanded:bool,scroll:usize,
+    resources:Option<(String,String,Vec<Vec<String>>)>,
     full_review:bool,reviewed_through:usize,painted_area:Option<Rect>,
 }
 impl ConfirmationCard{
@@ -22,7 +23,7 @@ impl ConfirmationCard{
            phrase.is_some_and(|p|p.is_empty()||p.len()>512||p.chars().any(char::is_control))||command.encode_utf16().count()+80+phrase.map_or(0,|p|p.encode_utf16().count()+16)>16384{
             return None;
         }
-        let card=Self{command:command.into(),token:token.into(),phrase:phrase.map(str::to_owned),started,approve_selected:false,summary:String::new(),details:String::new(),expanded:false,scroll:0,full_review:false,reviewed_through:0,painted_area:None};
+        let card=Self{resources:None,command:command.into(),token:token.into(),phrase:phrase.map(str::to_owned),started,approve_selected:false,summary:String::new(),details:String::new(),expanded:false,scroll:0,full_review:false,reviewed_through:0,painted_area:None};
         (!card.expired()).then_some(card)
     }
     pub fn ordinary(&self)->bool{self.phrase.is_none()}
@@ -55,6 +56,18 @@ impl ConfirmationCard{
         self.details=details.replace(&self.token,"[handled by console]").chars()
             .map(|c|if c=='\n'{c}else if c.is_control(){' '}else{c}).collect();
     }
+    pub fn set_resources(&mut self,data:&crate::protocol::ResultData){
+        self.resources=data.resource_review();
+        self.invalidate_review();
+    }
+    pub fn fit(&self,screen:Rect,sizing:&mut super::modal_window::ModalSizing){
+        sizing.footer_lines=0;
+        sizing.v_margin=1;
+        if let Some(area)=super::modal_window::content_rect(screen,sizing){
+            let lines=self.body(Self::content(area).width as usize).len().min(u16::MAX as usize) as u16;
+            sizing.v_margin=(screen.height.saturating_sub(lines.saturating_add(6))/2).max(1);
+        }
+    }
     pub fn desired_height(&self)->u16{
         if self.ordinary(){if self.expanded{13}else{8}}else{7}
     }
@@ -66,6 +79,25 @@ impl ConfirmationCard{
         area.height.saturating_sub(if self.ordinary(){3}else{2}) as usize
     }
     fn body(&self,width:usize)->Vec<String>{
+        if self.expanded && self.ordinary() && width>=31 {
+            if let Some((action,message,rows))=&self.resources{
+                let heading=if action==&format!("{} takeover",self.command.replace(' ',".")){
+                    format!("{}  |  Resource takeover",self.command)
+                }else{format!("{}  |  {}",self.command,action)};
+                let mut lines=wrap_rows(&format!("{heading}\n{message}\n"),width);
+                let ascii=super::terminal_caps::TerminalCaps::detect().ascii;
+                let headers=["Resource","ID","State","Action"].map(String::from);
+                for line in super::cell_table::grid(&headers,rows,width,ascii,false){
+                    let mut text=String::new();
+                    for (x,value) in line.cells{
+                        text.push_str(&" ".repeat(x.saturating_sub(unicode_width::UnicodeWidthStr::width(text.as_str()))));
+                        text.push_str(&value);
+                    }
+                    lines.push(text);
+                }
+                return lines;
+            }
+        }
         let mut text=format!("Command: {}",self.command);
         if let Some(phrase)=&self.phrase{
             text.push_str(&format!("\nRequired phrase: {phrase}"));
@@ -79,7 +111,9 @@ impl ConfirmationCard{
                 }
             }
             text.push_str(if self.summary.is_empty(){"Review the proposed changes above before continuing."}else{&self.summary});
-            if self.expanded&&!self.details.is_empty(){text.push_str("\n--- Host preview ---\n");text.push_str(&self.details);}
+            if self.expanded&&!self.details.is_empty(){for line in self.details.lines().filter(|l|l.trim()!="Confirmation: --confirm [handled by console]"){
+                text.push('\n');text.push_str(line);
+            }}
         }
         wrap_rows(&text,width)
     }
@@ -180,7 +214,8 @@ impl ConfirmationCard{
         }
         let (yes,no)=Self::options(area);
         let allowed=self.can_approve(area);
-        let yes_text=if !allowed{"  Yes (review)"}else if self.approve_selected{"> Yes, continue"}else{"  Yes, continue"};
+        let takeover=self.resources.as_ref().is_some_and(|(a,_,rows)|a.starts_with("inventory.start")&&rows.iter().any(|r|r[3]=="Remove"));
+        let yes_text=if !allowed{"  Yes (review)"}else if takeover{if self.approve_selected{"> Remove & start"}else{"  Remove & start"}}else if self.approve_selected{"> Yes, continue"}else{"  Yes, continue"};
         let no_text=if !self.approve_selected{"> Cancel"}else{"  Cancel"};
         let selected=base.bg(theme.bg_visual).add_modifier(Modifier::BOLD);
         buf.set_string(yes.x,yes.y,format!("{yes_text:18}"),if self.approve_selected{selected}else{muted});
@@ -203,10 +238,17 @@ fn wrap_rows(text:&str,width:usize)->Vec<String>{
     for line in text.lines(){
         let mut row=String::new();
         let mut used=0;
-        for ch in line.chars(){
+        for word in line.split_inclusive(char::is_whitespace){
+            let len=unicode_width::UnicodeWidthStr::width(word.trim_end());
+            if used>0 && used+len>width && len>0{
+                rows.push(std::mem::take(&mut row));used=0;
+            }
+            for ch in word.chars(){
+            if used==width && ch.is_whitespace(){continue;}
             let n=ch.width().unwrap_or(0);
             if used+n>width&&!row.is_empty(){rows.push(std::mem::take(&mut row));used=0;}
             if n<=width{row.push(ch);used+=n;}
+        }
         }
         rows.push(row);
     }
@@ -216,6 +258,16 @@ fn wrap_rows(text:&str,width:usize)->Vec<String>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn review_preserves_scope_and_wraps_words(){
+        assert_eq!(wrap_rows("One two three",8),vec!["One two ","three"]);
+        let mut c=ConfirmationCard::new("inventory start",&"A".repeat(64),None,Instant::now()).unwrap().with_full_review(true);
+        c.resources=Some(("inventory.start takeover".into(),"Keep unrelated resources".into(),
+            vec![["ROSpec","14150","Disabled","Remove"].map(String::from).to_vec(),
+                 ["AccessSpec","7","Disabled","Related, not owned"].map(String::from).to_vec()]));
+        let text=c.body(75).join("\n");
+        assert!(text.contains("Keep unrelated resources")&&text.contains("14150")&&text.contains("Related, not owned"));
+        assert!(!c.approve_selected);
+    }
     #[test]fn details_scroll_never_approves_and_redacts_token(){
         use crossterm::event::KeyEvent;
         let key=|code|Event::Key(KeyEvent::new(code,KeyModifiers::NONE));

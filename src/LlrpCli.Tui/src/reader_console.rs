@@ -244,7 +244,7 @@ impl ReaderConsole {
         let nav=if self.caps.ascii{"Up/Down nav"}else{"\u{2191}/\u{2193} nav"};
         let hovered=self.dialog_close_hovered;
         if self.confirmation_card.as_ref().is_some_and(|c|c.ordinary()){
-            ("Review required",String::new(),grok_ui::modal_window::ModalSizing::wide(),hovered)
+            ("Confirm operation",String::new(),grok_ui::modal_window::ModalSizing::wide(),hovered)
         }else if let Some(p)=self.modal.palette(){
             (p.modal_title(),p.modal_footer().to_owned(),grok_ui::modal_window::ModalSizing::commands(),hovered)
         }else if self.modal.question().is_some(){
@@ -428,12 +428,12 @@ impl ReaderConsole {
                 self.render_agent(buf,screen);
                 self.hit=FrameHitAreas::default();
                 let sizing=grok_ui::modal_window::ModalSizing{
-                    width_pct:0.64,max_width:120,min_width:area.width.saturating_sub(4).min(64),
+                    width_pct:0.78,max_width:120,min_width:area.width.saturating_sub(4).min(64),
                     v_margin:(area.height/12).min(area.height.saturating_sub(15)/2),
-                    h_pad:if area.width<50{1}else{2},v_pad:0,footer_lines:1,
+                    h_pad:if area.width<50{1}else{2},v_pad:0,footer_lines:u16::from(!self.live_monitor.as_ref().unwrap().tags_open()),
                 };
                 let Some(frame)=grok_ui::modal_window::render(buf,area,&self.theme,"Dashboard",
-                    "Tab switch | d Diagnostics | Esc close",sizing,false) else{
+                    self.live_monitor.as_ref().unwrap().footer(),sizing,false) else{
                     Paragraph::new("Resize terminal | Esc close").render(area,buf);return None;
                 };
                 self.hit.dialog_close=Some(frame.close);
@@ -531,7 +531,10 @@ impl ReaderConsole {
         let info=if !self.sdk{"SIM | no device access".to_owned()}else if self.endpoint.is_empty(){"SDK | disconnected".to_owned()}else{format!("SDK | {}",self.endpoint)};
         // The shortcut line is painted before the popup. Predict the content rect
         // so a fitted dialog is not announced as "resize" on the same frame.
-        let dialog_spec=dialog.then(||self.dialog_spec());
+        let mut dialog_spec=dialog.then(||self.dialog_spec());
+        if let (Some(card),Some((_,_,sizing,_)))=(self.confirmation_card.as_ref().filter(|c|c.ordinary()),dialog_spec.as_mut()){
+            card.fit(screen,sizing);
+        }
         if let Some((_,_,sizing,_))=dialog_spec.as_ref(){
             self.hit.aux=grok_ui::modal_window::content_rect(screen,sizing).unwrap_or_default();
         }
@@ -899,7 +902,7 @@ impl ReaderConsole {
                             b.sanitize(hidden_token.as_deref());
                         }
                         let message=block.as_ref().map_or_else(||clean_history(&text),|b|b.render(width));
-                        if let Some(card)=self.confirmation_card.as_mut().filter(|c|c.ordinary()){card.set_details(&message);}
+                        if let Some(card)=self.confirmation_card.as_mut().filter(|c|c.ordinary()){card.set_details(&message);if let Some(d)=data.as_ref(){card.set_resources(d);}}
                         if ok && self.confirmation_card.is_none(){
                             match data.as_ref(){
                                 Some(protocol::ResultData::InventoryIntent{pending:true,..})=>
@@ -997,18 +1000,21 @@ impl ReaderConsole {
                     &&self.hit.dialog_close.is_some_and(|r|r.contains((m.column,m.row).into()))=>MonitorAction::Close,
                 Event::Mouse(m) if usable=>{
                     match m.kind{
-                        MouseEventKind::Down(MouseButton::Left)=>self.live_monitor.as_mut().unwrap().click_tab(self.hit.output,m.column,m.row),
-                        MouseEventKind::ScrollUp=>self.live_monitor.as_mut().unwrap().diagnostic_scroll(-3),
-                        MouseEventKind::ScrollDown=>self.live_monitor.as_mut().unwrap().diagnostic_scroll(3),
-                        _=>{},
+                        MouseEventKind::Down(MouseButton::Left)=>self.live_monitor.as_mut().unwrap().click(self.hit.output,m.column,m.row),
+                        MouseEventKind::ScrollUp=>{self.live_monitor.as_mut().unwrap().scroll(-3,&self.tags);MonitorAction::Stay},
+                        MouseEventKind::ScrollDown=>{self.live_monitor.as_mut().unwrap().scroll(3,&self.tags);MonitorAction::Stay},
+                        _=>MonitorAction::Stay,
                     }
-                    MonitorAction::Stay
                 },
                 _=>MonitorAction::Stay,
             };
             match action{
                 MonitorAction::Stay=>{},
                 MonitorAction::Close=>self.leave_fullscreen(t)?,
+                MonitorAction::Export(text)=>{
+                    let copied=grok_ui::block_viewer::copy_system(&text);
+                    self.live_monitor.as_mut().unwrap().notice(if copied{"Filtered sample copied"}else{"System clipboard unavailable"});
+                },
                 MonitorAction::Copy(epc)=>{
                     let copied=grok_ui::block_viewer::copy_system(&epc);
                     self.live_monitor.as_mut().unwrap().notice(if copied{"EPC copied to clipboard"}else{"System clipboard unavailable; EPC not copied"});
@@ -1313,6 +1319,11 @@ impl ReaderConsole {
                 match self.composer.key(k,&self.commands,&self.hints,top){
                     Outcome::Submit(text)=>{
                         if !self.ready{self.composer.put(&text);self.dirty=true;return Ok(false);}
+                        // Some terminals deliver pasted table rows as independent Enter events.
+                        if text.trim_start().starts_with(['|','│','┃','┌','├','└']){
+                            self.record(t,"Table row ignored. Paste a command to run it.",Color::Yellow)?;
+                            self.dirty=true;return Ok(false);
+                        }
                         if text.encode_utf16().count()>MAX_COMMAND_CHARS || text.chars().any(char::is_control){
                             self.composer.put(&text);
                             self.record(t,"Command too long or contains control characters; draft retained.",Color::Red)?;

@@ -72,7 +72,7 @@ try:
     pty.write("\x1bOQ")
     expect_ready(transcript,"Overview",30,100)
     pty.write("\t")
-    expect_ready(transcript,"Tags | live sample",30,100)
+    expect_ready(transcript,"Live sample",30,100)
     expect("300833B2DDD9014000000000")
     expect("RSSI")
     pty.write("\x1b")

@@ -33,6 +33,9 @@ def run(disabled):
     def key(s):pty.write(s);time.sleep(.3)
     try:
         expect_ready(transcript,"SIM inventory idle")
+        if not disabled:
+            key("| Max antennas | 4 |\r")
+            expect_ready(transcript,"Table row ignored")
         key("inventory start\r")
         expect("SIM inventory started")
         expect_ready(transcript,"EPCs tracked")
@@ -43,8 +46,8 @@ def run(disabled):
         if disabled:
             expect_ready(transcript,"Dashboard unavailable")
         else:
-            expect("Tags | live sample",n)
-            expect_ready(transcript,"retained sample only")
+            expect("Live sample",n)
+            expect_ready(transcript,"sampled /")
             expect_ready(transcript,"300833B2DDD9014000000000")
             time.sleep(1.2)
             expect_ready(transcript,"Rate trend (")
@@ -67,6 +70,9 @@ def run(disabled):
             expect_ready(transcript,"Tag operations require connected SDK mode")
             # Input is exclusive: Enter cannot dispatch the parked draft.
             key("\r")
+            expect_ready(transcript,"Tag details")
+            key("\x1b")
+            expect_ready(transcript,"Live sample")
             key("atus")
             assert not shown(transcript()[n:], "SIMULATED host | Reader status")
             pty.setwinsize(4,16)

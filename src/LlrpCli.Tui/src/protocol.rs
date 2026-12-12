@@ -402,6 +402,17 @@ impl ResultData{
             _=>None,
         }
     }
+    #[cfg(feature="grok-inline")]
+    pub fn resource_review(&self)->Option<(String,String,Vec<Vec<String>>)>{
+        let Self::ScopedClear{preview:p}=self else{return None};
+        let mut rows=Vec::new();
+        for (items,action) in [(&p.resources,"Remove"),(&p.related,"Related, not owned")]{
+            for r in items{
+                rows.push(vec![r.resource_type.clone(),r.id.to_string(),r.state.clone(),action.into()]);
+            }
+        }
+        Some((p.action.clone(),p.message.clone(),rows))
+    }
     pub fn confirmation_summary(&self)->String{
         match self{
             Self::ScopedClear{preview:p}=>{
