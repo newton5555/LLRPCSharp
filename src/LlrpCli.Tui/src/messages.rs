@@ -1,5 +1,7 @@
 //! Stable presentation keys. Format strings are checked by Rust in both languages.
 macro_rules! msg {
+    (CompactLoss,$u:expr,$d:expr) => {if crate::locale::chinese(){format!("漏记 {} 丢弃 {}",$u,$d)}else{format!("loss U{} D{}",$u,$d)}};
+    (MonitorActive) => {if crate::locale::chinese(){"诊断中"}else{"diagnostic"}};
     (OtherResources,$count:expr) => {if crate::locale::chinese(){format!("另有 {} 项，详见预览",$count)}else{format!("+{} more (see preview)",$count)}};
     (ResourceDelete,$resource:expr,$id:expr,$outcome:expr) => {if crate::locale::chinese(){format!("删除 {} {} · {}",$resource,$id,$outcome)}else{format!("{} {} delete: {}",$resource,$id,$outcome)}};
     (InvalidUsage) => {if crate::locale::chinese(){"请检查命令参数和用法"}else{"Check command arguments and usage"}};

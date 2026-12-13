@@ -1,12 +1,13 @@
 """Exercise the complete inventory projection on a disposable loopback reader."""
-import json, queue, socket, subprocess, tempfile, threading, time
+import argparse, json, queue, socket, subprocess, tempfile, threading, time
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
 VIRTUAL=ROOT/"src/LlrpVirtualDevice.Cli/bin/Debug/net10.0/LlrpVirtualDevice.Cli.dll"
 HOST=ROOT/"src/LlrpCli.Host/bin/Debug/net10.0/LlrpCli.Host.dll"
-def run(tmp,port,version):
-    host=subprocess.Popen(["dotnet",str(HOST),"--sdk"],cwd=tmp,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,encoding="utf8")
+def run(tmp,port,version,capacity=False):
+    program=[str(ROOT/"artifacts/llrp-tui/win-x64/host/LlrpCli.Host.exe")] if capacity else ["dotnet",str(HOST)]
+    host=subprocess.Popen([*program,"--sdk"],cwd=tmp,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,encoding="utf8")
     events=queue.Queue()
     def collect():
         for line in host.stdout:
@@ -96,17 +97,40 @@ def run(tmp,port,version):
         assert len(rows)==n>48
         frames=drain()
         report=next(f for f in frames if f["messageType"]==61 and f["direction"]=="RX")
-        fields=decode(report["hex"])
-        assert any("TagReportData" in f["path"] for f in fields),[f["path"] for f in fields[:10]]
+        if report["length"]<=4096:
+            fields=decode(report["hex"])
+            assert any("TagReportData" in f["path"] for f in fields),[f["path"] for f in fields[:10]]
+        else:
+            assert capacity and not decode(report["hex"]), "A truncated frame must not decode"
         assert not capture("stop")["active"]
         time.sleep(.24)
         assert not drain()
         assert capture("start")["active"]
-        time.sleep(.45)
+        if capacity:
+            # Cross the tracking boundary with the public inventory command still running.
+            checkpoint=0
+            deadline=time.monotonic()+120
+            while True:
+                event=events.get(timeout=max(0,deadline-time.monotonic()))
+                if event["type"]!="inventory":
+                    continue
+                assert event["unique"]<=10000 and len(event["tags"])<=32
+                if event["unique"]>=checkpoint:
+                    print(version,"progress",event["unique"],"dropped",event["dropped"],flush=True)
+                    checkpoint=event["unique"]+1500
+                if event["unique"]==10000 and event["untracked"]>0:
+                    print(version,"tracked",event["unique"],"untracked reads",event["untracked"],
+                          "dropped",event["dropped"],flush=True)
+                    assert event["dropped"]==0
+                    break
+        else:
+            time.sleep(.45)
         command(3,"inventory stop")
         _,end,count,delta=cut(epoch,rev)
         rows.update(delta)
         assert end>rev and len(rows)==count
+        if capacity:
+            assert count==10000 and set(rows).issubset({f"{i:024d}" for i in range(1,10033)})
         assert cut(epoch,0)==(epoch,end,count,rows)
         assert cut(epoch,end)==(epoch,end,count,{})
         stopped=drain()
@@ -124,6 +148,9 @@ def run(tmp,port,version):
         host.wait()
 
 if __name__=="__main__":
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--capacity",action="store_true",help="Use the published Host and 10,032 loopback EPCs")
+    args=parser.parse_args()
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0))
         port=sock.getsockname()[1]
@@ -132,8 +159,8 @@ if __name__=="__main__":
             source=Path(tmp)/"fixture.json"
             source.write_text(json.dumps(dict(schemaVersion=1,id="stress",tags=[
                 dict(epc=f"{i:024d}",tid=f"E2003412{i:016d}",peakRssi=-43,antennaId=1,channelIndex=1,userMemory=[0]*4)
-                for i in range(1,1025)])))
-            device=subprocess.Popen(["dotnet",str(VIRTUAL),"run","--llrp",version,"--listen","127.0.0.1","--port",str(port),"--data-source",str(source),"--max-tags-per-round","64","--interval-ms","100","--count","0"],cwd=tmp,stdout=subprocess.PIPE,text=True,encoding="utf8")
+                for i in range(1,10033 if args.capacity else 1025)])))
+            device=subprocess.Popen(["dotnet",str(VIRTUAL),"run","--llrp",version,"--listen","127.0.0.1","--port",str(port),"--data-source",str(source),"--max-tags-per-round","512" if args.capacity else "64","--interval-ms","100","--count","0"],cwd=tmp,stdout=subprocess.PIPE,text=True,encoding="utf8")
             try:
                 if not any("listening on" in line and str(port) in line for line in device.stdout):
                     raise RuntimeError("virtual reader unavailable")
@@ -141,7 +168,7 @@ if __name__=="__main__":
                     for _ in device.stdout:
                         pass
                 threading.Thread(target=drain,daemon=True).start()
-                run(Path(tmp),port,version)
+                run(Path(tmp),port,version,args.capacity)
             finally:
                 device.kill()
                 device.wait()

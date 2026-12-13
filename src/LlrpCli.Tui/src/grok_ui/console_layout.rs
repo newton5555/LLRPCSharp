@@ -153,12 +153,15 @@ impl TelemetryStatus{
 /// Preserve the first (most important) groups instead of slicing an arbitrary long status string.
 pub fn status_text(base:&str,sdk:bool,telemetry:Option<TelemetryStatus>,endpoint:&str,frames:bool,diagnostic:bool,width:usize)->String{
     let mut groups=Vec::<String>::new();
+    let mut monitor_index=1;
     if let Some(t)=telemetry{
         groups.push(format!("{} | {}",if sdk{"SDK"}else{"SIM"},if t.running{msg!(Run)}else{msg!(Stop)}));
         if t.warning(){
             let long=msg!(LossCounts,t.untracked,t.dropped);
-            let short=format!("loss U{} D{}",t.untracked,t.dropped);
+            let short=msg!(CompactLoss,t.untracked,t.dropped);
             let current=groups[0].width()+3;
+            if current+msg!(Loss).width()>width{return truncate_str(msg!(Loss),width);}
+            monitor_index=2;
             groups.push(if current+long.width()<=width{long}else if current+short.width()<=width{short}else{msg!(Loss).into()});
         }
         groups.push(msg!(Tracked,t.unique));
@@ -166,18 +169,11 @@ pub fn status_text(base:&str,sdk:bool,telemetry:Option<TelemetryStatus>,endpoint
         groups.push(format!("{}/s",t.rate));
         if t.sample>0{groups.push(msg!(Sample,t.sample));}
     }else{groups.push(base.to_owned());}
-    if frames{groups.insert(1,msg!(FrameOn).into());}
-    if diagnostic{groups.insert(1,"diagnostic".into());}
+    // Insert observers after the mandatory state and any loss warning. Translated
+    // labels are never parsed to rediscover the role of a group.
+    if frames{groups.insert(monitor_index,msg!(FrameOn).into());}
+    if diagnostic{groups.insert(monitor_index,msg!(MonitorActive).into());}
     if !endpoint.is_empty(){groups.push(endpoint.to_owned());}
-    // For the very narrow case retain a warning even if state cannot fit beside it.
-    if telemetry.is_some_and(TelemetryStatus::warning)&&width<"SDK | running | DATA LOSS".width(){
-        return truncate_str(msg!(Loss),width);
-    }
-    // Keep warning ahead of optional monitor labels on narrow displays.
-    if telemetry.is_some_and(TelemetryStatus::warning){
-        let index=groups.iter().position(|s|s.starts_with("untracked")||s.starts_with("loss U")||s==msg!(Loss)).unwrap();
-        let warning=groups.remove(index);groups.insert(1,warning);
-    }
     let mut out=String::new();
     for group in groups{
         if out.is_empty(){out=truncate_str(&group,width);continue;}

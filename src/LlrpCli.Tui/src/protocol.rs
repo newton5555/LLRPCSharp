@@ -676,6 +676,16 @@ fn catalog_replay(){
     // This ignored, isolated replay is run in a dedicated test process.
     for language in [crate::locale::Language::English,crate::locale::Language::Chinese]{
       crate::locale::initialize(Some(language));
+      // Exercise translated loss labels in this isolated process. Language is global.
+      for (untracked,dropped) in [(32,0),(0,8),(32,8)]{
+          let status=crate::TelemetryStatus{running:true,unique:10000,reads:120000,rate:32,sample:32,untracked,dropped};
+          for width in 12..=180{
+              let text=crate::grok_ui::console_layout::status_text("",true,Some(status),"host",true,true,width);
+              assert!(unicode_width::UnicodeWidthStr::width(text.as_str())<=width);
+              assert!(text.contains(msg!(Loss)) || text.contains(&msg!(CompactLoss,untracked,dropped))
+                  || text.contains(&msg!(LossCounts,untracked,dropped)), "{width}: {text}");
+          }
+      }
       let mut count=0;
       for line in input.lines(){
         let HostEvent::Result{data,text,..}=serde_json::from_str(line).unwrap() else{panic!()};
