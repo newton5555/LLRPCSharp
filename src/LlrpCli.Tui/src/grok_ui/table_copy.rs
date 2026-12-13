@@ -15,7 +15,7 @@ impl Format {
                 }
                 html+"</table>"
             };
-            return publish(text,&html_clipboard(&markup));
+            return publish(text,Some(&html_clipboard(&markup)));
         }
         super::block_viewer::copy_system(text)
     }
@@ -78,8 +78,15 @@ fn html_clipboard(table:&str)->String{
     format!("{}{prefix}{table}{suffix}",head(start,end+suffix.len(),first,end))
 }
 
+#[cfg(any(windows,test))]
+fn unicode_text(text:&str)->Vec<u8>{
+    // CF_UNICODETEXT is terminated UTF-16LE. A byte order mark would become data.
+    text.encode_utf16().chain(std::iter::once(0)).flat_map(u16::to_le_bytes).collect()
+}
+
 #[cfg(windows)]
-fn publish(text:&str,html:&str)->bool{
+pub(crate) fn publish(text:&str,html:Option<&str>)->bool{
+    if cfg!(test)||std::env::var_os("LLRP_TUI_NO_SYSTEM_CLIPBOARD").is_some()||text.contains('\0'){return false;}
     use winapi::um::{winbase::*,wincon::GetConsoleWindow,winuser::*};
     use std::{iter::once,ptr};
     fn allocate(bytes:&[u8])->winapi::shared::minwindef::HGLOBAL{
@@ -96,21 +103,21 @@ fn publish(text:&str,html:&str)->bool{
         }
     }
     let name:Vec<_>="HTML Format".encode_utf16().chain(once(0)).collect();
-    let plain:Vec<_>=text.encode_utf16().chain(once(0)).flat_map(u16::to_le_bytes).collect();
-    let rich:Vec<_>=html.bytes().chain(once(0)).collect();
-    // SAFETY: allocate both formats before clearing. Only successful SetClipboardData
+    let plain=unicode_text(text);
+    let rich=html.map(|markup|markup.bytes().chain(once(0)).collect::<Vec<_>>());
+    // SAFETY: allocate requested formats before clearing. Only successful SetClipboardData
     // calls transfer ownership to Windows. Close exactly once after a successful open.
     unsafe{
         let owner=GetConsoleWindow();
-        let fmt=RegisterClipboardFormatW(name.as_ptr());
+        let fmt=if rich.is_some(){RegisterClipboardFormatW(name.as_ptr())}else{CF_UNICODETEXT};
         if owner.is_null()||fmt==0{return false;}
         let a=allocate(&plain);
-        let b=allocate(&rich);
+        let b=rich.as_deref().map_or(ptr::null_mut(),allocate);
         let mut plain_ok=false;
-        let mut rich_ok=false;
-        if !a.is_null()&&!b.is_null()&&OpenClipboard(owner)!=0{
+        let mut rich_ok=rich.is_none();
+        if !a.is_null()&&(rich.is_none()||!b.is_null())&&OpenClipboard(owner)!=0{
             if EmptyClipboard()!=0{
-                rich_ok=!SetClipboardData(fmt,b).is_null();
+                if rich.is_some(){rich_ok=!SetClipboardData(fmt,b).is_null();}
                 plain_ok=!SetClipboardData(CF_UNICODETEXT,a).is_null();
             }
             CloseClipboard();
@@ -124,6 +131,15 @@ fn publish(text:&str,html:&str)->bool{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn plain_clipboard_preserves_exact_utf16_without_injecting_a_prefix(){
+        for text in ["0000ABCD","EPC,读取次数\r\n0001,2","| EPC |","标签🧪",""]{
+            let bytes=unicode_text(text);
+            let mut units=bytes.chunks_exact(2).map(|b|u16::from_le_bytes([b[0],b[1]])).collect::<Vec<_>>();
+            assert_eq!(units.pop(),Some(0));
+            assert_eq!(String::from_utf16(&units).unwrap(),text);
+        }
+    }
     #[test]
     fn html_fragment_offsets_include_mixed_width_text(){
         let payload=html_clipboard("<table><tr><td>标签001</td></tr></table>");

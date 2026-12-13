@@ -255,7 +255,7 @@ impl BlockViewer{
                 else if let Some(i)=self.table_index(){self.copy_menu=Some(i);}
                 else if let Some(bytes)=self.section().and_then(|i|self.semantic.as_ref()?.hex_at(i)){
                     let dest=if copy_system(&bytes){"clipboard"}else{msg!(Internal)};
-                    self.status=Some(format!("Hex | {} bytes | {dest}",bytes.len()/2));
+                    self.status=Some(msg!(HexCopy,bytes.len()/2,dest));
                     *self.capture.0.borrow_mut()=Some(bytes);
                 }
                 else{self.status=Some(msg!(CopyRow).into());}
@@ -413,15 +413,7 @@ impl BlockViewer{
 // Explicit user copy action only; no clipboard access during startup or automated tests.
 #[cfg(windows)]
 pub(crate) fn copy_system(text:&str)->bool{
-    use std::{io::Write,process::{Command,Stdio}};
-    if cfg!(test)||std::env::var_os("LLRP_TUI_NO_SYSTEM_CLIPBOARD").is_some(){return false;}
-    let Some(root)=std::env::var_os("SystemRoot") else{return false;};
-    let path=std::path::PathBuf::from(root).join("System32").join("clip.exe");
-    let Ok(mut child)=Command::new(path).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()else{return false;};
-    let bytes:Vec<u8>=std::iter::once(0xfeffu16).chain(text.encode_utf16()).flat_map(u16::to_le_bytes).collect();
-    let written=child.stdin.take().is_some_and(|mut pipe|pipe.write_all(&bytes).is_ok());
-    let exited=child.wait().is_ok_and(|s|s.success());
-    written&&exited
+    super::table_copy::publish(text,None)
 }
 #[cfg(not(windows))]
 pub(crate) fn copy_system(_text:&str)->bool{false}
