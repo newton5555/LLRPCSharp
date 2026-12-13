@@ -114,6 +114,12 @@ pub fn parameter(kind:&str)->&str{
 }
 
 /// Typed IPC state codes only. Never translate arbitrary field values or reader text.
+pub fn access_risk(code:&str)->&str{
+    if !chinese(){return code;}
+    match code{
+        "Review"=>"需复核","Strong"=>"强授权","Direct"=>"直接操作",_=>code,
+    }
+}
 pub fn state(code:&str)->&str{
     if !chinese(){return code;}
     match code{

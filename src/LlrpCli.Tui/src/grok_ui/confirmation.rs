@@ -60,7 +60,7 @@ impl ConfirmationCard{
     pub fn set_resources(&mut self,data:&crate::protocol::ResultData){
         self.removes_before_start=data.removes_before_start();
         use crate::protocol::ResultData::*;
-        if self.ordinary() && matches!(data,ScopedClear{..}|TagMutation{..}|GpioMutation{..}|ResourceDeletion{..}|ConfigurationMutation{..}){
+        if self.ordinary() && matches!(data,ScopedClear{..}|EmbeddedAccess{..}|TagMutation{..}|GpioMutation{..}|ResourceDeletion{..}|ConfigurationMutation{..}){
             let mut block=data.output_block();
             block.sanitize(Some(&self.token));
             self.review=Some(block);
@@ -347,6 +347,30 @@ mod tests{
         let card=ConfirmationCard::new("gpo set 1 on",&token,None,Instant::now()).unwrap();
         let (text,cursor)=card.prepare().unwrap();
         assert_eq!(text,format!("gpo set 1 on --confirm {token}"));assert_eq!(cursor,text.len());
+    }
+    #[test]fn embedded_preview_distinguishes_wildcard_scope_and_retains_strong_authorization(){
+        let token="B".repeat(64);
+        for phrase in [None,Some("AUTHORIZE TEST")]{
+            let data:crate::protocol::ResultData=serde_json::from_value(serde_json::json!({
+                "kind":"embedded_access","preview":{"action":"accessspec.add","confirmation":token,
+                "risk":if phrase.is_some(){"Strong"}else{"Review"},"authorization":phrase,
+                "message":"Check every target","resources":[{"id":17,"target":0,"risk":"Review",
+                "operations":["C1G2Write","C1G2Write"]}]}
+            })).unwrap();
+            let mut c=ConfirmationCard::new("accessspec draft add",&token,phrase,Instant::now()).unwrap().with_full_review(true);
+            c.set_resources(&data);
+            assert!(!c.approve_selected&&!c.removes_before_start);
+            if let Some(phrase)=phrase{
+                assert!(c.review.is_none());
+                let raw=data.output_block().render(100);
+                assert!(raw.contains(&format!("--authorize \"{phrase}\" --confirm {token}")));
+            }else{
+                let body=c.body(110).join("\n");
+                assert!(body.contains(msg!(AllRospecs))&&body.contains("Check every target"));
+                assert_eq!(body.matches("C1G2Write").count(),2);
+                assert!(!body.contains(&token));
+            }
+        }
     }
     #[test]fn strong_requires_manual_phrase(){
         let token="A".repeat(64);

@@ -292,6 +292,11 @@ macro_rules! msg {
     (HighLevel) => {if crate::locale::chinese(){"高电平"}else{"High"}};
     (RemoveResource) => {if crate::locale::chinese(){"移除"}else{"Remove"}};
     (RelatedOnly) => {if crate::locale::chinese(){"关联，非本会话所有"}else{"Related, not owned"}};
+    (AccessReview) => {if crate::locale::chinese(){"嵌入式标签访问预览"}else{"Embedded access preview"}};
+    (AccessRisk) => {if crate::locale::chinese(){"风险"}else{"Risk"}};
+    (AllRospecs) => {if crate::locale::chinese(){"0（所有适用的 ROSpec）"}else{"0 (all eligible ROSpecs)"}};
+    (UnspecifiedOp) => {if crate::locale::chinese(){"未列出操作"}else{"No operations listed"}};
+    (AccessOpLimit) => {if crate::locale::chinese(){"操作列表可能不完整，每个 AccessSpec 最多展示 128 项。"}else{"Operation lists may be incomplete. Up to 128 operations per AccessSpec."}};
     (Action) => { if crate::locale::chinese(){"操作"}else{"Action"} };
     (Command, $($arg:tt)*) => { if crate::locale::chinese(){format!("命令 {}", $($arg)*)}else{format!("Command: {}", $($arg)*)} };
     (ReviewHint) => { if crate::locale::chinese(){"继续前请复核以上变更。"}else{"Review the proposed changes above before continuing."} };

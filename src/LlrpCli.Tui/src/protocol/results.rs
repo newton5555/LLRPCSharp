@@ -514,6 +514,21 @@ impl ResultData {
                 b.table(&[msg!(Resource),"ID",msg!(State),msg!(Action)],rows);
                 b.preserve_original(self.status_text());
             },
+            Self::EmbeddedAccess{preview:p} if p.authorization.is_none()=>{
+                b.styled(Role::Heading,format!("{} | {} | {}",msg!(AccessReview),p.action,msg!(Risk,crate::locale::access_risk(&p.risk))));
+                b.styled(Role::Warning,review("embedded",&p.message));
+                if p.resources.iter().any(|r|r.operations.len()>=128){
+                    b.styled(Role::Warning,msg!(AccessOpLimit));
+                }
+                let rows=p.resources.iter().map(|r|{
+                    let target=if r.target==0{msg!(AllRospecs).to_owned()}else{r.target.to_string()};
+                    let ops=if r.operations.is_empty(){msg!(UnspecifiedOp).to_owned()}else{r.operations.join(", ")};
+                    vec![r.id.to_string(),target,crate::locale::access_risk(&r.risk).into(),ops]
+                }).collect();
+                // Keep the Host's review order and retain repeated OpSpecs.
+                b.table(&["AccessSpec","ROSpec",msg!(AccessRisk),msg!(Operation)],rows);
+                b.preserve_original(self.status_text());
+            },
             // Retain verbatim authorization, scope, payload and risk for review.
             Self::EmbeddedAccess{..}|
             Self::BulkDeletion{..}|Self::TagMutation{..}=>{

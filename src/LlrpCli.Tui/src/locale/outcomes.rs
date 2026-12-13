@@ -46,7 +46,7 @@ pub(crate) fn review(key:&str,original:&str)->String {
         "managed"=>"受管或保留资源的控制权可能失效。",
         "delete"=>"请核对目标及关联的 AccessSpec，设备可能级联删除资源。",
         "bulk"=>"将删除全部标准 ROSpec 和 AccessSpec，包括其他会话的资源。",
-        "embedded"=>"请核对计划中的标签访问操作。",
+        "embedded"=>"嵌入的访问操作可能重复执行或作用于多个匹配标签。请核对所有目标资源及操作后再确认。",
         "clear"=>"请核对将要清理的资源范围。",
         _=>return original.to_owned(),
     };

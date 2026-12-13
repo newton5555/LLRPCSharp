@@ -761,6 +761,9 @@ fn catalog_replay(){
             let plain=block.render(width);
             let (rows,indices)=block.indexed_detail(width);
             assert_eq!(rows.len(),indices.len());
+            if width==64 && matches!(data.as_ref(),Some(ResultData::EmbeddedAccess{..})){
+                assert!(block.detail_rows(44).iter().any(|row|row.text.contains("C1G2Write")));
+            }
             if width==180 && crate::locale::chinese(){
                 let visible=rows.iter().map(|r|r.text.as_str()).collect::<Vec<_>>().join("\n");
                 let expected=match data.as_ref(){
@@ -772,6 +775,16 @@ fn catalog_replay(){
                     Some(ResultData::TagMutation{mutation:m}) if m.action=="review" && m.outcome=="reviewed"=>{
                         assert!(!visible.contains(msg!(RequestedAnt)));
                         "没有待复核的标签操作"
+                    },
+                    Some(ResultData::EmbeddedAccess{preview:p}) if p.authorization.is_none()=>{
+                        for label in ["AccessSpec","ROSpec","需复核","重复执行"]{
+                            assert!(visible.contains(label),"{label} missing in {visible}");
+                        }
+                        for r in &p.resources{
+                            assert!(visible.contains(&r.id.to_string())&&visible.contains(&r.target.to_string()));
+                            assert!(r.operations.iter().all(|op|visible.contains(op)));
+                        }
+                        "嵌入式标签访问预览"
                     },
                     Some(ResultData::ConfigurationMutation{outcome,..}) if outcome=="unchanged"=>"未发送写入请求",
                     Some(ResultData::GpioPorts{direction,..}) if direction=="input"=>"GPIO 输入端口",

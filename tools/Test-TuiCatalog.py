@@ -90,6 +90,9 @@ accessspec delete 701
 rospec delete 700
 resources review
 resources delete-all
+rospec add --id 710 --yes
+accessspec draft edit replace accessspec.AccessCommand.AccessCommandOpSpecItems.0 hex:01560011000100000000C0000000011234
+accessspec draft add
 reader disconnect
 exit"""
 
@@ -131,6 +134,10 @@ def run(tmp,port):
                     assert "Nothing removed" in event["text"]
                 out.write(json.dumps(event)+"\n")
                 data=event.get("data") or {}
+                if cmd=="accessspec draft add":
+                    assert data["kind"]=="embedded_access" and data["preview"]["risk"]=="Review"
+                    resource=data["preview"]["resources"][0]
+                    assert resource["id"]==711 and resource["target"]==710 and "C1G2Write" in resource["operations"]
                 preview="review" if '"confirmation": "' in json.dumps(data) else "-"
                 print(path,event["code"],data.get("kind","text"),preview,flush=True)
                 if event["code"]!="ok":
