@@ -55,7 +55,7 @@ impl ReaderConsole {
             self.record(t,msg!(ThemeStartup),Color::Cyan)?;
             self.dirty=true;return Ok(false);
         }
-        if text=="/commands"{self.modal.open(Modal::Palette(Palette::catalog(&self.commands,&self.hints,&self.composer.parameters.operations)),&mut self.composer);self.dirty=true;return Ok(false);}
+        if text=="/commands"{self.modal.open(Modal::Palette(Palette::catalog(&self.commands,&self.hints,&self.composer.parameters.operations,!self.sdk)),&mut self.composer);self.dirty=true;return Ok(false);}
         if text=="/dashboard"{self.open_monitor(t,false)?;return Ok(false);}
         if text=="/diagnostics"{self.open_observation(t,LiveMonitor::new_diagnostics())?;return Ok(false);}
         if text=="/confirm"{

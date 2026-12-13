@@ -2,41 +2,6 @@
 use super::*;
 
 impl ReaderConsole {
-    fn localized_result(&self,key:&str,raw:&str,version:Option<&str>)->Option<result_layout::OutputBlock>{
-        let mut block=result_layout::OutputBlock::default();
-        match key{
-            "help"=>{
-                let rows=self.composer.parameters.operations.iter().map(|op|{
-                    vec![op.path.clone(),self.hints.get(&op.path).cloned().unwrap_or_default()]
-                }).collect();
-                block.table(&["命令","用法与说明"],rows);
-                block.preview_end=Some(block.sections.len());
-                let parameters=self.composer.parameters.operations.iter().flat_map(|op|{
-                    op.parameters.iter().map(move |p|vec![op.path.clone(),p.name.clone(),
-                        crate::locale::parameters::hint(&op.path,p),p.choices.join(" | ")])
-                }).collect::<Vec<_>>();
-                if !parameters.is_empty(){
-                    block.styled(result_layout::Role::Heading,"命令参数");
-                    block.table(&["命令","参数","说明","候选值"],parameters);
-                }
-            },
-            "reader.connect"|"reader.reconnect"=>{
-                let version=match version{
-                    Some("Version101")=>"1.0.1",Some("Version11")=>"1.1",Some("Version20")=>"2.0",
-                    Some(v)=>v,None=>return None,
-                };
-                block.text(format!("已连接读卡器 {} | LLRP {version}",self.endpoint));
-            },
-            "inventory.clear.empty"=>block.text("本会话没有持有的盘点部署，未删除任何资源。可使用 inventory start 检查默认资源冲突。"),
-            "reader.disconnect"=>block.text("SDK 已断开连接"),
-            "inventory.stop"=>block.text("已停止盘点"),
-            "exit"=>block.text("SDK 会话已关闭"),
-            _=>return None,
-        }
-        block.preserve_original(raw.into());
-        Some(block)
-    }
-
     pub(super) fn apply_host_event(&mut self,event:HostEvent,t:&mut Term)->Result<bool>{
         // Passive updates must never dismiss an observer and expose the draft to its keys.
         let passive=matches!(&event,HostEvent::DecodedView(_)|HostEvent::Capture(_)|HostEvent::TagView(_)|HostEvent::Inventory{..}|HostEvent::Frame{..}|HostEvent::Monitor{..})
@@ -59,10 +24,11 @@ impl ReaderConsole {
                 self.commands.push("/language".into());
                 self.base_hints.insert("/language".into(),"Switch language and save preference [zh-CN|en-US]".into());
                 self.ready=true;
+                self.composer.parameters.simulated=simulated;
                 self.composer.parameters.operations=operations.unwrap_or_default();
                 self.hints=self.composer.parameters.annotate_hints(&self.base_hints);
                 self.stats=if self.sdk {msg!(SdkIdle)} else {msg!(SimIdle)}.to_string();
-                if self.modal.question().is_some(){self.modal.close();}if let Some(p)=self.modal.palette_mut(){p.sync_operations(&self.commands,&self.hints,&self.composer.parameters.operations);}
+                if self.modal.question().is_some(){self.modal.close();}if let Some(p)=self.modal.palette_mut(){p.sync_operations(&self.commands,&self.hints,&self.composer.parameters.operations,!self.sdk);}
             }
             HostEvent::DecodedView(view)=>{
                 if let Some(m)=self.live_monitor.as_mut(){m.receive_decoded(view);}
@@ -88,7 +54,7 @@ impl ReaderConsole {
             HostEvent::Connection{connected,endpoint:address}=>{if self.capture.active{self.diagnostic_log.push_event("SDK",if connected{"Connected"}else{msg!(Offline)});}
                 self.reader_changed(connected);self.confirmation_card=None;self.last_tree=None;self.inventory=Default::default();
                 if self.modal.palette().is_some_and(|p|p.tag_kind().is_some()){self.modal.close();}
-                if self.sdk{self.stats=if connected{msg!(SdkIdle).into()}else{msg!(SdkOff).into()};}if self.sdk&&!self.composer.editor.text().is_empty(){self.draft_context_changed=true;}self.composer.parameters.connection(connected);self.hints=self.composer.parameters.annotate_hints(&self.base_hints);if self.modal.question().is_some(){self.modal.close();}if let Some(p)=self.modal.palette_mut(){p.sync_operations(&self.commands,&self.hints,&self.composer.parameters.operations);}self.composer.suggestions.invalidate_draft();self.endpoint=if connected{clean_paste(&address)}else{String::new()};}
+                if self.sdk{self.stats=if connected{msg!(SdkIdle).into()}else{msg!(SdkOff).into()};}if self.sdk&&!self.composer.editor.text().is_empty(){self.draft_context_changed=true;}self.composer.parameters.connection(connected);self.hints=self.composer.parameters.annotate_hints(&self.base_hints);if self.modal.question().is_some(){self.modal.close();}if let Some(p)=self.modal.palette_mut(){p.sync_operations(&self.commands,&self.hints,&self.composer.parameters.operations,!self.sdk);}self.composer.suggestions.invalidate_draft();self.endpoint=if connected{clean_paste(&address)}else{String::new()};}
             HostEvent::Monitor{frames}=>self.running_monitor=frames,
             HostEvent::Started{id,text,cancellable}=>{
                 if !self.pending.contains(&id){return Err("Unmatched host start".into());}
@@ -97,11 +63,11 @@ impl ReaderConsole {
                 }else{
                     self.diagnostic=Some(id);
                     self.diagnostic_log.push_event("Host",&clean_history(&text));
-                    let mut a=Activity::new(id,"diagnostic".into(),false);a.host_started(cancellable);self.activity=Some(a);
-                    self.record(t,&text,Color::Cyan)?;
+                    let mut a=Activity::new(id,if crate::locale::chinese(){"模拟诊断"}else{"diagnostic"}.into(),false);a.host_started(cancellable);self.activity=Some(a);
+                    self.record(t,if crate::locale::chinese(){crate::locale::simulation_message("sim.diagnose.started").unwrap_or(&text)}else{&text},Color::Cyan)?;
                 }
             }
-            HostEvent::Result{id,code,text,data,message_id,protocol_version}=>{
+            HostEvent::Result{id,code,text,data,message_id,protocol_version,simulated_frame}=>{
                 if !self.pending.remove(&id){return Err("Unmatched or duplicate host result".into());}
                 if self.diagnostic==Some(id){
                     self.diagnostic_log.push_event("Host",&clean_history(&text));self.diagnostic=None;
@@ -138,7 +104,9 @@ impl ReaderConsole {
                 let width=t.size()?.width as usize;
                 let outcome=activity::Outcome::from_result(&code,data.as_ref().is_some_and(|d|d.confirmation().is_some()));
                 let text=if crate::locale::chinese()&&!ok{
-                    if code==ResultCode::InvalidCommand{
+                    if let Some(label)=message_id.as_deref().filter(|_|!self.sdk).and_then(crate::locale::simulation_message){
+                        format!("{label}\n{text}")
+                    }else if code==ResultCode::InvalidCommand{
                         let hint=finished.as_ref().and_then(|a|self.composer.parameters.command_path(&a.command))
                             .and_then(|path|self.hints.get(path));
                         match hint{
@@ -151,9 +119,12 @@ impl ReaderConsole {
                     }
                 }else{text};
                 let mut block=data.as_ref().map(|d|d.output_block());
-                if crate::locale::chinese()&&ok&&data.is_none(){
-                    if let Some(key)=message_id.as_deref(){
-                        block=self.localized_result(key,&text,protocol_version.as_deref());
+                if ok&&data.is_none(){
+                    if let Some(frame)=simulated_frame.filter(|_|!self.sdk){
+                        block=Some(frame.block(&text));
+                    }else if let Some(key)=message_id.as_deref(){
+                        block=protocol::catalog_result(key,&text,protocol_version.as_deref(),&self.endpoint,
+                            &self.commands,&self.hints,&self.composer.parameters);
                     }
                 }
                 if let Some(b)=block.as_mut(){

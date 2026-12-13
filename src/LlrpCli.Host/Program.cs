@@ -84,11 +84,11 @@ async Task DiagnoseAsync(long id, CancellationTokenSource cancellation)
     try
     {
         await Task.Delay(TimeSpan.FromSeconds(10), cancellation.Token);
-        Send(HostProtocol.Result(id, "ok", "SIM diagnostic completed"));
+        Send(HostProtocol.Result(id, "ok", "SIM diagnostic completed", messageId: "sim.diagnose.completed"));
     }
     catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
     {
-        Send(HostProtocol.Result(id, "cancelled", "SIM diagnostic cancelled"));
+        Send(HostProtocol.Result(id, "cancelled", "SIM diagnostic cancelled", messageId: "sim.diagnose.cancelled"));
     }
     finally
     {
@@ -126,6 +126,7 @@ try
                 string text;
                 var code = "ok";
                 HostProtocol.StatusData? data = null;
+                string? simulatedPayload = null;
                 switch (command)
                 {
                     case "help": text = string.Join("\n", hints.Select(pair => $"{pair.Key} - {pair.Value}")); break;
@@ -140,7 +141,8 @@ try
                     case "monitor frames": frames = true; MonitorState(); text = "SIM frame stream enabled"; break;
                     case "monitor none": frames = false; MonitorState(); text = "SIM frame stream disabled"; break;
                     case "frames":
-                        text = "SIM FRAME DETAIL\n  Message: KEEPALIVE\n  Direction: RX\n  Payload: " + string.Join(" ", Enumerable.Repeat("AA55", 40)) + "\n  END FRAME DETAIL";
+                        simulatedPayload = string.Join(" ", Enumerable.Repeat("AA55", 40));
+                        text = "SIM FRAME DETAIL\n  Message: KEEPALIVE\n  Direction: RX\n  Payload: " + simulatedPayload + "\n  END FRAME DETAIL";
                         break;
                     case "diagnose":
                         if (diagnosticCancellation is not null)
@@ -157,7 +159,13 @@ try
                     case "exit": text = "SIM session closed"; break;
                     default: text = "Unknown simulation command; use help"; code = "invalid_command"; break;
                 }
-                Send(HostProtocol.Result(id, code, text, data));
+                // Only known simulation paths become presentation keys. Never echo
+                // an invalid command (which may contain arguments) into a key.
+                var messageId = code == "invalid_command" ? "sim.invalid" :
+                    code == "busy" ? "sim.diagnose.busy" : "sim." + command.Replace(' ', '.');
+                if (simulatedPayload is null) { Send(HostProtocol.Result(id, code, text, data, messageId)); }
+                else { Send(new { type = "result", id, code, text, data, messageId,
+                    simulatedFrame = new { name = "KEEPALIVE", direction = "RX", payload = simulatedPayload.Replace(" ", "") } }); }
             }
             if (command == "exit") { break; }
         }

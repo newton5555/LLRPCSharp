@@ -45,7 +45,8 @@ def run(sdk):
             send(malformed)
             receive("protocol_error")
         send({"id":2,"command":"unknown"})
-        result(2,"invalid_command")
+        invalid=result(2,"invalid_command")
+        if not sdk:assert invalid["messageId"]=="sim.invalid"
         print("PASS: malformed and repeated IDs rejected; next valid request succeeds",flush=True)
         if sdk:
             send({"id":3,"command":"inventory start"})
@@ -54,10 +55,10 @@ def run(sdk):
             send({"id":3,"command":"diagnose"})
             assert receive("started",3)["cancellable"]
             send({"id":4,"command":"diagnose"})
-            result(4,"busy")
+            assert result(4,"busy")["messageId"]=="sim.diagnose.busy"
             send({"cancel":999})
             send({"cancel":3})
-            result(3,"cancelled")
+            assert result(3,"cancelled")["messageId"]=="sim.diagnose.cancelled"
             send({"id":5,"command":"status"})
             assert result(5,"ok")["data"]["inventory"]=="stopped"
             print("PASS: busy, mismatched cancel, matching cancel, continued session",flush=True)

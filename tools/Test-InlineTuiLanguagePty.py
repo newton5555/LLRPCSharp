@@ -7,8 +7,9 @@ from inline_tui_test_screen import sdk_launch_args, expect_ready
 ROOT=Path(__file__).resolve().parents[1]
 LAUNCH=sdk_launch_args()
 
-def session(args,steps):
-    proc=PtyProcess.spawn([*LAUNCH,*args],cwd=str(ROOT),dimensions=(32,120))
+def session(args,steps,sim=False):
+    launch=["--sim" if sim and arg=="--sdk" else arg for arg in LAUNCH]
+    proc=PtyProcess.spawn([*launch,*args],cwd=str(ROOT),dimensions=(32,120))
     chunks=[]
     def drain():
         try:
@@ -52,4 +53,12 @@ with tempfile.TemporaryDirectory() as tmp:
     session(["--lang","en-US"],[("","SDK inventory idle")])
     session([],[("","SDK 盘点空闲"),("/language\r","Language saved: English")])
     assert (Path(tmp)/"language").read_text()=="en-US"
+    session(["--lang","zh-CN"],[("","SIM 盘点空闲"),("help\r","查看模拟会话状态"),
+            ("\x10","搜索"),("模拟报文详情","frames"),("\x1b","Ctrl+P 命令"),
+            ("frames\r","模拟数据"),("","0000  AA 55"),("monitor frames\r","模拟报文流已开启"),
+            ("monitor none\r","模拟报文流已关闭"),("inventory start\r","模拟盘点已开始"),
+            ("inventory stop\r","模拟盘点已停止"),("diagnose\r","模拟诊断已开始"),
+            ("\x03","模拟诊断已取消"),("unknown\r","无法识别模拟命令"),
+            ("/language en-US\r","Language saved: English"),("help\r","List simulation commands"),
+            ("frames\r","Simulated payload")],sim=True)
     print("PASS: runtime language, command search, preference and startup override")

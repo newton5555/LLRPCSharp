@@ -20,6 +20,7 @@ pub struct Palette{
     filtered:Vec<usize>,
     tag_mode:Option<TagDraftKind>,
     tracked_available:bool,
+    simulated:bool,
 }
 pub enum Outcome{Stay,Close,Choose(String)}
 // Adapt the grouped list used by Grok's command/shortcut pickers. The
@@ -37,8 +38,11 @@ fn group(command:&str)->usize{
         _=>7,
     }
 }
-fn command_label(command:&str)->String{
+fn command_label(command:&str,simulated:bool)->String{
     if crate::locale::chinese(){
+        if simulated{
+            if let Some(label)=crate::locale::simulation_description(command){return label.into();}
+        }
         if let Some(label)=crate::locale::description(command){return label.into();}
     }
     match command{
@@ -72,8 +76,9 @@ fn config()->PickerConfig<'static>{
         header_note:None,action_keys:&[],disable_search:false,compact_bottom_bar:true,search_only_on_slash:false,vim_normal_first:false}
 }
 impl Palette{
-    pub fn catalog(commands:&[String],hints:&BTreeMap<String,String>,ops:&[crate::protocol::CommandMetadata])->Self{
+    pub fn catalog(commands:&[String],hints:&BTreeMap<String,String>,ops:&[crate::protocol::CommandMetadata],simulated:bool)->Self{
         let mut p=Self::new(commands,hints);
+        p.simulated=simulated;
         // Preserve SIM and legacy entries when no canonical path was advertised.
         for op in ops{
             if !commands.contains(&op.path){continue;}
@@ -104,11 +109,11 @@ impl Palette{
         entries.retain(|e|seen.insert(e.command.clone()));
         entries.sort_by_key(|e|group(&e.command));
         let filtered=(0..entries.len()).collect();
-        Self{state:PickerState::input_active(),entries,filtered,tag_mode:None,tracked_available:false}
+        Self{state:PickerState::input_active(),entries,filtered,tag_mode:None,tracked_available:false,simulated:false}
     }
     pub fn tags(entries:Vec<Entry>,kind:TagDraftKind,tracked_available:bool)->Self{
         let filtered=(0..entries.len()).collect();
-        Self{state:PickerState::input_active(),entries,filtered,tag_mode:Some(kind),tracked_available}
+        Self{state:PickerState::input_active(),entries,filtered,tag_mode:Some(kind),tracked_available,simulated:false}
     }
     pub fn can_open_tracked(&self)->bool{
         self.tracked_available&&crate::inventory_view::valid_epc_filter(self.state.query())
@@ -119,12 +124,13 @@ impl Palette{
     }
     #[cfg(test)]
     pub fn sync_catalog(&mut self,commands:&[String],hints:&BTreeMap<String,String>){
-        self.sync_operations(commands,hints,&[]);
+        self.sync_operations(commands,hints,&[],false);
     }
-    pub fn sync_operations(&mut self,commands:&[String],hints:&BTreeMap<String,String>,ops:&[crate::protocol::CommandMetadata]){
+    pub fn sync_operations(&mut self,commands:&[String],hints:&BTreeMap<String,String>,ops:&[crate::protocol::CommandMetadata],simulated:bool){
         if self.tag_mode.is_some(){return;}
         let selected=self.selected_command().map(str::to_owned);
-        self.entries=Self::catalog(commands,hints,ops).entries;
+        self.simulated=simulated;
+        self.entries=Self::catalog(commands,hints,ops,simulated).entries;
         self.refresh();
         if let Some(command)=selected.filter(|_|!self.entries.iter().any(|e|e.command==self.state.query())){
             if let Some(i)=self.filtered.iter().position(|&i|self.entries[i].command==command){self.state.selected=i;}
@@ -150,7 +156,7 @@ impl Palette{
         pattern.reparse(0,query,CaseMatching::Smart,Normalization::Smart,false);
         let mut scores=Vec::new();
         for (i,e) in self.entries.iter().enumerate(){
-            let hay=format!("{} {} {} {}",e.command,e.description,command_label(&e.command),groups()[group(&e.command)]);
+            let hay=format!("{} {} {} {}",e.command,e.description,command_label(&e.command,self.simulated),groups()[group(&e.command)]);
             let text=Utf32String::from(hay.as_str());
             if let Some(score)=pattern.score(std::slice::from_ref(&text),&mut matcher){scores.push((i,score));}
         }
@@ -260,7 +266,7 @@ impl Palette{
                     let base=theme.primary().bg(theme.bg_base);
                     buf.set_style(rect,base);
                     let key=truncate_str(&e.command,(width as usize/2).max(1));
-                    let label=truncate_str(&command_label(&e.command),(width as usize).saturating_sub(key.width()+5));
+                    let label=truncate_str(&command_label(&e.command,self.simulated),(width as usize).saturating_sub(key.width()+5));
                     let marker=if super::terminal_caps::TerminalCaps::detect().ascii{"* "}else{"\u{25c6} "};
                     buf.set_stringn(rect.x+1,y,format!("{marker}{label}"),width.saturating_sub(1) as usize,base);
                     buf.set_string(rect.right().saturating_sub(key.width() as u16+1),y,key,theme.muted());
@@ -344,7 +350,7 @@ mod tests{
     }
     #[test]fn advertised_alias_is_searchable_without_a_duplicate_row(){
         let ops=serde_json::from_str::<Vec<crate::protocol::CommandMetadata>>(r#"[{"path":"reader capabilities","aliases":["caps"],"requiresConnection":true}]"#).unwrap();
-        let mut p=Palette::catalog(&["caps".into(),"reader capabilities".into()],&BTreeMap::new(),&ops);
+        let mut p=Palette::catalog(&["caps".into(),"reader capabilities".into()],&BTreeMap::new(),&ops,false);
         assert_eq!(p.entries.iter().filter(|e|!e.command.starts_with('/')).count(),1);
         for c in "caps".chars(){p.handle(&key(KeyCode::Char(c)));}
         assert_eq!(p.selected_command(),Some("reader capabilities"));

@@ -27,7 +27,7 @@ pub fn switch(language:Language)->bool{
 mod commands;
 pub(crate) mod parameters;
 pub(crate) mod outcomes;
-pub use commands::description;
+pub use commands::{description,simulation_description,simulation_message};
 #[derive(Clone,Copy,Debug)]
 pub enum Key{LatestResult,Property,Value,OverviewTab,TagsTab,Unknown,Yes,No,None,CallerPlan,OrdinarySettings,InventoryStatus,PendingChanges,PendingChangesLabel,Operation,ResourceMode,Observation,ForeignResources,AppliedGraph,ObservedState,SessionState,Completed,DroppedReports,SessionMode,SessionRospec,CurrentIntent,AppliedIntent,NotInitialized,Tag,Success,Failed,Error,ReadTruncated,Target,Bank,Word,Count,RequestedAntenna,Antenna,WordsReturned,WordsShown,ReadData,Valid,Population,ReportEvery,Priority,Current,Applied,Unverified,AdvancedParameters}
 pub fn tr(key:Key)->&'static str{text_for(current(),key)}

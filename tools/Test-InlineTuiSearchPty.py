@@ -27,7 +27,9 @@ def expect(needle,after=0,timeout=8):
 try:
     expect_ready(transcript,"SIM inventory idle")
     pty.write("frames\r")
-    expect("END FRAME DETAIL")
+    expect("Simulated payload")
+    expect("0000  AA 55")
+    expect("0048  AA 55")
     pty.write("\t")
     expect("scrollback (snapshot)")
     pty.write("\x06")

@@ -1,4 +1,6 @@
 //! Typed v2 NDJSON boundary. No SDK or terminal rendering dependencies.
+mod catalog;
+pub(crate) use catalog::catalog_result;
 mod presentation;
 mod results;
 use serde::Deserialize;
@@ -15,6 +17,7 @@ pub enum ResultCode{Ok,Cancelled,Busy,InvalidCommand,Failed}
 #[serde(rename_all="camelCase")]
 pub struct CommandMetadata{
     pub path:String,pub aliases:Vec<String>,pub requires_connection:bool,
+    #[serde(default)] pub usage:String,
     #[serde(default)] pub risk_policy:String,
     #[serde(default)] pub parameters:Vec<ParameterMetadata>,
 }
@@ -406,6 +409,21 @@ impl ResultData{
 
 }
 #[derive(Debug,Deserialize)]
+pub struct SimulatedFrame{pub name:String,pub direction:String,pub payload:String}
+impl SimulatedFrame{
+    pub fn block(&self,raw:&str)->crate::result_layout::OutputBlock{
+        use crate::result_layout::{OutputBlock,Role};
+        let mut b=OutputBlock::default();
+        let zh=crate::locale::chinese();
+        b.styled(Role::Heading,if zh{"模拟报文详情"}else{"Simulated frame detail"});
+        b.properties(vec![vec![if zh{"消息"}else{"Message"}.into(),self.name.clone()],vec![if zh{"方向"}else{"Direction"}.into(),self.direction.clone()]]);
+        b.styled(Role::Heading,if zh{"模拟数据"}else{"Simulated payload"});
+        presentation::hex(&mut b,&self.payload);
+        b.preserve_original(raw.to_owned());
+        b
+    }
+}
+#[derive(Debug,Deserialize)]
 #[serde(tag="type",rename_all="snake_case")]
 pub enum HostEvent{
     Hello{#[serde(default,rename="wireCapture")] wire_capture:bool,protocol:u32,simulated:bool,commands:Vec<String>,hints:BTreeMap<String,String>,#[serde(default)] operations:Option<Vec<CommandMetadata>>},
@@ -418,7 +436,7 @@ pub enum HostEvent{
     Connection{connected:bool,endpoint:String},
     Monitor{frames:bool},
     Started{id:u64,text:String,cancellable:bool},
-    Result{id:u64,code:ResultCode,text:String,data:Option<ResultData>,#[serde(default,rename="messageId")]message_id:Option<String>,#[serde(default,rename="protocolVersion")]protocol_version:Option<String>},
+    Result{id:u64,code:ResultCode,text:String,data:Option<ResultData>,#[serde(default,rename="simulatedFrame")]simulated_frame:Option<SimulatedFrame>,#[serde(default,rename="messageId")]message_id:Option<String>,#[serde(default,rename="protocolVersion")]protocol_version:Option<String>},
     Notice{text:String},
     Frame{text:String},
     Error{text:String},
@@ -674,8 +692,9 @@ mod tests{
 fn catalog_replay(){
     let input=std::fs::read_to_string(std::env::var("LLRP_TUI_REPLAY").unwrap()).unwrap();
     let hello=std::path::PathBuf::from(std::env::var("LLRP_TUI_REPLAY").unwrap()).with_file_name("hello.json");
-    let HostEvent::Hello{operations:Some(ops),..}=serde_json::from_slice(&std::fs::read(hello).unwrap()).unwrap() else{panic!("missing Host operations")};
+    let HostEvent::Hello{operations:Some(ops),commands,hints,..}=serde_json::from_slice(&std::fs::read(hello).unwrap()).unwrap() else{panic!("missing Host operations")};
     for op in &ops{
+        assert!(!op.usage.is_empty(),"missing syntax {}",op.path);
         assert!(crate::locale::description(&op.path).is_some(),"missing command {}",op.path);
         for p in &op.parameters{
             assert!(crate::locale::parameters::description(&op.path,&p.name).is_some(),"missing {} {}",op.path,p.name);
@@ -692,6 +711,18 @@ fn catalog_replay(){
                   assert!(hint.contains(crate::locale::parameters::description(&op.path,&p.name).unwrap()));
               }else{
                   assert!(hint.starts_with(&p.kind));
+              }
+          }
+      }
+      let mut catalog=crate::parameter_completion::ParameterCompletion::default();
+      catalog.operations=ops.clone();
+      let localized=catalog.annotate_hints(&hints);
+      for op in &ops{
+          for path in std::iter::once(&op.path).chain(op.aliases.iter()){
+              let hint=&localized[path];
+              assert!(hint.contains(&op.usage),"missing usage for {path}");
+              if crate::locale::chinese(){
+                  assert!(hint.contains(crate::locale::description(&op.path).unwrap()));
               }
           }
       }
@@ -739,10 +770,17 @@ fn catalog_replay(){
       }
       let mut count=0;
       for line in input.lines(){
-        let HostEvent::Result{data,text,..}=serde_json::from_str(line).unwrap() else{panic!()};
+        let HostEvent::Result{data,text,message_id,..}=serde_json::from_str(line).unwrap() else{panic!()};
         let mut block=crate::result_layout::OutputBlock::default();
         let token=data.as_ref().and_then(|d|d.confirmation()).map(|c|c.0);
-        if let Some(d)=data.as_ref(){block=d.output_block();}else{block.text(text);}
+        if let Some(d)=data.as_ref(){block=d.output_block();}
+        else if message_id.as_deref()==Some("help"){
+            block=catalog_result("help",&text,None,"",&commands,&localized,&catalog).unwrap();
+            let sizes=block.sections.iter().filter_map(|s|match s{
+                crate::result_layout::Section::Table{rows,..}=>Some(rows.len()),_=>None
+            }).collect::<Vec<_>>();
+            assert_eq!(sizes,[ops.len(),ops.iter().map(|op|op.parameters.len()).sum::<usize>()]);
+        }else{block.text(text);}
         if let Some(d @ ResultData::GpioPorts{direction,ports,..})=data.as_ref(){
             if direction=="output"{
                 let mut completion=crate::parameter_completion::ParameterCompletion::default();

@@ -92,3 +92,34 @@ pub fn description(path:&str)->Option<&'static str>{
         _=>return None,
     })
 }
+
+pub fn simulation_description(path:&str)->Option<&'static str>{
+    Some(match path{
+        "help"=>"查看模拟命令帮助",
+        "status"=>"查看模拟会话状态",
+        "inventory start"=>"开始模拟盘点",
+        "inventory stop"=>"停止模拟盘点",
+        "monitor frames"=>"开启模拟报文流",
+        "monitor none"=>"关闭模拟报文流",
+        "frames"=>"查看模拟报文详情",
+        "diagnose"=>"运行可取消的模拟诊断",
+        "exit"=>"退出模拟会话",
+        _=>return None,
+    })
+}
+
+pub fn simulation_message(id:&str)->Option<&'static str>{
+    Some(match id{
+        "sim.inventory.start"=>"模拟盘点已开始",
+        "sim.inventory.stop"=>"模拟盘点已停止",
+        "sim.monitor.frames"=>"模拟报文流已开启",
+        "sim.monitor.none"=>"模拟报文流已关闭",
+        "sim.diagnose.started"=>"模拟诊断已开始",
+        "sim.diagnose.completed"=>"模拟诊断已完成",
+        "sim.diagnose.cancelled"=>"模拟诊断已取消",
+        "sim.diagnose.busy"=>"模拟诊断正在运行",
+        "sim.invalid"=>"无法识别模拟命令，请用 help 查看命令列表",
+        "sim.exit"=>"模拟会话已关闭",
+        _=>return None,
+    })
+}

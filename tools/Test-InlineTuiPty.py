@@ -116,9 +116,9 @@ try:
     pty.setwinsize(24, 70)
     time.sleep(0.2)
     pty.write("frames\r")
-    expect("SIM FRAME DETAIL")
-    expect("Message: KEEPALIVE")
-    expect("END FRAME DETAIL")
+    expect("Simulated payload")
+    expect("0000  AA 55")
+    expect("0048  AA 55")
     pty.write("diagnose\r")
     expect("SIM diagnostic started")
     # Ctrl+C cancels diagnostic first, leaving inventory and monitoring active.

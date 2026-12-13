@@ -7,6 +7,7 @@ pub const CANDIDATE_LIMIT:usize=128;
 #[derive(Default)]
 pub struct ParameterCompletion{
     pub operations:Vec<CommandMetadata>,
+    pub simulated:bool,
     connected:bool,
     cache:BTreeMap<String,(Instant,Vec<String>)>,
 }
@@ -28,7 +29,9 @@ impl ParameterCompletion{
         let mut hints=base.clone();
         if crate::locale::chinese(){
             for (path,hint) in &mut hints{
-                if path.starts_with('/') {if let Some(zh)=crate::locale::description(path){*hint=zh.into();}}
+                let label=if path.starts_with('/'){crate::locale::description(path)}
+                    else if self.simulated{crate::locale::simulation_description(path)}else{None};
+                if let Some(zh)=label{*hint=zh.into();}
             }
         }
         for op in &self.operations{
@@ -38,7 +41,8 @@ impl ParameterCompletion{
                 if let Some(hint)=hints.get_mut(path){
                     if crate::locale::chinese(){
                         if let Some(zh)=crate::locale::description(&op.path){
-                            *hint=hint.split_once("; ").map_or_else(||zh.into(),|(usage,_)|format!("{usage} · {zh}"));
+                            let usage=if op.usage.is_empty(){hint.split_once("; ").map(|(usage,_)|usage)}else{Some(op.usage.as_str())};
+                            *hint=usage.map_or_else(||zh.into(),|syntax|format!("{syntax} · {zh}"));
                         }
                     }
                     *hint=format!("{}{}{}",if unavailable{msg!(ConnectFirst)}else{""},risk,hint);

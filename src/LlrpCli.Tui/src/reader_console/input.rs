@@ -277,7 +277,7 @@ impl ReaderConsole {
         let global=shortcuts::global_for(k,!self.modal.active()&&self.composer.editor.text().is_empty(),self.modal.output().is_some(),owner.overlay());
         if let Some(action)=global{
             match action{
-                Global::Palette=>{self.modal.open(Modal::Palette(Palette::catalog(&self.commands,&self.hints,&self.composer.parameters.operations)),&mut self.composer);},
+                Global::Palette=>{self.modal.open(Modal::Palette(Palette::catalog(&self.commands,&self.hints,&self.composer.parameters.operations,!self.sdk)),&mut self.composer);},
                 Global::Help=>{self.modal.open(Modal::Help(Default::default()),&mut self.composer);},
                 _=>{}
             }

@@ -28,13 +28,16 @@ def expect(needle,after=0,timeout=8):
 try:
     expect_ready(transcript,"SIM inventory idle")
     pty.write("frames\r")
-    expect("END FRAME DETAIL")
+    expect("Simulated payload")
+    expect("0000  AA 55")
+    expect("0048  AA 55")
     pty.write("\t")
     expect("scrollback (snapshot)")
     checkpoint=len(transcript())
     pty.write("\r")
     expect("Block viewer",after=checkpoint)
-    # Viewer should contain the complete five-line response, not just the selected last line.
+    # The original native block must still be available behind the hex projection.
+    expect("END FRAME DETAIL",after=checkpoint)
     pty.write("g")
     time.sleep(.2)
     # The suite sets LLRP_TUI_NO_SYSTEM_CLIPBOARD=1 before spawn.
