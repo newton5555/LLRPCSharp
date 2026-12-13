@@ -6,11 +6,10 @@ import subprocess
 import threading
 import time
 from winpty import PtyProcess
-from inline_tui_test_screen import expect_ready, shown, shown_since, visible_text
+from inline_tui_test_screen import sdk_launch_args, expect_ready, shown, shown_since, visible_text
 
 ROOT=Path(__file__).resolve().parents[1]
-EXE=ROOT/"src/LlrpCli.Tui/target/debug/llrp-tui.exe"
-DLL=ROOT/"src/LlrpCli.Host/bin/Debug/net10.0/LlrpCli.Host.dll"
+LAUNCH=sdk_launch_args()
 VIRTUAL=ROOT/"src/LlrpVirtualDevice.Cli/bin/Debug/net10.0/LlrpVirtualDevice.Cli.dll"
 EPC="300833B2DDD901400000CAFE"
 with socket.socket() as sock:
@@ -87,7 +86,7 @@ try:
             break
         if device.poll() is not None:
             raise RuntimeError("Virtual reader failed")
-    pty=PtyProcess.spawn([str(EXE),str(DLL),"--sdk"],cwd=str(ROOT),dimensions=(32,120))
+    pty=PtyProcess.spawn([*LAUNCH,"--lang","en-US"],cwd=str(ROOT),dimensions=(32,120))
     threading.Thread(target=drain,daemon=True).start()
     expect("SDK, connect explicitly")
     expect_ready(transcript,"SDK inventory idle")
@@ -235,6 +234,36 @@ try:
     expect_ready(transcript,"SDK inventory started")
     expect_ready(transcript,"EPCs tracked")
     assert "EPC (sample)" not in visible_text(transcript(),32,120)
+    # Drive the actual observer in the UI. No reader commands while in the viewer.
+    pty.write("/diagnostics\r")
+    expect_ready(transcript,"c start capture")
+    pty.write("c")
+    expect_ready(transcript,"remains on after Esc")
+    expect_ready(transcript,"type=61")
+    pty.write("\x1b")
+    time.sleep(.35)
+    pty.write("/diagnostics\r")
+    expect_ready(transcript,"remains on after Esc")
+    pty.write("c")
+    expect_ready(transcript,"c start  ·  x clear")
+    pty.write("/")
+    expect_ready(transcript,"Enter apply")
+    pty.write("rx type=61\r")
+    expect_ready(transcript,"filter: rx type=61")
+    expect_ready(transcript,"type=61 ID=")
+    pty.write("\r")
+    expect_ready(transcript,"t fields/hex")
+    expect_ready(transcript,"0000  ")
+    pty.write("t")
+    expect_ready(transcript,"TagReportData")
+    pty.write("\x1b")
+    expect_ready(transcript,"type=61 ID=")
+    pty.write("x")
+    expect_ready(transcript,"No matching events")
+    expect_ready(transcript,"0 retained lines")
+    pty.write("\x1b")
+    time.sleep(.35)
+    print("PASS: live inventory capture, reopen, stop, filter, hex, decoded fields and clear",flush=True)
     pty.write("\x1bOQ")
     expect_ready(transcript,"Overview")
     pty.write("\t")

@@ -2,14 +2,13 @@
 from pathlib import Path
 import os, tempfile, threading, time
 from winpty import PtyProcess
-from inline_tui_test_screen import expect_ready
+from inline_tui_test_screen import sdk_launch_args, expect_ready
 
 ROOT=Path(__file__).resolve().parents[1]
-EXE=ROOT/"src/LlrpCli.Tui/target/debug/llrp-tui.exe"
-DLL=ROOT/"src/LlrpCli.Host/bin/Debug/net10.0/LlrpCli.Host.dll"
+LAUNCH=sdk_launch_args()
 
 def session(args,steps):
-    proc=PtyProcess.spawn([str(EXE),"--sdk","--host",str(DLL),*args],cwd=str(ROOT),dimensions=(32,120))
+    proc=PtyProcess.spawn([*LAUNCH,*args],cwd=str(ROOT),dimensions=(32,120))
     chunks=[]
     def drain():
         try:

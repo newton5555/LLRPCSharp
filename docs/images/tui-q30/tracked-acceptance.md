@@ -151,3 +151,18 @@ The win-x64 package totals 91,286,023 bytes. llrp.exe SHA-256 is B3D0415FA30D5D0
 
 - Self-contained win-x64, 91,330,055 bytes, llrp.exe SHA-256 42338E571723D35F0745022C7E738734BF358D104FCBF889CE7C2CCD5480B16F. Both Rust configurations passed 440 tests, including repeated operations, ROSpec 0 and verbatim strong authorization. Catalog replay checked 88 Host responses at four widths in English and Chinese. Connection integration passed before the final label adjustment. Relocated package lifecycle passed after it.
 - Windows Terminal, disposable loopback reader 1.0.1. AccessSpec draft 711 targeted disabled ROSpec 710. Verified [ordinary review](zh-embedded-review.png) and [744 × 502](zh-embedded-small.png) with C1G2Write visible in one cell and Cancel selected. [After Esc](zh-embedded-cancel.png) the list reported zero AccessSpecs with observation state unknown. No authorization, activation or tag write was submitted in the screenshot run.
+
+## Packaged ConPTY observation
+
+Tested the self-contained win-x64 llrp.exe SHA-256 42338E571723D35F0745022C7E738734BF358D104FCBF889CE7C2CCD5480B16F. The SDK and language scripts now accept --package and start llrp.exe without a Host override. Commands used from the repository root were
+
+```powershell
+$env:TERM='xterm-256color'
+$env:LLRP_TUI_NO_SYSTEM_CLIPBOARD='1'
+python -X utf8 tools/Test-InlineTuiLanguagePty.py --package artifacts/llrp-tui/win-x64
+python -X utf8 tools/Test-InlineTuiSdkPty.py --package artifacts/llrp-tui/win-x64
+```
+
+- Both scripts exited successfully. The SDK test uses only a disposable loopback reader. During active inventory the UI started capture, left and reopened Diagnostics, stopped capture and filtered RX type 61. It displayed offset 0000 and decoded TagReportData, cleared to zero retained events, then opened Dashboard and selected the known EPC. Inventory subsequently restarted and stopped. No external reader was used for this load test.
+- Test-TuiReadOnlyPty.py takes an explicit IPv4 address and optional --port. It uses an isolated preference directory. The loopback run observed request ID 4 and an 18-byte response. The Impinj R420 at 192.168.40.87 returned a 283-byte response to GET_ROSPECS ID 5. Verified the paired request and response, M_Success, Esc filter restoration, retained data and zero dropped, evicted and queued counters after switching from Chinese to English. Cleared the log, disconnected and exited. No RF inventory, configuration, tag operations or resource changes were requested on the physical device.
+- Debug rerun on the same source passed both Rust configurations (440 each) and all 15 interaction scripts, including the extended live Diagnostics UI path. The isolated catalog replay is reported separately above.

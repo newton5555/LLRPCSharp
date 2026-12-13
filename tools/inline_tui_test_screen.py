@@ -117,3 +117,21 @@ def expect_sim_status(transcript, inventory, frames, rows=32, cols=120, timeout=
                 return
         time.sleep(.05)
     raise AssertionError("Missing current typed SIM status: "+ascii(visible_text(transcript(),rows,cols)))
+
+
+def sdk_launch_args():
+    """Use --package DIR to exercise the actual bundled Host resolution path."""
+    import argparse
+    from pathlib import Path
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--package",type=Path,help="Self-contained llrp.exe directory")
+    package=parser.parse_args().package
+    if package is not None:
+        package=package.resolve()
+        for item in ("llrp.exe","host/LlrpCli.Host.exe","host/coreclr.dll"):
+            if not (package/item).is_file():
+                parser.error(f"Missing {package/item}")
+        return [str(package/"llrp.exe"),"--sdk"]
+    src=Path(__file__).resolve().parents[1]/"src"
+    return [str(src/"LlrpCli.Tui/target/debug/llrp-tui.exe"),"--sdk","--host",
+            str(src/"LlrpCli.Host/bin/Debug/net10.0/LlrpCli.Host.dll")]
