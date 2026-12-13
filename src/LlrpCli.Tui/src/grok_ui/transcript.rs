@@ -148,7 +148,7 @@ impl Transcript{
     pub fn following(&self)->bool{self.anchor.is_none()}
     pub fn follow(&mut self){self.anchor=None;self.start=self.last_start();}
     pub fn position_hint(&self)->Option<String>{
-        (!self.following()).then(||format!("History {}-{}/{} | PgUp/PgDn | End latest",
+        (!self.following()).then(||msg!(HistoryRange,
             self.start+1,self.start.saturating_add(self.height).min(self.rows.len()),self.rows.len()))
     }
     pub fn copy_at(&self,log:&OutputLog,pos:(u16,u16))->Option<String>{

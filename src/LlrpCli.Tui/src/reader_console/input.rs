@@ -157,6 +157,13 @@ impl ReaderConsole {
             self.modal.close();self.dirty=true;return Ok(false);
         }
         if let Some(p)=self.modal.palette_mut(){
+            if p.can_open_tracked() && matches!(&ev,Event::Key(k) if k.code==crossterm::event::KeyCode::F(5)&&k.modifiers.is_empty()&&k.kind==KeyEventKind::Press){
+                if let Some(view)=LiveMonitor::filtered_tags(p.state.query()){
+                    self.modal.close();
+                    self.open_observation(t,view)?;
+                }
+                return Ok(false);
+            }
             match p.handle(&ev){
                 PaletteOutcome::Stay=>{},
                 PaletteOutcome::Close=>{self.modal.close();},

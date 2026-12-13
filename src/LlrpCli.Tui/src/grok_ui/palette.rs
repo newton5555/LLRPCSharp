@@ -19,6 +19,7 @@ pub struct Palette{
     entries:Vec<Entry>,
     filtered:Vec<usize>,
     tag_mode:Option<TagDraftKind>,
+    tracked_available:bool,
 }
 pub enum Outcome{Stay,Close,Choose(String)}
 // Adapt the grouped list used by Grok's command/shortcut pickers. The
@@ -103,11 +104,14 @@ impl Palette{
         entries.retain(|e|seen.insert(e.command.clone()));
         entries.sort_by_key(|e|group(&e.command));
         let filtered=(0..entries.len()).collect();
-        Self{state:PickerState::input_active(),entries,filtered,tag_mode:None}
+        Self{state:PickerState::input_active(),entries,filtered,tag_mode:None,tracked_available:false}
     }
-    pub fn tags(entries:Vec<Entry>,kind:TagDraftKind)->Self{
+    pub fn tags(entries:Vec<Entry>,kind:TagDraftKind,tracked_available:bool)->Self{
         let filtered=(0..entries.len()).collect();
-        Self{state:PickerState::input_active(),entries,filtered,tag_mode:Some(kind)}
+        Self{state:PickerState::input_active(),entries,filtered,tag_mode:Some(kind),tracked_available}
+    }
+    pub fn can_open_tracked(&self)->bool{
+        self.tracked_available&&crate::inventory_view::valid_epc_filter(self.state.query())
     }
     pub fn tag_kind(&self)->Option<TagDraftKind>{self.tag_mode}
     fn selected_command(&self)->Option<&str>{
@@ -133,12 +137,20 @@ impl Palette{
         self.state.hit_areas=None;
         let query=self.state.query();
         if query.is_empty(){self.filtered=(0..self.entries.len()).collect();return;}
+        if self.tag_mode.is_some(){
+            // Search only contiguous EPC digits. Counts and antenna IDs are not targets.
+            self.filtered=self.entries.iter().enumerate()
+                .filter(|(_,e)|crate::inventory_view::epc_matches(&e.command,query))
+                .map(|(i,_)|i).collect();
+            self.filtered.sort_by_key(|&i|!self.entries[i].command.eq_ignore_ascii_case(query));
+            return;
+        }
         let mut matcher=Matcher::new(Config::DEFAULT);
         let mut pattern=MultiPattern::new(1);
         pattern.reparse(0,query,CaseMatching::Smart,Normalization::Smart,false);
         let mut scores=Vec::new();
         for (i,e) in self.entries.iter().enumerate(){
-            let hay=if self.tag_mode.is_some(){format!("{} {}",e.command,e.description)}else{format!("{} {} {} {}",e.command,e.description,command_label(&e.command),groups()[group(&e.command)])};
+            let hay=format!("{} {} {} {}",e.command,e.description,command_label(&e.command),groups()[group(&e.command)]);
             let text=Utf32String::from(hay.as_str());
             if let Some(score)=pattern.score(std::slice::from_ref(&text),&mut matcher){scores.push((i,score));}
         }
@@ -173,8 +185,11 @@ impl Palette{
             None=>msg!(Palette),
         }
     }
+    fn tracked_keys(&self)->&'static str{
+        if self.filtered.is_empty(){msg!(MoreTagsKeys)}else{msg!(AllTagsKeys)}
+    }
     pub fn modal_footer(&self)->&'static str{
-        if self.tag_mode.is_some(){msg!(DraftKeys)}
+        if self.can_open_tracked(){self.tracked_keys()}else if self.tag_mode.is_some(){msg!(DraftKeys)}
         else if super::terminal_caps::TerminalCaps::detect().ascii{msg!(SelectKeys)}
         else{msg!(ArrowKeys)}
     }
@@ -182,9 +197,8 @@ impl Palette{
     pub fn draw(&mut self,buf:&mut Buffer,area:Rect,theme:&Theme)->Option<(u16,u16)>{
         self.state.hit_areas=None;
         let frame=render_bordered_frame(buf,area,theme.prompt_border_active,theme.bg_base)?;
-        let title=if let Some(kind)=self.tag_mode{
-            match kind{TagDraftKind::Read=>" Tag sample snapshot | Read draft ",TagDraftKind::Write=>" Tag sample snapshot | Write draft "}
-        }else{" Command palette "};
+        let caption=format!(" {} ",self.modal_title());
+        let title=caption.as_str();
         let close=Rect::new(frame.title_row.right().saturating_sub(3),frame.title_row.y,3,1);
         let title=truncate_str(title,frame.title_row.width.saturating_sub(3) as usize);
         buf.set_string(frame.title_row.x,frame.title_row.y,title,theme.primary().add_modifier(Modifier::BOLD));
@@ -313,7 +327,7 @@ impl Palette{
         if total==0&&rows>0{buf.set_string(content.x,content.y+1+divider,if self.tag_mode.is_some(){msg!(EmptyEpcSearch)}else{msg!(EmptyCommandSearch)},theme.muted());}
         if footer && content.height>=3{
             let footer_y=content.bottom().saturating_sub(1);
-            buf.set_string(content.x,footer_y,truncate_str(if self.tag_mode.is_some(){msg!(TagPickerKeys)}else{msg!(CompactPickerKeys)},content.width as usize),theme.muted());
+            buf.set_string(content.x,footer_y,truncate_str(if self.can_open_tracked(){self.tracked_keys()}else if self.tag_mode.is_some(){msg!(TagPickerKeys)}else{msg!(CompactPickerKeys)},content.width as usize),theme.muted());
         }
         self.state.hit_areas=Some(PickerHitAreas{close_button:close,search_bar:search,item_rects,entry_indices,tab_rects:vec![],filter_rect:None});
         Some(cursor)
@@ -395,13 +409,19 @@ mod tests{
         assert!(!p.entries.iter().any(|e|e.command=="/theme"||e.command=="/t"));
     }
     #[test]fn tag_picker_preserves_snapshot_and_prepares_only_explicit_target(){
-        let mut p=Palette::tags(vec![Entry{command:"AABB".into(),description:"Ant 1 | 5 reads".into()},Entry{command:"CCDD".into(),description:"Ant 2 | 9 reads".into()}],TagDraftKind::Write);
+        let mut p=Palette::tags(vec![Entry{command:"AABB".into(),description:"Ant 1 | 5 reads".into()},Entry{command:"CCDD".into(),description:"Ant 2 | 9 reads".into()}],TagDraftKind::Write,true);
         p.handle(&key(KeyCode::Down));
         p.sync_catalog(&["status".into()],&BTreeMap::new());
         paint(&mut p,Rect::new(0,0,80,14));
         assert!(matches!(p.handle(&key(KeyCode::Enter)),Outcome::Choose(ref c) if c=="CCDD"));
         assert_eq!(p.tag_kind().unwrap().draft("CCDD"),"tag write epc:CCDD ");
         assert_eq!(TagDraftKind::Read.draft("AABB"),"tag read epc:AABB ");
+    }
+    #[test]fn sample_search_is_contiguous_epc_only(){
+        let mut p=Palette::tags(vec![Entry{command:"ABCD".into(),description:"Reads 42".into()}],TagDraftKind::Read,true);
+        for (query,count) in [("42",0),("AD",0),("bc",1),("",1)]{
+            p.state.set_query(query);p.refresh();assert_eq!(p.filtered.len(),count);
+        }
     }
     #[test]fn empty_match_never_submits_query(){
         let mut p=Palette::new(&["status".into()],&BTreeMap::new());

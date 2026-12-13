@@ -14,7 +14,7 @@ impl TagOrder {
     pub fn build(tags:&[TagRow],key:OrderKey)->Self{
         let (_,sort,reverse,ref query)=key;
         let mut indices:Vec<_>=(0..tags.len()).filter(|&i|{
-            query.is_empty() || tags[i].epc.as_bytes().windows(query.len()).any(|s|s.eq_ignore_ascii_case(query.as_bytes()))
+            crate::inventory_view::epc_matches(&tags[i].epc,query)
         }).collect();
         indices.sort_unstable_by(|&i,&j|{
             let (a,b)=(&tags[i],&tags[j]);

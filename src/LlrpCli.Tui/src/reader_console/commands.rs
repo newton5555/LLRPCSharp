@@ -74,10 +74,10 @@ impl ReaderConsole {
                 self.record(t,msg!(NeedSample),Color::Cyan)?;
             }else{
                 let entries=self.inventory.sample.iter().map(|tag|grok_ui::palette::Entry{
-                    command:tag.epc.clone(),description:format!("Ant {} | Reads {} | RSSI {} | {}",tag.antenna.map_or("-".into(),|v|v.to_string()),tag.reads,
-                        tag.rssi.map_or("-".into(),|v|v.to_string()),if self.inventory.running{"sample"}else{msg!(PrevSample)})
+                    command:tag.epc.clone(),description:format!("{} {} | {} {} | RSSI {} | {}",msg!(Antenna),tag.antenna.map_or("-".into(),|v|v.to_string()),msg!(Reads),tag.reads,
+                        tag.rssi.map_or("-".into(),|v|v.to_string()),if self.inventory.running{msg!(LiveSample)}else{msg!(PrevSample)})
                 }).collect();
-                self.modal.open(Modal::Palette(Palette::tags(entries,if text.ends_with(" write"){TagDraftKind::Write}else{TagDraftKind::Read})),&mut self.composer);
+                self.modal.open(Modal::Palette(Palette::tags(entries,if text.ends_with(" write"){TagDraftKind::Write}else{TagDraftKind::Read},self.alternate_supported()&&self.inventory.tracked.enabled())),&mut self.composer);
             }
             self.dirty=true;return Ok(false);
         }

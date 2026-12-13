@@ -164,6 +164,9 @@ macro_rules! msg {
     (ReadDraft) => { if crate::locale::chinese(){"标签样本快照 | 读取草稿"}else{"Tag sample snapshot | Read draft"} };
     (WriteDraft) => { if crate::locale::chinese(){"标签样本快照 | 写入草稿"}else{"Tag sample snapshot | Write draft"} };
     (Palette) => { if crate::locale::chinese(){"命令面板"}else{"Command palette"} };
+    (HistoryRange, $($arg:tt)*) => {if crate::locale::chinese(){format!("历史 {}-{}/{} | PgUp/PgDn 翻页 | End 最新", $($arg)*)}else{format!("History {}-{}/{} | PgUp/PgDn | End latest", $($arg)*)}};
+    (MoreTagsKeys) => {if crate::locale::chinese(){"F5 全部已跟踪 | Esc 关闭"}else{"F5 all tracked | Esc close"}};
+    (AllTagsKeys) => {if crate::locale::chinese(){"F5 全部已跟踪 | Enter 准备草稿 | Esc 关闭"}else{"F5 all tracked | Enter prepare draft | Esc close"}};
     (DraftKeys) => { if crate::locale::chinese(){"Enter 准备草稿 | Esc 关闭"}else{"Enter prepare draft | Esc close"} };
     (SelectKeys) => { if crate::locale::chinese(){"Up/Down 移动 | Enter 选择 | Esc 关闭"}else{"Up/Down nav | Enter select | Esc close"} };
     (ArrowKeys) => { if crate::locale::chinese(){"↑/↓ 移动 | Enter 选择 | Esc 关闭"}else{"\u{2191}/\u{2193} nav | Enter select | Esc close"} };

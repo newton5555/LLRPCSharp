@@ -3,6 +3,13 @@ use super::{Value,TelemetryStatus,grok_ui::telemetry::RateTrend};
 use std::{time::{Instant,Duration},collections::{HashSet,HashMap}};
 pub(crate) const MAX_TAG_SAMPLE: usize = 32;
 
+pub(crate) fn epc_matches(epc:&str,query:&str)->bool{
+    query.is_empty() || epc.as_bytes().windows(query.len()).any(|s|s.eq_ignore_ascii_case(query.as_bytes()))
+}
+pub(crate) fn valid_epc_filter(query:&str)->bool{
+    query.len()<=128&&query.bytes().all(|b|b.is_ascii_hexdigit())
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 pub(crate) struct TagRow {
     pub epc: String,

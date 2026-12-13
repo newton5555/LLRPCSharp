@@ -122,3 +122,9 @@ The win-x64 package totals 91,286,023 bytes. llrp.exe SHA-256 is B3D0415FA30D5D0
 
 - Self-contained win-x64, 91,291,143 bytes, llrp.exe SHA-256 A5C9B9F5E0F4D05C03FE7A043E1B9B67A25A3BC4A3CC3F75AD8C6802CA304326. Both Rust configurations passed 435 tests each.
 - Test-InlineTuiPackagePty.py passed with an isolated relocated package. Checked Chinese help before and after --lang, unknown option, mode conflict, missing path and missing bundled Host. ConPTY verified English and Chinese SDK startup, disconnected status and shutdown without dotnet on PATH, plus simulated startup and forced terminal close. No reader operations.
+
+## From sampled targets to all tracked EPCs
+
+- Self-contained win-x64, 91,305,479 bytes, llrp.exe SHA-256 28D11EFE621979FC55299D92890303B90FC74C769EB486D388C5E01B871BB35C. Windows Terminal 1113 × 627, virtual LLRP 1.0.1, 1,024 EPCs, 30,819 reads at stop. [History position](zh-history-range.png) localized.
+- After stop, [sample picker](zh-picker.png) showed 32 rows. Query 01024 had [zero sampled matches](zh-picker-empty.png). F5 kept the leading zero and found [one of 1,024 tracked EPCs](zh-picker-full.png), antenna 1, six reads, RSSI -46. No tag access was issued.
+- Both Rust configurations passed 436 tests. SDK ConPTY verified empty sample actions, clearing the query, lowercase cafe to CAFE transfer and draft-only selection. Relocated package lifecycle passed. The shortcut requires alternate-screen support and a Host with tracked views. The sample alone is not exhaustive.

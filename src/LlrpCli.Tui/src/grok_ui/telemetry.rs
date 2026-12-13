@@ -132,6 +132,12 @@ pub(crate) struct DashboardContext<'a>{
     pub diagnostic_log:&'a super::output_log::OutputLog,
 }
 impl LiveMonitor{
+    pub fn filtered_tags(query:&str)->Option<Self>{
+        if !crate::inventory_view::valid_epc_filter(query){return None;}
+        let mut view=Self::new_dashboard(true);
+        view.filter=query.to_ascii_uppercase();
+        Some(view)
+    }
     pub fn new_dashboard(tags_first:bool)->Self{
         Self{tab:if tags_first{DashboardTab::Tags}else{DashboardTab::Overview},..Self::default()}
     }
