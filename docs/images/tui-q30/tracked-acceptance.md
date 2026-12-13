@@ -102,3 +102,12 @@ The self-contained folder totals 91,271,175 bytes. llrp.exe SHA-256 is 410953464
 - Clicked [all four table buttons](zh-epc-buttons.png) after stopping. Compared the complete clipboard strings against independently constructed strings for EPC, antenna 1, 1,125 reads and RSSI −43. All matched exactly including Chinese headers, delimiters and CRLFs. TSV and CSV each contained 153 characters, HTML 280 and Markdown 200. Restored the previous clipboard. The earlier 10,000-row run checked EPC counts only.
 - [Filtered command palette](zh-picker-new.png) shows the translated prefix, query and count. The bilingual replay checked a mixed 盘点RF query and cursor placement in both languages. Both Rust configurations passed 431 tests and the separate 85-response catalog replay passed.
 - Two stock history search tests originally saw zero results after fixed polling loops. They now wait for the requested result count with a five-second deadline. All 15 interactive scripts passed after this change. Following the clipboard change the Block, LiveMonitor, Language and Palette scripts and the package lifecycle test passed again.
+
+## Typed diagnostic filtering and link navigation
+
+The win-x64 package totals 91,286,023 bytes. llrp.exe SHA-256 is B3D0415FA30D5D00955BC180FCE67FDDF95074829F2C9C1FA9320647168B070E.
+
+- R420, 192.168.40.87:5084, LLRP 1.0.1. The packaged Chinese console captured [the two GET_ROSPECS observations](zh-diag-query.png) from one read-only rospec list at 03:08:02 UTC. Capture was then stopped.
+- [rx type=36](zh-diag-rx.png) narrowed the list to the 283-byte response. Pressing l displayed [link=1.1:5](zh-diag-link.png), including the 10-byte TX request. Enter then t showed [M_Success and ROSpec 14150 Disabled](zh-diag-decoded.png). Esc twice restored the filtered response. The restored screenshot and the pre-link screenshot had identical SHA-256 hashes (5BE0F7BACA4AC72B50C70ABC27A85B41FBF3A8B76665C4A7EE7F32CD048AAC91), so only one copy is retained. Cleared the log and disconnected. No reader mutation or inventory start.
+- Automated tests cover cross-session and stream ID reuse, ID 42 vs 420, zero-ID frames, ordinary notices that resemble wire data, incomplete frame decode suppression, and restoration of an existing filter. These are correlation candidates. A reused ID within the same stream can match multiple requests.
+- All 15 interactive scripts passed. Both Rust configurations passed 434 tests, plus the isolated 85-response bilingual catalog replay and self-contained package lifecycle test. The Host and SDK were unchanged.

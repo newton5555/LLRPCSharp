@@ -1,6 +1,7 @@
 //! Bounded plain-text corpus and block adapter for Grok scrollback search.
 //! Each history emission is one block; line IDs remain stable for regex search.
 use std::{collections::{VecDeque,BTreeMap},sync::Arc};
+use crate::capture::Wire;
 use crate::result_layout::{OutputBlock,DetailRow,Role};
 use ratatui::style::Color;
 pub type EntryId=u64;
@@ -9,7 +10,7 @@ const MAX_BYTES:usize=1024*1024;
 const MAX_SEMANTIC_BYTES:usize=512*1024;
 const MAX_SEMANTIC_BLOCKS:usize=128;
 #[derive(Clone,Debug)]
-struct Entry { recorded:Option<u64>, id:EntryId, block:EntryId, text:String, clipped:bool, role:Role, color:Color, command:bool }
+struct Entry { wire:Option<Wire>, recorded:Option<u64>, id:EntryId, block:EntryId, text:String, clipped:bool, role:Role, color:Color, command:bool }
 #[derive(Clone,Debug,Default)]
 pub struct OutputLog {
     rows:VecDeque<Entry>,
@@ -37,7 +38,7 @@ impl OutputLog {
             while !line.is_char_boundary(end){end-=1;}
             self.next+=1;
             self.bytes+=end;
-            self.rows.push_back(Entry{recorded:if command&&i==0{std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok().map(|d|d.as_secs())}else{None},id:self.next,block,text:line[..end].to_owned(),clipped:end<line.len(),
+            self.rows.push_back(Entry{wire:None,recorded:if command&&i==0{std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok().map(|d|d.as_secs())}else{None},id:self.next,block,text:line[..end].to_owned(),clipped:end<line.len(),
                 role:roles.and_then(|r|r.get(i)).map_or(Role::Plain,|r|r.role),color,command});
             while self.rows.len()>MAX_LINES||self.bytes>MAX_BYTES{
                 if let Some(e)=self.rows.pop_front(){self.bytes-=e.text.len();}
@@ -64,24 +65,31 @@ impl OutputLog {
     pub fn semantic_at(&self,index:usize)->Option<Arc<OutputBlock>>{
         self.semantic.get(&self.rows.get(index)?.block).cloned()
     }
-    /// Diagnostics keeps stable source IDs when the visible subset changes.
-    pub fn matching(&self,query:&str)->Self{
-        let mut view=self.clone();
-        let query=query.to_lowercase();
-        view.rows.retain(|e|{
-            let line=e.text.to_lowercase();
-            if let Some((head,_))=line.split_once(" | hex="){
-                return query.split_whitespace().all(|term|{
-                    if matches!(term,"tx"|"rx"){head.contains(&format!("[{term}]"))}
-                    else if term.starts_with("id=")||term.starts_with("type=")||term.starts_with("link="){
-                        head.split_whitespace().any(|v|v==term)
-                    }else{line.contains(term)}
-                });
-            }
-            line.contains(&query)
-        });
-        view.bytes=view.rows.iter().map(|e|e.text.len()).sum();
-        view
+    pub(crate) fn push_wire(&mut self,wire:Wire,text:&str){
+        self.push(text);
+        if let Some(entry)=self.rows.back_mut().filter(|e|!e.clipped && e.text==text){
+            entry.wire=Some(wire);
+        }
+    }
+    /// Borrow retained text, including large hex payloads, instead of cloning the log per paint.
+    pub(crate) fn matching(&self,query:&str)->Vec<(EntryId,&str,Option<Wire>)>{
+        let lower=query.to_lowercase();
+        let terms=lower.split_whitespace().collect::<Vec<_>>();
+        let structured=terms.iter().any(|t|matches!(*t,"tx"|"rx") || t.starts_with("type=") ||
+            t.starts_with("id=") || t.starts_with("link="));
+        self.rows.iter().filter(|e|{
+            if terms.is_empty(){return true;}
+            let Some(w)=e.wire else{return !structured && e.text.to_lowercase().contains(&lower);};
+            let mut text=None;
+            terms.iter().all(|&term|{
+                if term=="tx"{return w.tx;}
+                if term=="rx"{return !w.tx;}
+                if let Some(id)=term.strip_prefix("id="){return w.id.is_some_and(|v|Ok(v)==id.parse());}
+                if let Some(kind)=term.strip_prefix("type="){return w.kind.is_some_and(|v|Ok(v)==kind.parse());}
+                if term.starts_with("link="){return w.link().as_deref()==Some(term);}
+                text.get_or_insert_with(||e.text.to_lowercase()).contains(term)
+            })
+        }).map(|e|(e.id,e.text.as_str(),e.wire)).collect()
     }
     pub fn content_generation(&self)->u64{self.generation}
     pub fn iter_entries(&self)->impl Iterator<Item=(EntryId,&str)> {

@@ -96,6 +96,7 @@ pub(crate) struct LiveMonitor{
     diagnostics:bool,
     diagnostic_direct:bool,
     event_filter:String,
+    linked:Option<String>,
     event_edit:Option<String>,
     event_notice:Option<&'static str>,
     diagnostic_view:super::diagnostic_browser::Browser,
@@ -168,6 +169,7 @@ impl LiveMonitor{
                     KeyCode::Esc=>self.event_edit=None,
                     KeyCode::Enter=>{
                         self.event_filter=self.event_edit.take().unwrap();
+                        self.linked=None;
                         self.diagnostic_view=Default::default();
                         self.event_notice=None;
                     },
@@ -181,14 +183,23 @@ impl LiveMonitor{
                 match key.code{
                     KeyCode::Esc=>{
                         if self.diagnostic_view.in_detail(){self.diagnostic_view.close_detail();return MonitorAction::Stay;}
+                        if self.linked.take().is_some(){self.diagnostic_view=Default::default();return MonitorAction::Stay;}
                         if self.diagnostic_direct{return MonitorAction::Close;}
                         self.diagnostics=false;self.invalidate();
                     },
                     KeyCode::Char(c @ ('c'|'x')) if usable&&key.kind==KeyEventKind::Press&&!self.diagnostic_view.in_detail()=>{
-                        if c=='x'{self.diagnostic_view=Default::default();}
+                        if c=='x'{self.diagnostic_view=Default::default();self.linked=None;}
                         return MonitorAction::Capture(c=='x');
                     },
                     KeyCode::Char('/') if usable&&!self.diagnostic_view.in_detail()=>self.event_edit=Some(self.event_filter.clone()),
+                    KeyCode::Char('l') if usable&&key.kind==KeyEventKind::Press=>{
+                        if self.linked.take().is_some(){
+                            self.diagnostic_view=Default::default();
+                        }else if let Some(link)=self.diagnostic_view.link(){
+                            self.linked=Some(link);
+                            self.diagnostic_view=Default::default();
+                        }else{self.event_notice=Some(msg!(NoEventLink));}
+                    },
                     KeyCode::Char('t') if usable&&key.kind==KeyEventKind::Press=>self.diagnostic_view.toggle_fields(),
                     KeyCode::Enter if usable&&!self.diagnostic_view.in_detail()=>self.diagnostic_view.open_detail(),
                     KeyCode::Char('y') if usable=>{
@@ -374,24 +385,23 @@ impl LiveMonitor{
             let style=if i>=4&&value!="0"&&value!=msg!(NotReported){theme.primary().fg(theme.warning)}else{theme.primary()};
             buf.set_stringn(area.x+label_width,y,value,area.width.saturating_sub(label_width) as usize,style);
         }
-        let filtered;
-        let events=if self.event_filter.is_empty(){ctx.diagnostic_log}else{
-            filtered=ctx.diagnostic_log.matching(&self.event_filter);&filtered
-        };
+        let filter=self.linked.as_deref().unwrap_or(&self.event_filter);
+        let events=ctx.diagnostic_log.matching(filter);
         let spacing=u16::from(area.height>=16);
-        let heading=msg!(Events,events.len(),if self.event_filter.is_empty(){msg!(All)}else{&self.event_filter});
+        let heading=msg!(Events,events.len(),if filter.is_empty(){msg!(All)}else{filter});
         put(buf,area.y+8+spacing,&heading,theme.primary().add_modifier(Modifier::BOLD));
         let log=Rect::new(area.x,area.y+9+spacing,area.width,area.height.saturating_sub(10+spacing));
         self.diagnostic_view.invalidate();
         if events.len()==0&&!self.diagnostic_view.in_detail(){
-            put(buf,log.y,if self.event_filter.is_empty()&&ctx.capture.available&&!ctx.capture.active{msg!(StartHint)}else if self.event_filter.is_empty(){msg!(NoDiagnostic)}else{msg!(NoMatching)},theme.muted());
+            put(buf,log.y,if filter.is_empty()&&ctx.capture.available&&!ctx.capture.active{msg!(StartHint)}else if filter.is_empty(){msg!(NoDiagnostic)}else{msg!(NoMatching)},theme.muted());
         }else{
-            self.diagnostic_view.draw(events,buf,log,theme,ctx.ascii);
+            self.diagnostic_view.draw(&events,buf,log,theme,ctx.ascii);
         }
         let hint=if let Some(q)=&self.event_edit{msg!(FilterQuery,q=q)}
             else if let Some(msg)=self.event_notice{msg.to_owned()}
             else if self.diagnostic_view.can_decode()&&ctx.capture.available{msg!(WireDetail).into()}
             else if self.diagnostic_view.in_detail(){msg!(DetailKeys).into()}
+            else if self.linked.is_some(){msg!(LinkedEvents).into()}
             else if ctx.capture.available{msg!(WireKeys).into()}
             else{msg!(EventKeys).into()};
         put(buf,area.bottom()-1,&hint,theme.muted());
@@ -792,6 +802,21 @@ mod tests{
         assert!(m.filter.is_empty());
         assert_eq!(m.key(key(KeyCode::Char('r')),&[],false),MonitorAction::Stay);
         assert_eq!(m.key(key(KeyCode::F(5)),&[],false),MonitorAction::Close);
+    }
+    #[test]fn linked_events_restore_query_after_retention_or_escape(){
+        use crossterm::event::{KeyCode::*,KeyEvent,KeyModifiers};
+        let mut m=LiveMonitor::new_diagnostics();
+        let key=|code|KeyEvent::new(code,KeyModifiers::NONE);
+        m.event_filter="rx type=36".into();
+        let a=Rect::new(0,0,70,6);
+        let meta=crate::capture::Wire{session:4,stream:2,id:Some(42),kind:Some(36),tx:false,complete:true};
+        m.diagnostic_view.draw(&[(7,"entry",Some(meta))],&mut Buffer::empty(a),a,&Theme::groknight(),true);
+        m.dashboard_key(key(Char('l')),&[],true);
+        assert_eq!(m.linked.as_deref(),Some("link=4.2:42"));
+        assert_eq!(m.dashboard_key(key(Esc),&[],true),MonitorAction::Stay);
+        assert_eq!(m.linked,None);
+        assert_eq!(m.event_filter,"rx type=36");
+        assert_eq!(m.dashboard_key(key(Esc),&[],true),MonitorAction::Close);
     }
     #[test]fn tag_detail_scrolls_without_retargeting_or_creating_commands(){
         use crossterm::event::{KeyCode::*,KeyEvent,KeyModifiers};

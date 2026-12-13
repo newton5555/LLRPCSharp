@@ -1,5 +1,10 @@
 //! Stable presentation keys. Format strings are checked by Rust in both languages.
 macro_rules! msg {
+    (NoEventLink) => {if crate::locale::chinese(){"请选择有非零消息 ID 的报文"}else{"Select a frame with a nonzero message ID"}};
+    (LinkedEvents) => {if crate::locale::chinese(){"同连接和消息 ID 的候选报文 | Enter 详情 | Esc 恢复筛选"}else{"Same stream and ID candidates | Enter detail | Esc restore filter"}};
+    (PrefixOnly) => {if crate::locale::chinese(){" [仅前 4096 字节]"}else{" [first 4096 bytes]"}};
+    (HeaderInvalid) => {if crate::locale::chinese(){" [报文头或长度异常]"}else{" [invalid header/length]"}};
+    (EventNarrow) => {if crate::locale::chinese(){"事件（Enter 详情）"}else{"Event (Enter for detail)"}};
     (EmptyEpcSearch) => {if crate::locale::chinese(){" 没有匹配的样本 EPC"}else{" No matching sampled EPCs"}};
     (EmptyCommandSearch) => {if crate::locale::chinese(){" 没有匹配的命令"}else{" No matching commands"}};
     (TagPickerKeys) => {if crate::locale::chinese(){" Enter 准备草稿 | Esc 关闭 | 匹配 EPC 无法保证唯一性"}else{" Enter prepare draft | Esc close | EPC match not proof of uniqueness"}};
@@ -189,7 +194,7 @@ macro_rules! msg {
     (NoDiagnostic) => { if crate::locale::chinese(){"尚未收到诊断事件"}else{"No diagnostic events received"} };
     (NoMatching) => { if crate::locale::chinese(){"没有匹配事件"}else{"No matching events"} };
     (DetailKeys) => { if crate::locale::chinese(){"PgUp/PgDn 滚动 | y 复制整行 | Esc 返回"}else{"PgUp/PgDn scroll | y copy line | Esc back"} };
-    (WireKeys) => { if crate::locale::chinese(){"上下键 暂停跟随 | End 跟随 | Enter 详情 | / 筛选 | Esc 返回"}else{"Up/Down pause | End follow | Enter detail | / filter | Esc back"} };
+    (WireKeys) => { if crate::locale::chinese(){"上下选择 | End 跟随 | Enter 详情 | l 关联 | / 筛选 | Esc 返回"}else{"Up/Down pause | End follow | Enter detail | l link | / filter | Esc back"} };
     (ResetSelect) => { if crate::locale::chinese(){"盘点状态已变，请重新选择 EPC"}else{"Inventory state changed; select EPC again"} };
     (Gone) => { if crate::locale::chinese(){"所选 EPC 已不可用，请重新选择"}else{"Selected EPC no longer available; select again"} };
     (SelectFirst) => { if crate::locale::chinese(){"请先选择可见的 EPC"}else{"Select a visible EPC first"} };

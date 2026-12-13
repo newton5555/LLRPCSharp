@@ -3,13 +3,15 @@
 use ratatui::{buffer::Buffer,layout::Rect,style::Modifier};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
-use super::{Theme,output_log::{OutputLog,EntryId},truncate_str};
+use super::{Theme,output_log::EntryId,truncate_str};
+use crate::capture::Wire;
 
 #[derive(Default)]
 pub struct Browser{
     ids:Vec<EntryId>,
     selected:Option<EntryId>, // None follows the newest retained line
-    painted:Option<(EntryId,String)>,
+    painted:Option<(EntryId,String,Option<Wire>)>,
+    detail_wire:Option<Wire>,
     visible:usize,
     detail:Option<String>,
     fields:Option<crate::capture::Decoded>,
@@ -38,9 +40,13 @@ impl Browser{
     pub fn follow(&mut self){self.selected=None;self.invalidate();}
     pub fn in_detail(&self)->bool{self.detail.is_some()}
     fn wire_hex(&self)->Option<&str>{
-        let (h,hex)=self.detail.as_deref()?.split_once(" | hex=")?;
-        ((h.contains(" UTC [TX] ")||h.contains(" UTC [RX] "))&&(20..=8192).contains(&hex.len())
+        if !self.detail_wire?.complete{return None;}
+        let (_,hex)=self.detail.as_deref()?.rsplit_once(" | hex=")?;
+        ((20..=8192).contains(&hex.len())
             &&hex.len()%2==0&&hex.bytes().all(|v|v.is_ascii_hexdigit())).then_some(hex)
+    }
+    pub fn link(&self)->Option<String>{
+        if self.in_detail(){self.detail_wire?.link()}else{self.painted.as_ref()?.2?.link()}
     }
     pub fn can_decode(&self)->bool{self.wire_hex().is_some()}
     pub fn toggle_fields(&mut self){
@@ -54,14 +60,15 @@ impl Browser{
     pub fn receive(&mut self,view:crate::capture::Decoded){
         if self.requested&&self.wire_hex()==Some(&view.hex){self.fields=Some(view);}
     }
-    pub fn close_detail(&mut self){self.fields=None;self.show_fields=false;self.requested=false;self.detail=None;self.detail_offset=0;self.invalidate();}
+    pub fn close_detail(&mut self){self.detail_wire=None;self.fields=None;self.show_fields=false;self.requested=false;self.detail=None;self.detail_offset=0;self.invalidate();}
     pub fn open_detail(&mut self){
-        if let Some((_,text))=&self.painted{
+        if let Some((_,text,wire))=&self.painted{
+            self.detail_wire=*wire;
             self.detail=Some(text.clone());self.detail_offset=0;self.detail_lines=0;self.detail_height=0;
         }
     }
     pub fn copy_text(&self)->Option<&str>{
-        self.detail.as_deref().or_else(||self.painted.as_ref().map(|(_,text)|text.as_str()))
+        self.detail.as_deref().or_else(||self.painted.as_ref().map(|(_,text,_)|text.as_str()))
     }
     pub fn scroll(&mut self,delta:isize){
         if self.in_detail(){
@@ -83,15 +90,15 @@ impl Browser{
             self.selected=Some(id);self.invalidate();
         }
     }
-    pub fn draw(&mut self,events:&OutputLog,buf:&mut Buffer,area:Rect,theme:&Theme,ascii:bool){
+    pub fn draw(&mut self,events:&[(EntryId,&str,Option<Wire>)],buf:&mut Buffer,area:Rect,theme:&Theme,ascii:bool){
         self.invalidate();
         self.visible=0;
         if area.height<2||area.width<12{return;}
         if let Some(text)=&self.detail{
             let mut lines=vec![String::new()];let mut used=0;
             let width=area.width as usize;
-            let wire=text.split_once(" | hex=").filter(|(_,hex)|hex.bytes().all(|v|v.is_ascii_hexdigit())&&
-                (text.contains(" UTC [TX] ")||text.contains(" UTC [RX] ")));
+            let wire=self.detail_wire.and_then(|_|text.rsplit_once(" | hex="))
+                .filter(|(_,hex)|hex.bytes().all(|v|v.is_ascii_hexdigit()));
             let header=wire.map_or(text.as_str(),|(h,_)|h);
             for g in header.graphemes(true){
                 let n=g.width();
@@ -134,7 +141,7 @@ impl Browser{
             }
             return;
         }
-        self.ids=events.iter_entries().map(|(id,_)|id).collect();
+        self.ids=events.iter().map(|(id,_,_)|*id).collect();
         if self.ids.is_empty(){self.selected=None;return;}
         let last=self.ids.len()-1;
         let index=match self.selected{
@@ -149,7 +156,7 @@ impl Browser{
         let start=index.saturating_sub(self.visible.saturating_sub(1)).min(self.ids.len().saturating_sub(self.visible));
         let wide=area.width>=42;
         let widths=if wide{vec![8,7,area.width.saturating_sub(17) as usize]}else{vec![area.width as usize]};
-        let names=if wide{vec!["UTC".into(),msg!(Source).into(),msg!(Event).into()]}else{vec!["Event (Enter for detail)".into()]};
+        let names=if wide{vec!["UTC".into(),msg!(Source).into(),msg!(Event).into()]}else{vec![msg!(EventNarrow).into()]};
         let paint=|buf:&mut Buffer,y:u16,values:&[String],style| {
             // Event text is left-aligned. Unlike numeric live-tag columns,
             // arbitrary text must not shift to the far right of the pane.
@@ -161,7 +168,7 @@ impl Browser{
         };
         paint(buf,area.y,&names,theme.primary().add_modifier(Modifier::BOLD));
         if header>0{buf.set_stringn(area.x,area.y+1,if ascii{"-"}else{"\u{2500}"}.repeat(area.width as usize),area.width as usize,theme.muted());}
-        for (i,(id,text)) in events.iter_entries().skip(start).take(self.visible).enumerate(){
+        for (i,(id,text,wire)) in events.iter().copied().skip(start).take(self.visible).enumerate(){
             let y=area.y+1+header+i as u16;
             let active=id==self.ids[index];
             let style=if active{theme.primary().patch(theme.list_selection())}else{theme.primary()};
@@ -170,13 +177,27 @@ impl Browser{
             let values=if wide{vec![time.into(),source.into(),body.into()]}else{vec![text.into()]};
             paint(buf,y,&values,style);
             self.hit.push((y,id));
-            if active{self.painted=Some((id,text.to_owned()));}
+            if active{self.painted=Some((id,text.to_owned(),wire));}
         }
     }
 }
 #[cfg(test)]
 mod tests{
     use super::*;
+    use super::super::output_log::OutputLog;
+    #[test]fn only_complete_observations_can_request_decode(){
+        let wire=Wire{tx:true,id:Some(42),kind:Some(26),session:1,stream:1,complete:true};
+        let text="10:20:30 UTC [TX] ID=42 | hex=041A0000000A0000002A";
+        let a=Rect::new(0,0,48,7);
+        for meta in [None,Some(Wire{complete:false,..wire}),Some(wire)]{
+            let mut b=Browser::default();
+            b.draw(&[(1,text,meta)],&mut Buffer::empty(a),a,&Theme::groknight(),true);
+            b.open_detail();
+            b.toggle_fields();
+            assert_eq!(b.request().is_some(),meta.is_some_and(|w|w.complete));
+            assert_eq!(b.copy_text(),Some(text));
+        }
+    }
     #[test]fn parses_only_known_receipt_prefix(){
         assert_eq!(columns("02:08:38 UTC [Frame] SIM RX KEEPALIVE | TX KEEPALIVE_ACK"),("02:08:38","Frame","SIM RX KEEPALIVE | TX KEEPALIVE_ACK"));
         assert_eq!(columns("continuation"),("-","-","continuation"));
@@ -185,7 +206,7 @@ mod tests{
     #[test]fn selection_is_stable_across_append_and_detail_retains_full_line(){
         let mut log=OutputLog::default();log.push("one");log.push("two");
         let mut browser=Browser::default();let a=Rect::new(0,0,50,6);let theme=Theme::groknight();
-        let draw=|b:&mut Browser,l:&OutputLog|b.draw(l,&mut Buffer::empty(a),a,&theme,true);
+        let draw=|b:&mut Browser,l:&OutputLog|b.draw(&l.matching(""),&mut Buffer::empty(a),a,&theme,true);
         draw(&mut browser,&log);assert_eq!(browser.copy_text(),Some("two"));
         browser.scroll(-1);assert!(browser.copy_text().is_none());
         log.push("three");draw(&mut browser,&log);assert_eq!(browser.copy_text(),Some("one"));
