@@ -1,6 +1,6 @@
 //! Convert decoded payloads to semantic output and retained native text.
 use super::*;
-use crate::locale::outcomes::{summary,review};
+use crate::locale::outcomes::{summary,review,workflow,Workflow};
 
 impl ResultData {
     pub fn resource_review(&self)->Option<(String,String,Vec<Vec<String>>)>{
@@ -16,12 +16,12 @@ impl ResultData {
     pub fn confirmation_summary(&self)->String{
         match self{
             Self::ScopedClear{preview:p}=>{
-                let mut parts=p.resources.iter().take(3).map(|r|format!("{} {}: {}",r.resource_type,r.id,r.state)).collect::<Vec<_>>();
-                if p.resources.len()>3{parts.push(format!("+{} more (see preview)",p.resources.len()-3));}
+                let mut parts=p.resources.iter().take(3).map(|r|format!("{} {}: {}",r.resource_type,r.id,crate::locale::state(&r.state))).collect::<Vec<_>>();
+                if p.resources.len()>3{parts.push(msg!(OtherResources,p.resources.len()-3));}
                 parts.join(" | ")
             },
-            Self::ResourceDeletion{deletion:d}=>format!("{} {}: {}",d.target.resource_type,d.target.id,d.target.state),
-            Self::GpioMutation{port,before,requested,..}=>format!("GPO {port}: {} -> {}",before.map_or("unknown",|v|if v{msg!(On)}else{msg!(Off)}),if *requested{msg!(On)}else{msg!(Off)}),
+            Self::ResourceDeletion{deletion:d}=>format!("{} {}: {}",d.target.resource_type,d.target.id,crate::locale::state(&d.target.state)),
+            Self::GpioMutation{port,before,requested,..}=>format!("GPO {port}: {} -> {}",before.map_or(msg!(Unknown),|v|if v{msg!(On)}else{msg!(Off)}),if *requested{msg!(On)}else{msg!(Off)}),
             _=>String::new(),
         }
     }
@@ -246,7 +246,7 @@ impl ResultData {
                     value(r.rssi.map(|n|n.to_string())),value(r.seen.map(|n|n.to_string()))]).collect());
             },
             Self::ConfigurationMutation{action,outcome,confirmation,before,candidate,changes,diagnostics,readback,message}=>{
-                b.styled(Role::Heading,format!("{action}: {}",local_state(outcome)));b.text(match outcome.as_str(){"preview"=>review("configuration",message),"unchanged"=>summary("configuration.unchanged",message).to_owned(),_=>message.clone()});
+                b.styled(Role::Heading,format!("{action}: {}",local_state(outcome)));b.text(workflow(Workflow::Configuration,outcome,false,message));
                 let val=|v:&Option<serde_json::Value>|v.as_ref().map_or_else(||msg!(MissingField).into(),|x|x.to_string());
                 b.diff(changes.iter().map(|c|vec![c.path.clone(),val(&c.before),val(&c.after)]).collect());
                 for d in diagnostics{b.styled(diagnostic_role(d),d.render());}
@@ -287,9 +287,9 @@ impl ResultData {
             Self::ProtocolOnline{exchange:e} if e.confirmation.is_none()=>{
                 b.styled(Role::Heading,msg!(ProtocolAction,e.action,local_state(&e.outcome)));
                 b.text(match (e.action.as_str(),e.outcome.as_str(),e.response_exact){
-                    ("request","response",false)=>summary("protocol.typed",&e.message),
-                    ("transact","response",true)=>summary("protocol.exact",&e.message),
-                    _=>&e.message,
+                    ("request","response",false)=>summary("protocol.typed",&e.message).to_owned(),
+                    ("transact","response",true)=>summary("protocol.exact",&e.message).to_owned(),
+                    _=>workflow(Workflow::Protocol,&e.outcome,e.review_required,&e.message),
                 });
                 let mut rows=vec![presentation::frame_row("TX",&e.request)];
                 if let Some(r)=&e.response{
@@ -357,7 +357,12 @@ impl ResultData {
             },
             Self::TagMutation{mutation:m} if m.authorization.is_none()=>{
                 b.styled(Role::Heading,msg!(TagAction,m.action,local_state(&m.outcome)));
-                b.text(if m.outcome=="preview"{review("tag",&m.message)}else if m.action=="sequence" && m.outcome=="read_complete"{summary("sequence.read",&m.message).to_owned()}else{m.message.clone()});
+                let empty_review=m.action=="review" && m.outcome=="reviewed" && m.selector.is_empty() && m.results.is_empty() && m.requested.is_empty() && !m.review_required;
+                b.text(workflow(if empty_review{Workflow::TagReview}else{Workflow::Tag},&m.outcome,m.review_required,&m.message));
+                if empty_review{
+                    b.preserve_original(self.status_text());
+                    return b;
+                }
                 let mut target=vec![
                     vec![msg!(Target).into(),m.selector.clone()],
                     vec![msg!(RequestedAnt).into(),m.requested_antenna.to_string()],
@@ -408,8 +413,8 @@ impl ResultData {
             Self::GpioMutation{outcome,port,requested,before,readback,confirmation,message}=>{
                 let state=|v:Option<bool>|v.map_or(msg!(NotReported),|b|if b{msg!(On)}else{msg!(Off)});
                 b.styled(Role::Heading,format!("gpo.set: {}",local_state(outcome)));
-                b.text(if outcome=="preview"{review("gpio",message)}else{message.clone()});
-                b.diff(vec![vec![format!("Port {port}"),state(*before).into(),state(Some(*requested)).into()]]);
+                b.text(workflow(Workflow::Gpo,outcome,false,message));
+                b.diff(vec![vec![format!("{} {port}",msg!(FieldPort)),state(*before).into(),state(Some(*requested)).into()]]);
                 if let Some(token)=confirmation{b.styled(Role::Warning,msg!(ConfirmToken,token));}
                 if readback.is_some(){b.text(msg!(ReadbackValue,state(*readback)));}
                 b.preserve_original(self.status_text());
@@ -471,15 +476,15 @@ impl ResultData {
                 b.preserve_original(self.status_text());
             },
             Self::ResourceDeletion{deletion:d}=>{
-                b.styled(Role::Heading,format!("{} {} delete: {}",d.target.resource_type,d.target.id,d.outcome));
-                b.text(if d.outcome=="preview"{review("delete",&d.message)}else{d.message.clone()});
+                b.styled(Role::Heading,msg!(ResourceDelete,d.target.resource_type,d.target.id,local_state(&d.outcome)));
+                b.text(workflow(Workflow::Resource,&d.outcome,false,&d.message));
                 resource_table(&mut b,std::slice::from_ref(&d.target));
                 if !d.related.is_empty(){b.styled(Role::Heading,msg!(Related));resource_table(&mut b,&d.related);}
                 b.preserve_original(self.status_text());
             },
             Self::BulkDeletion{deletion:d} if d.authorization.is_none()=>{
                 b.styled(Role::Heading,msg!(ResourcesAll,local_state(&d.outcome)));
-                b.text(d.message.clone());
+                b.text(workflow(Workflow::Bulk,&d.outcome,d.review_required,&d.message));
                 resource_table(&mut b,&d.resources);
                 if d.review_required{b.styled(Role::Warning,msg!(ReviewResources));}
                 b.preserve_original(self.status_text());

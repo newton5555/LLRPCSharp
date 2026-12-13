@@ -25,8 +25,6 @@ pub(crate) fn summary<'a>(key: &str, original: &'a str) -> &'a str {
         "session.detach" => "已停止观察，设备运行状态未改变",
         "resource.stale" => "设备已确认操作，请刷新资源以查看最新状态",
         "resource.ack" => "设备已确认操作",
-        "configuration.unchanged" => "配置一致，未发送写入请求",
-        "sequence.read" => "读取序列已完成",
         "frame.inspect" => "已核对报文头与长度，未解码载荷",
         "frame.unknown" => "未知报文，已保留原始字节，未进行语义校验",
         "frame.edit" => "已在本地编码新报文，原始输入保持不变",
@@ -91,4 +89,81 @@ pub(crate) fn session_failure(key: &str) -> Option<&'static str> {
         "inventory.prepare_takeover" => "接管前，请先完成复核并确保当前会话没有持有的部署。",
         _ => return None,
     })
+}
+
+// Acknowledgement, verification and review are separate states. Keep original
+// uncertainty and failure details next to the recovery guidance.
+#[derive(Clone,Copy)]
+pub(crate) enum Workflow { Configuration, Gpo, Tag, TagReview, Resource, Bulk, Protocol }
+
+pub(crate) fn workflow(kind: Workflow, outcome: &str, requires_review: bool, original: &str) -> String {
+    if !super::chinese() { return original.into(); }
+    workflow_zh(kind,outcome,requires_review,original)
+}
+
+fn workflow_zh(kind: Workflow, outcome: &str, requires_review: bool, original: &str) -> String {
+    use Workflow::*;
+    let warning = match (kind, outcome) {
+        (Configuration, "preview") => return review("configuration", original),
+        (Gpo, "preview") => return review("gpio", original),
+        (Tag, "preview") => return review("tag", original),
+        (Resource, "preview") => return review("delete", original),
+        (Configuration, "unchanged") => return "配置一致，未发送写入请求".into(),
+        (Gpo, "unchanged") => return "端口电平符合要求，未发送写入请求".into(),
+        (Configuration | Gpo, "verified") => return "设备已确认写入，回读值与请求一致".into(),
+        (Configuration | Gpo, "stale") => "预览已失效，请重新获取并检查最新状态。",
+        (Configuration | Gpo, "write_unconfirmed") => "写入结果未确认。请先刷新设备状态，再决定是否重试。",
+        (Configuration | Gpo, "readback_mismatch") => "设备已确认写入，但回读值与请求不一致。",
+        (Configuration | Gpo, "readback_unavailable") => "设备已确认写入，无法回读验证。请先刷新设备状态。",
+        (TagReview, "reviewed") => return "当前没有待复核的标签操作".into(),
+        (Tag, "reviewed") => "已记录复核，未执行标签操作。上次操作结果仍未验证。",
+        (Tag, "review_required") => "上次操作结果未验证，请先检查实际标签和读卡器资源。",
+        (Tag, "dry_run") => return "仅预演，未执行标签操作".into(),
+        (Tag, "read_complete") => return "读取序列已完成".into(),
+        (Tag, "acknowledged") => "已收到操作确认，尚未独立回读标签，也未验证目标唯一性。",
+        (Tag, "unconfirmed") => "标签操作结果不确定，请检查实际标签后再考虑重试。",
+        (Tag, "incomplete") if requires_review => "标签可能已部分修改，请先检查实际标签。",
+        (Tag, "incomplete") => "读取序列未完成，请检查各项操作结果。",
+        (Resource, "acknowledged") => return "设备已确认删除请求，请刷新资源查看实际状态。".into(),
+        (Bulk, "unchanged") => return "未观察到标准资源，未发送删除请求。".into(),
+        (Bulk, "acknowledged") => "设备已确认批量删除，请使用 resources review 检查并确认复核。不会自动重启。",
+        (Protocol, "sent") => "已发送原始字节，未验证响应或执行结果。",
+        (Protocol, "response_unverified") => "已收到匹配的原始响应，无法确认执行状态。",
+        (Protocol, "error_response") => "请求被拒绝或缺少必要的状态信息，请检查返回报文。",
+        _ => return original.into(),
+    };
+    format!("{warning}\n{original}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{workflow_zh,Workflow::*};
+
+    #[test]
+    fn acknowledged_writes_are_not_necessarily_verified() {
+        for domain in [Configuration,Gpo] {
+            for (outcome,expected) in [
+                ("stale","失效"),("write_unconfirmed","未确认"),
+                ("readback_mismatch","不一致"),("readback_unavailable","无法回读"),
+            ] {
+                let text=workflow_zh(domain,outcome,false,"original");
+                assert!(text.contains(expected) && text.ends_with("original"));
+                assert!(!text.contains("回读值与请求一致"));
+            }
+            assert!(workflow_zh(domain,"verified",false,"original").contains("回读值与请求一致"));
+        }
+    }
+
+    #[test]
+    fn inspection_acknowledgement_never_claims_tag_success() {
+        for (outcome,review,expected) in [
+            ("reviewed",false,"仍未验证"),("review_required",true,"检查实际标签"),
+            ("acknowledged",false,"尚未独立回读"),("incomplete",true,"部分修改"),
+            ("incomplete",false,"读取序列"),("unconfirmed",true,"不确定"),
+        ] {
+            let text=workflow_zh(Tag,outcome,review,"evidence");
+            assert!(text.contains(expected) && text.ends_with("evidence"));
+        }
+        assert_eq!(workflow_zh(Tag,"new_code",false,"raw error"),"raw error");
+    }
 }

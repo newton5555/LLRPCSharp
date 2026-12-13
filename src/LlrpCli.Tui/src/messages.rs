@@ -1,5 +1,7 @@
 //! Stable presentation keys. Format strings are checked by Rust in both languages.
 macro_rules! msg {
+    (OtherResources,$count:expr) => {if crate::locale::chinese(){format!("另有 {} 项，详见预览",$count)}else{format!("+{} more (see preview)",$count)}};
+    (ResourceDelete,$resource:expr,$id:expr,$outcome:expr) => {if crate::locale::chinese(){format!("删除 {} {} · {}",$resource,$id,$outcome)}else{format!("{} {} delete: {}",$resource,$id,$outcome)}};
     (InvalidUsage) => {if crate::locale::chinese(){"请检查命令参数和用法"}else{"Check command arguments and usage"}};
     (UnknownUsage) => {if crate::locale::chinese(){"无法识别命令或参数，请用 help 查看命令用法"}else{"Unknown command or arguments. See help for usage."}};
     (ReaderReports,$total:expr,$shown:expr) => {if crate::locale::chinese(){format!("读卡器报告 · 返回 {} 条，显示 {} 条（独立于实时监控）",$total,$shown)}else{format!("Reader reports: {} returned; showing {} (separate from live telemetry)",$total,$shown)}};

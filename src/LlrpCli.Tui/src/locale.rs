@@ -118,6 +118,8 @@ pub fn state(code:&str)->&str{
     match code{
         "none"=>"无","RetainOnStop"=>"停止后保留","RemoveOnStop"=>"停止后移除",
         "response"=>"已响应","response_unverified"=>"响应未验证","error_response"=>"错误响应",
+        "verified"=>"回读一致","stale"=>"预览已失效","unconfirmed"=>"未确认",
+        "write_unconfirmed"=>"写入未确认","readback_mismatch"=>"回读不一致","readback_unavailable"=>"无法回读",
         "unchanged"=>"无变更","acknowledged"=>"已确认","reviewed"=>"已复核",
         "read_complete"=>"读取完成","incomplete"=>"未完成","review_required"=>"需要复核",
         "Idle"|"idle"=>"空闲","Starting"=>"启动中","Inventorying"|"running"=>"盘点中",

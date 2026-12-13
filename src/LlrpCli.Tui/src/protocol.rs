@@ -695,6 +695,13 @@ fn catalog_replay(){
                         if plan.authority.as_deref()==Some("none"){assert!(visible.contains("无")&&!visible.contains("none"));}
                         "编解码"
                     },
+                    Some(ResultData::TagMutation{mutation:m}) if m.action=="review" && m.outcome=="reviewed"=>{
+                        assert!(!visible.contains(msg!(RequestedAnt)));
+                        "没有待复核的标签操作"
+                    },
+                    Some(ResultData::ConfigurationMutation{outcome,..}) if outcome=="unchanged"=>"未发送写入请求",
+                    Some(ResultData::GpioMutation{outcome,..}) if outcome=="preview"=>"目标电平",
+                    Some(ResultData::ResourceDeletion{deletion:d}) if d.outcome=="preview"=>"级联删除",
                     Some(ResultData::InventoryReports{..})=>"独立于实时监控",
                     Some(ResultData::ExpertReview{pending:None,review_required:false,..})=>"已刷新资源状态",
                     Some(ResultData::ProtocolFrame{..})=>"字节数",

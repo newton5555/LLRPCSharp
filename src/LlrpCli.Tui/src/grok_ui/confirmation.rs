@@ -115,7 +115,7 @@ impl ConfirmationCard{
             if let Some(block)=&self.review{
                 let mut lines=wrap_rows(&msg!(Command,self.command),width);
                 for row in block.detail_rows(width){
-                    if row.text.trim()=="Confirmation: --confirm [handled by console]"{continue;}
+                    if handled_confirmation(&row.text){continue;}
                     lines.extend(wrap_rows(&row.text,width));
                 }
                 return lines;
@@ -134,7 +134,7 @@ impl ConfirmationCard{
                 }
             }
             text.push_str(if self.summary.is_empty(){msg!(ReviewHint)}else{&self.summary});
-            if self.expanded&&!self.details.is_empty(){for line in self.details.lines().filter(|l|l.trim()!="Confirmation: --confirm [handled by console]"){
+            if self.expanded&&!self.details.is_empty(){for line in self.details.lines().filter(|l|!handled_confirmation(l)){
                 text.push('\n');text.push_str(line);
             }}
         }
@@ -253,6 +253,13 @@ impl ConfirmationCard{
         buf.set_string(c.x,c.bottom()-1,truncate_str(&hint,c.width as usize),muted);
     }
 }
+// Native history retains the Host form even when the projected review is localized.
+fn handled_confirmation(line:&str)->bool{
+    let text=line.trim();
+    text.ends_with("--confirm [handled by console]") &&
+        (text=="Confirmation: --confirm [handled by console]" || text==msg!(ConfirmToken,"[handled by console]"))
+}
+
 /// Wrap at display-cell boundaries without silently discarding long tokens.
 /// The immutable original preview is retained in scrollback as well.
 fn wrap_rows(text:&str,width:usize)->Vec<String>{
