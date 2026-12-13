@@ -65,6 +65,20 @@ impl BlockViewer{
         self.direct=true;
         self.details_on_open=true;
     }
+    fn reproject(&mut self,sort:bool){
+        // Anchor the same source section across sort, resize and fullscreen changes.
+        let section=self.section();
+        let selected=self.state.selected_id().map(|n|n.saturating_sub(1) as usize).unwrap_or(0);
+        let offset=selected.saturating_sub(self.sections.partition_point(|s|Some(*s)<section));
+        self.project(false);
+        self.project(sort);
+        let start=self.sections.partition_point(|s|Some(*s)<section);
+        let end=self.sections.partition_point(|s|Some(*s)<=section);
+        if start<end{
+            self.state.select_by_id((start+offset).min(end-1) as u64+1);
+            self.prepare();self.state.reveal_selection();
+        }
+    }
     fn toggle_semantic(&mut self){self.project(false);}
     fn project(&mut self,sort:bool){
         if self.state.matcher().is_some()||self.state.visual_mode{
@@ -72,7 +86,7 @@ impl BlockViewer{
         }
         let Some(block)=&self.semantic else{return;};
         let selection=if let Some((rows,clipped,selected))=self.original.take(){
-            self.rows=rows;self.clipped=clipped;selected
+            self.rows=rows;self.clipped=clipped;self.sorted=false;selected
         }else{
             // Keep role metadata alongside the bounded rendered rows.
             let sorted;
@@ -205,8 +219,8 @@ impl BlockViewer{
         let sorted;
         let block=if self.sorted{sorted=b.sorted();&sorted}else{b.as_ref()};
         if let Some((text,count))=format.export(&block.sections[i]){
-            let dest=if format.copy(&text){"clipboard"}else{msg!(Internal)};
-            self.status=Some(format!("{} | {count} rows | {dest}",format.name()));
+            let dest=if format.copy(&text){msg!(ClipboardDest)}else{msg!(Internal)};
+            self.status=Some(format!("{} | {dest}",msg!(CopiedRows,count,format.name())));
             *self.capture.0.borrow_mut()=Some(text);
         }
     }
@@ -254,7 +268,7 @@ impl BlockViewer{
                 if self.state.matcher().is_some(){self.status=Some(msg!(CopyFilter).into());}
                 else if let Some(i)=self.table_index(){self.copy_menu=Some(i);}
                 else if let Some(bytes)=self.section().and_then(|i|self.semantic.as_ref()?.hex_at(i)){
-                    let dest=if copy_system(&bytes){"clipboard"}else{msg!(Internal)};
+                    let dest=if copy_system(&bytes){msg!(ClipboardDest)}else{msg!(Internal)};
                     self.status=Some(msg!(HexCopy,bytes.len()/2,dest));
                     *self.capture.0.borrow_mut()=Some(bytes);
                 }
@@ -281,8 +295,8 @@ impl BlockViewer{
                 return true;
             }
             if k.code==KeyCode::Char('s')&&self.semantic.as_ref().is_some_and(|b|b.sortable()){
-                if self.original.is_some() && self.state.matcher().is_none() && !self.state.visual_mode{self.project(false);}
-                self.project(true);
+                if self.original.is_some() && self.state.matcher().is_none() && !self.state.visual_mode{self.reproject(true);}
+                else{self.project(true);}
                 if self.original.is_some()&&self.status.is_none(){self.status=Some(msg!(Sorted).into());}
                 return true;
             }
@@ -368,39 +382,31 @@ impl BlockViewer{
         if self.original.is_some() && self.projected_width!=area.width && self.copy_menu.is_none()
             && !self.composing() && self.state.matcher().is_none() && !self.state.visual_mode
             && self.state.wrap_mode()==WrapMode::NoWrap{
-            // Anchor the same source section across modal resize and fullscreen changes.
-            let section=self.section();
-            let selected=self.state.selected_id().map(|n|n.saturating_sub(1) as usize).unwrap_or(0);
-            let offset=selected.saturating_sub(self.sections.partition_point(|s|Some(*s)<section));
-            let sort=self.sorted;
-            self.project(false);
-            self.project(sort);
-            let start=self.sections.partition_point(|s|Some(*s)<section);
-            let end=self.sections.partition_point(|s|Some(*s)<=section);
-            if start<end{
-                self.state.select_by_id((start+offset).min(end-1) as u64+1);
-                self.prepare();self.state.reveal_selection();
-            }
+            self.reproject(self.sorted);
         }
         self.apply_roles(theme);self.prepare();
         let pos=self.state.selected_index().map_or(0,|i|i+1);
         let count=self.rows.len();
-        let warning=if self.clipped{" | truncated index"}else{""};
+        let warning=if self.clipped{format!(" | {}",msg!(TruncatedIndex))}else{String::new()};
         let head=if self.copy_menu.is_some(){
             if area.width<72{" 1 TSV  2 MD  3 CSV  4 HTML".into()}else{msg!(TableMenu).into()}
         }else if let Some(status)=&self.status{format!(" {status}")}
         else if let Some(tree)=&self.tree{
             let path=self.state.selected_index().and_then(|i|self.rows.get(i)).and_then(|r|r.path.as_deref()).unwrap_or(&tree.title);
-            format!(" Parameter tree snapshot: {} | {pos} / {count}{warning} | {path}",tree.title)
+            format!(" {}: {} | {pos} / {count}{warning} | {path}",msg!(TreeSnapshot),tree.title)
+        }
+        else if self.sorted{
+            format!(" {pos} / {count} | {}{warning}",msg!(Sorted))
         }
         else if self.direct && self.original.is_some(){
-            format!(" {pos} / {count}   r original{warning}")
+            let sort=if !self.sorted&&self.semantic.as_ref().is_some_and(|b|b.sortable()){format!(" | {}",msg!(SortKey))}else{String::new()};
+            format!(" {pos} / {count}   {}{sort}{warning}",msg!(OriginalKey))
         }else{
             let title=if self.original.is_some(){msg!(ViewerReflow)}
                 else if self.has_historical_tree(){msg!(ViewerTree)}
                 else if self.semantic.is_some(){msg!(ViewerWrap)}
                 else{msg!(Viewer)};
-            let pan=if self.column==0{String::new()}else{format!(" | col {}",self.column+1)};
+            let pan=if self.column==0{String::new()}else{format!(" | {} {}",msg!(PanColumn),self.column+1)};
             format!(" {title} | {pos} / {count}{pan}{warning}")
         };
         buf.set_style(area,theme.primary().bg(theme.bg_light));
@@ -439,6 +445,18 @@ mod tests{
         v.set_column(8);v.apply_roles(&theme);
         assert_eq!(v.rows.iter().find(|r|r.role==Role::Before).unwrap().copy_text(),"- Before: before");
     }
+    #[test]fn sorting_keeps_the_active_table_and_restores_reported_frequency_order(){
+        use crate::result_layout::{OutputBlock,Column};
+        let mut block=OutputBlock::default();block.text("Overview");
+        block.typed_table(&[Column::Number],&["MHz"],vec![vec!["923.375".into()],vec!["920.625".into()]]);
+        let mut log=OutputLog::default();log.push_block("raw",Some(block));
+        let mut v=BlockViewer::new(log,0,false);v.toggle_semantic();
+        v.key(key(KeyCode::End));assert_eq!(v.table_index(),Some(1));
+        v.key(key(KeyCode::Char('s')));assert_eq!(v.table_index(),Some(1));
+        assert!(v.rows.last().unwrap().text.contains("923.375"));
+        v.key(key(KeyCode::Char('r')));v.key(key(KeyCode::Char('r')));
+        assert!(v.rows.last().unwrap().text.contains("920.625"));
+    }
     #[test]fn sorted_resource_view_restores_original_order(){
         let mut block=crate::result_layout::OutputBlock::default();
         block.typed_table(&[crate::result_layout::Column::Text,crate::result_layout::Column::ResourceId],&["Resource","编号"],vec![vec!["first".into(),"10".into()],vec!["second".into(),"2".into()]]);
@@ -448,9 +466,9 @@ mod tests{
         let first=|v:&BlockViewer|v.rows.iter().find(|r|r.text.contains("first")||r.text.contains("second")).unwrap().text.clone();
         assert!(first(&v).contains("first"));
         v.key(key(KeyCode::Char('s')));
-        assert!(first(&v).contains("second"));
+        assert!(first(&v).contains("second"));assert!(v.sorted);
         v.key(key(KeyCode::Char('r')));
-        assert!(first(&v).contains("first"));
+        assert!(first(&v).contains("first"));assert!(!v.sorted);
     }
     #[test]fn copy_whole_table_from_wrapped_cell_uses_only_selected_section(){
         let mut b=crate::result_layout::OutputBlock::default();

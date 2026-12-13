@@ -495,7 +495,13 @@ macro_rules! msg {
     (FindBack) => { if crate::locale::chinese(){"/ 搜索 | Esc 返回"}else{"/ search | Esc back"} };
     (CopyFilter) => { if crate::locale::chinese(){"复制整表前请清除搜索和筛选"}else{"Clear search/filter before copying a whole table"} };
     (CopyRow) => { if crate::locale::chinese(){"请先移到表格或十六进制数据行"}else{"Move to a table or hex row to copy"} };
-    (Sorted) => { if crate::locale::chinese(){"已按读取次数 / ID / EPC 排序 | r 恢复原序"}else{"Sorted by reads / ID / EPC | r original"} };
+    (ClipboardDest) => {if crate::locale::chinese(){"剪贴板"}else{"clipboard"}};
+    (TreeSnapshot) => {if crate::locale::chinese(){"参数树快照"}else{"Parameter tree snapshot"}};
+    (TruncatedIndex) => {if crate::locale::chinese(){"索引已截断"}else{"truncated index"}};
+    (OriginalKey) => {if crate::locale::chinese(){"r 原始格式"}else{"r original"}};
+    (PanColumn) => {if crate::locale::chinese(){"列"}else{"col"}};
+    (SortKey) => {if crate::locale::chinese(){"s 排序"}else{"s sort"}};
+    (Sorted) => { if crate::locale::chinese(){"已按各表主列排序 | r 恢复原序"}else{"Sorted by table key | r original"} };
     (PathCopied) => { if crate::locale::chinese(){"已复制路径"}else{"Path copied to clipboard"} };
     (CopiedRows, $($arg:tt)*) => { if crate::locale::chinese(){format!("已复制 {} 行为 {}", $($arg)*)}else{format!("Copied {} rows as {}", $($arg)*)} };
     (Cached, $($arg:tt)*) => { if crate::locale::chinese(){format!("{} · 缓存观测值", $($arg)*)}else{format!("{} ? cached observation", $($arg)*)} };

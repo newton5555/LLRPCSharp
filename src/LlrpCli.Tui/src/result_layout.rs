@@ -12,9 +12,35 @@ pub enum Column { Text, Number, ResourceId, Epc, Reads }
 impl Column {
     pub fn numeric(self)->bool{matches!(self,Self::Number|Self::ResourceId|Self::Reads)}
     fn sort_key(columns:&[Self])->Option<(usize,Self)>{
-        [Self::Reads,Self::ResourceId,Self::Epc].into_iter()
+        [Self::Reads,Self::ResourceId,Self::Epc,Self::Number].into_iter()
             .find_map(|key|columns.iter().position(|c|*c==key).map(|i|(i,key)))
     }
+}
+// Compare decimal cells without losing precision on u64 counters. Leading
+// zeros in EPCs remain significant. Missing values always follow measured ones.
+fn decimal(value:&str)->Option<(bool,usize,&str,&str)>{
+    let digits=value.strip_prefix('-').unwrap_or(value);
+    let (whole,fraction)=digits.split_once('.').unwrap_or((digits,""));
+    if whole.is_empty()||!whole.bytes().chain(fraction.bytes()).all(|b|b.is_ascii_digit()){return None;}
+    let whole=whole.trim_start_matches('0');
+    let fraction=fraction.trim_end_matches('0');
+    let negative=value.starts_with('-')&&(!whole.is_empty()||!fraction.is_empty());
+    Some((negative,whole.len(),whole,fraction))
+}
+fn compare_cells(key:Column,a:Option<&String>,b:Option<&String>)->std::cmp::Ordering{
+    use std::cmp::Ordering::*;
+    let value=|v:&String|!v.is_empty()&&v!="-"&&v!="—";
+    let a=a.filter(|s|value(s));
+    let b=b.filter(|s|value(s));
+    if key==Column::Epc{return b.is_some().cmp(&a.is_some()).then(a.cmp(&b));}
+    let x=a.and_then(|s|decimal(s));
+    let y=b.and_then(|s|decimal(s));
+    let (Some(x),Some(y))=(x,y) else{return y.is_some().cmp(&x.is_some());};
+    let order=match (x.0,y.0){
+        (true,false)=>Less,(false,true)=>Greater,
+        (true,true)=>y.cmp(&x),(false,false)=>x.cmp(&y),
+    };
+    if key==Column::Reads{order.reverse()}else{order}
 }
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub enum Section{
@@ -147,12 +173,7 @@ impl OutputBlock{
         for section in &mut view.sections{
             let Section::Table{columns,rows,..}=section else{continue};
             let Some((i,key))=Column::sort_key(columns) else{continue};
-            rows.sort_by(|a,b|{
-                let (Some(x),Some(y))=(a.get(i),b.get(i)) else{return a.len().cmp(&b.len())};
-                if key==Column::Epc{return x.cmp(y);}
-                let order=x.parse::<u64>().ok().cmp(&y.parse::<u64>().ok());
-                if key==Column::Reads{order.reverse()}else{order}
-            });
+            rows.sort_by(|a,b|compare_cells(key,a.get(i),b.get(i)));
         }
         view
     }
@@ -165,7 +186,7 @@ impl OutputBlock{
                     let mut result=Vec::new();
                     for row in rows{
                         if row.len()!=3{for value in row{result.push(DetailRow{text:cell(value),role:Role::Plain});}continue;}
-                        result.push(DetailRow{text:format!("Field: {}",cell(&row[0])),role:Role::Heading});
+                        result.push(DetailRow{text:format!("{}: {}",msg!(Field),cell(&row[0])),role:Role::Heading});
                         result.push(DetailRow{text:msg!(BeforeRow,cell(&row[1])),role:Role::Before});
                         result.push(DetailRow{text:msg!(AfterRow,cell(&row[2])),role:Role::After});
                     }
@@ -206,7 +227,7 @@ impl OutputBlock{
                 Section::Diff{rows}=>{
                     for r in rows{
                         if r.len()!=3{for v in r{push(cell(v),Role::Plain);}continue;}
-                        push(format!("Field: {}",cell(&r[0])),Role::Heading);
+                        push(format!("{}: {}",msg!(Field),cell(&r[0])),Role::Heading);
                         push(msg!(BeforeRow,cell(&r[1])),Role::Before);
                         push(msg!(AfterRow,cell(&r[2])),Role::After);
                         push(String::new(),Role::Plain);
@@ -253,6 +274,21 @@ fn table(headers:&[String],rows:&[Vec<String>],width:usize)->Vec<String>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn typed_sort_preserves_precision_and_places_unknowns_last(){
+        for header in ["Power","功率"]{
+            let mut b=OutputBlock::default();
+            let values=["-","10.20","-2.05","2","-10","2.000","-2.5","0","-0.00","N/A"];
+            b.typed_table(&[Column::Number],&[header],values.map(|x|vec![x.to_string()]).into());
+            let view=b.sorted();
+            let Section::Table{rows,..}=&view.sections[0] else{panic!()};
+            assert_eq!(rows.iter().map(|r|r[0].as_str()).collect::<Vec<_>>(),["-10","-2.5","-2.05","0","-0.00","2","2.000","10.20","-","N/A"]);
+            assert_ne!(view,b);
+        }
+        let mut b=OutputBlock::default();
+        b.typed_table(&[Column::Reads],&["读取次数"],vec![vec![],vec!["18446744073709551614".into()],vec!["18446744073709551615".into()]]);
+        let Section::Table{rows,..}=&b.sorted().sections[0] else{panic!()};
+        assert_eq!(rows[0][0],u64::MAX.to_string());assert!(rows[2].is_empty());
+    }
     #[test]fn hex_copy_stops_at_section_and_checks_offsets(){
         let mut b=OutputBlock::default();
         b.styled(Role::Payload,"0000  00 FF");
