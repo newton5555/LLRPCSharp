@@ -80,7 +80,7 @@ impl ParameterCompletion{
         if !text.ends_with(char::is_whitespace)||text.chars().any(char::is_control)
             ||text.split_whitespace().any(|t|matches!(t.to_ascii_lowercase().as_str(),"--confirm"|"--authorize"|"--yes")){return None;}
         let (parameter,_)=self.completion_context(text,"");
-        crate::grok_ui::question::Question::new(text,parameter?)
+        crate::grok_ui::question::Question::new(text,parameter?,self.command_path(text)?)
     }
     fn completion_context(&self,text:&str,suffix:&str)->(Option<crate::protocol::ParameterMetadata>,Vec<(String,String)>){
         if text.contains(['"','\'','\n','\r']){return (None,vec![]);}
@@ -117,7 +117,7 @@ impl ParameterCompletion{
         let mut values=Vec::<(String,String)>::new();
         let parameter=waiting.filter(|p|applies(p)).or_else(||(!prefix.starts_with("--")).then(||op.parameters.iter().find(|p|p.position==Some(positional)&&applies(p))).flatten());
         if let Some(p)=parameter{
-            let desc=format!("{}{}",crate::locale::parameter(&p.kind),p.unit.as_ref().map_or(String::new(),|u|format!(" ({u})")));
+            let desc=crate::locale::parameters::hint(&op.path,p);
             values.extend(p.choices.iter().map(|v|(v.clone(),desc.clone())));
             if let Some((captured,items))=p.completion_source.as_ref().and_then(|source|self.cache.get(source)){
                 if captured.elapsed()<CACHE_TTL{
@@ -126,7 +126,7 @@ impl ParameterCompletion{
             }
         }else{
             values.extend(op.parameters.iter().filter(|p|p.position.is_none()&&applies(p)&&(p.repeatable||!seen.contains(p.name.as_str())))
-                .map(|p|(p.name.clone(),crate::locale::parameter(&p.kind).to_owned())));
+                .map(|p|(p.name.clone(),crate::locale::parameters::hint(&op.path,p))));
         }
         let mut unique=BTreeSet::new();
         let base=&text[..path.len()+1+start];

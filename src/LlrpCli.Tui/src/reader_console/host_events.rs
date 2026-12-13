@@ -10,6 +10,15 @@ impl ReaderConsole {
                     vec![op.path.clone(),self.hints.get(&op.path).cloned().unwrap_or_default()]
                 }).collect();
                 block.table(&["命令","用法与说明"],rows);
+                block.preview_end=Some(block.sections.len());
+                let parameters=self.composer.parameters.operations.iter().flat_map(|op|{
+                    op.parameters.iter().map(move |p|vec![op.path.clone(),p.name.clone(),
+                        crate::locale::parameters::hint(&op.path,p),p.choices.join(" | ")])
+                }).collect::<Vec<_>>();
+                if !parameters.is_empty(){
+                    block.styled(result_layout::Role::Heading,"命令参数");
+                    block.table(&["命令","参数","说明","候选值"],parameters);
+                }
             },
             "reader.connect"|"reader.reconnect"=>{
                 let version=match version{

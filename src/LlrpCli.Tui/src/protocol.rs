@@ -673,9 +673,28 @@ mod tests{
 #[ignore = "tools/Test-TuiCatalog.py supplies temporary loopback responses"]
 fn catalog_replay(){
     let input=std::fs::read_to_string(std::env::var("LLRP_TUI_REPLAY").unwrap()).unwrap();
+    let hello=std::path::PathBuf::from(std::env::var("LLRP_TUI_REPLAY").unwrap()).with_file_name("hello.json");
+    let HostEvent::Hello{operations:Some(ops),..}=serde_json::from_slice(&std::fs::read(hello).unwrap()).unwrap() else{panic!("missing Host operations")};
+    for op in &ops{
+        assert!(crate::locale::description(&op.path).is_some(),"missing command {}",op.path);
+        for p in &op.parameters{
+            assert!(crate::locale::parameters::description(&op.path,&p.name).is_some(),"missing {} {}",op.path,p.name);
+        }
+    }
+    println!("Checked {} operations and {} parameter descriptions",ops.len(),ops.iter().map(|op|op.parameters.len()).sum::<usize>());
     // This ignored, isolated replay is run in a dedicated test process.
     for language in [crate::locale::Language::English,crate::locale::Language::Chinese]{
       crate::locale::initialize(Some(language));
+      for op in &ops{
+          for p in &op.parameters{
+              let hint=crate::locale::parameters::hint(&op.path,p);
+              if crate::locale::chinese(){
+                  assert!(hint.contains(crate::locale::parameters::description(&op.path,&p.name).unwrap()));
+              }else{
+                  assert!(hint.starts_with(&p.kind));
+              }
+          }
+      }
       // A Chinese label and a mixed query must not move the caret into the counter.
       {
           use ratatui::{buffer::Buffer,layout::Rect};

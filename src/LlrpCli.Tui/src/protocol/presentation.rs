@@ -113,6 +113,12 @@ pub(super) fn advanced(b:&mut OutputBlock,rows:Vec<Vec<String>>){
             else if option.contains("antenna") {Group::AntennaAndRf}
             else if option.contains("filter") || option.contains("state-aware") {Group::TagSelection}
             else {Group::OtherOptions};
+        let mut row=row;
+        if crate::locale::chinese(){
+            if let Some(label)=crate::locale::parameters::description("inventory set",&row[0]){
+                row[0]=format!("{label} ({})",row[0]);
+            }
+        }
         groups.entry(group).or_default().push(row);
     }
     for (group,rows) in groups{

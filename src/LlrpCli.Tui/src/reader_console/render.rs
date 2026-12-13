@@ -3,14 +3,13 @@ use super::*;
 
 impl ReaderConsole {
     pub(super) fn dialog_spec(&self)->(&'static str,String,grok_ui::modal_window::ModalSizing,bool){
-        let nav=if self.caps.ascii{msg!(Navigate)}else{"\u{2191}/\u{2193} nav"};
         let hovered=self.dialog_close_hovered;
         if self.confirmation_card.as_ref().is_some_and(|c|c.ordinary()){
             (msg!(PromptReview),String::new(),grok_ui::modal_window::ModalSizing::wide(),hovered)
         }else if let Some(p)=self.modal.palette(){
             (p.modal_title(),p.modal_footer().to_owned(),grok_ui::modal_window::ModalSizing::commands(),hovered)
         }else if self.modal.question().is_some(){
-            (msg!(Param),format!("{nav} | Enter insert | Esc cancel"),grok_ui::modal_window::ModalSizing::shortcuts(),hovered)
+            (msg!(Param),String::new(),grok_ui::modal_window::ModalSizing::shortcuts(),hovered)
         }else if let Some(help)=self.modal.help(){
             (msg!(Shortcuts),help.footer().into(),grok_ui::modal_window::ModalSizing::shortcuts(),hovered)
         }else{
@@ -154,6 +153,8 @@ impl ReaderConsole {
         let mut dialog_spec=dialog.then(||self.dialog_spec());
         if let (Some(card),Some((_,_,sizing,_)))=(self.confirmation_card.as_ref().filter(|c|c.ordinary()),dialog_spec.as_mut()){
             card.fit(screen,sizing);
+        }else if let (Some(question),Some((_,_,sizing,_)))=(self.modal.question(),dialog_spec.as_mut()){
+            question.fit(screen,sizing);
         }
         if let Some((_,_,sizing,_))=dialog_spec.as_ref(){
             self.hit.aux=grok_ui::modal_window::content_rect(screen,sizing).unwrap_or_default();

@@ -102,6 +102,7 @@ def run(tmp,port):
     threading.Thread(target=collect,daemon=True).start()
     try:
         hello=events.get(timeout=15)
+        (tmp/"hello.json").write_text(json.dumps(hello),encoding="utf8")
         paths={v["path"] for v in hello["operations"]}
         seen=set()
         failures=[]

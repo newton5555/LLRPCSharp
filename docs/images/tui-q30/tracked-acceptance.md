@@ -111,3 +111,9 @@ The win-x64 package totals 91,286,023 bytes. llrp.exe SHA-256 is B3D0415FA30D5D0
 - [rx type=36](zh-diag-rx.png) narrowed the list to the 283-byte response. Pressing l displayed [link=1.1:5](zh-diag-link.png), including the 10-byte TX request. Enter then t showed [M_Success and ROSpec 14150 Disabled](zh-diag-decoded.png). Esc twice restored the filtered response. The restored screenshot and the pre-link screenshot had identical SHA-256 hashes (5BE0F7BACA4AC72B50C70ABC27A85B41FBF3A8B76665C4A7EE7F32CD048AAC91), so only one copy is retained. Cleared the log and disconnected. No reader mutation or inventory start.
 - Automated tests cover cross-session and stream ID reuse, ID 42 vs 420, zero-ID frames, ordinary notices that resemble wire data, incomplete frame decode suppression, and restoration of an existing filter. These are correlation candidates. A reused ID within the same stream can match multiple requests.
 - All 15 interactive scripts passed. Both Rust configurations passed 434 tests, plus the isolated 85-response bilingual catalog replay and self-contained package lifecycle test. The Host and SDK were unchanged.
+
+## Chinese parameter guidance in Windows Terminal
+
+- Self-contained win-x64, 91,281,415 bytes, llrp.exe SHA-256 E2F93E821336C62B55024B8C148FF9CF61614E7232DAC98EF045E7D1A121C78F. Package lifecycle passed.
+- Connected to a loopback 1.0.1 reader. Checked [14 report options](zh-param-options.png), [numeric draft](zh-param-question.png) and [literal session choices](zh-param-choice.png). The earlier malformed connect line visible behind the dialog came from IME composition. Neither inventory draft was submitted.
+- Both Rust configurations passed 435 tests each. Isolated catalog replay checked 81 operations, 254 parameter declarations and 85 responses. All 15 interaction scripts passed before the final size adjustment. Question, Modal, Language and Palette passed again after it.

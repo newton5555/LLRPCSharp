@@ -46,6 +46,10 @@ with tempfile.TemporaryDirectory() as tmp:
                  ("reader reconnect\r","没有上次连接记录"),("plan validate\r","请先使用 connect"),
                  ("","Connect a reader first."),("protocol encode bad-frame\r","请检查命令参数和用法")])
     assert (Path(tmp)/"language").read_text()=="zh-CN"
+    session(["--lang","zh-CN"],[("","SDK 盘点空闲"),
+            ("protocol encode get-rospecs --message-id ","--message-id"),
+            ("\x1bOS","报文编号"),("42","42"),("\r","protocol encode get-rospecs --message-id 42"),
+            ("\r","往返字节一致")])
     session(["--lang","en-US"],[("","SDK inventory idle")])
     session([],[("","SDK 盘点空闲"),("/language\r","Language saved: English")])
     assert (Path(tmp)/"language").read_text()=="en-US"

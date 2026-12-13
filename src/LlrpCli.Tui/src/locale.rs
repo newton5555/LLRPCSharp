@@ -25,6 +25,7 @@ pub fn switch(language:Language)->bool{
     fs::create_dir_all(path.parent().unwrap()).and_then(|_|fs::write(path,if chinese(){"zh-CN"}else{"en-US"})).is_ok()
 }
 mod commands;
+pub(crate) mod parameters;
 pub(crate) mod outcomes;
 pub use commands::description;
 #[derive(Clone,Copy,Debug)]

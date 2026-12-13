@@ -18,17 +18,24 @@ pub struct Question{
     painted:Option<Rect>,
 }
 impl Question{
-    pub fn new(draft:&str,p:ParameterMetadata)->Option<Self>{
+    pub fn new(draft:&str,p:ParameterMetadata,path:&str)->Option<Self>{
         if !p.takes_value||p.name.starts_with("--confirm")||p.name.starts_with("--authorize"){return None;}
         let numeric=matches!(p.kind.as_str(),"uint8"|"uint16"|"uint32"|"uint64");
+        let hint=crate::locale::parameters::hint(path,&p);
         let choices=p.choices;
         if choices.is_empty()&&!numeric{return None;}
         if choices.len()>128||choices.iter().any(|v|!safe_token(v)){return None;}
-        let label=format!("{} ({})",p.name,p.unit.as_deref().unwrap_or_else(||crate::locale::parameter(&p.kind)));
+        let label=if crate::locale::chinese(){format!("{} · {hint}",p.name)}else{format!("{} ({})",p.name,p.unit.as_deref().unwrap_or(&p.kind))};
         Some(Self{draft:draft.into(),label,kind:p.kind,choices,selected:None,input:LineEditor::default(),error:false,painted:None})
     }
     pub fn usable(area:Rect)->bool{area.width>=32&&area.height>=6}
     pub fn desired_height(&self)->u16{if self.choices.is_empty(){6}else{(self.choices.len().min(6) as u16+4).max(6)}}
+    pub fn fit(&self,screen:Rect,sizing:&mut super::modal_window::ModalSizing){
+        // The question draws one context-sensitive key line inside its own viewport.
+        sizing.footer_lines=0;
+        let height=self.desired_height()+2+sizing.v_pad;
+        sizing.v_margin=screen.height.saturating_sub(height)/2;
+    }
     fn rows(&self,area:Rect)->usize{area.height.saturating_sub(4) as usize}
     fn start(&self,area:Rect)->usize{
         super::picker_core::compute_scroll_offset(self.selected.unwrap_or(0),self.choices.len(),self.rows(area),0)
@@ -118,9 +125,24 @@ mod tests{
     }
     fn key(code:KeyCode)->Event{Event::Key(KeyEvent::new(code,KeyModifiers::NONE))}
     fn draw(q:&mut Question,a:Rect){q.draw(&mut Buffer::empty(a),a,&Theme::groknight());}
+    #[test]fn dialog_height_tracks_actual_choices_and_has_one_key_line(){
+        use crate::grok_ui::modal_window::{ModalSizing,content_rect};
+        for count in [0,2,6,12]{
+            let p=parameter("uint8",(0..count).map(|n|n.to_string()).collect());
+            let q=Question::new("inventory set --session ",p,"inventory set").unwrap();
+            for height in 14..60{
+                let screen=Rect::new(0,0,100,height);
+                let mut sizing=ModalSizing::shortcuts();
+                q.fit(screen,&mut sizing);
+                let content=content_rect(screen,&sizing).unwrap();
+                assert_eq!(sizing.footer_lines,0);
+                assert!((q.desired_height()..=q.desired_height()+1).contains(&content.height));
+            }
+        }
+    }
     #[test]fn no_default_and_explicit_answer_only(){
         let a=Rect::new(0,0,80,8);
-        let mut q=Question::new("inventory set --session ",parameter("choice",vec!["0".into(),"1".into()])).unwrap();
+        let mut q=Question::new("inventory set --session ",parameter("choice",vec!["0".into(),"1".into()]),"inventory set").unwrap();
         draw(&mut q,a);
         assert_eq!(q.handle(&key(KeyCode::Enter),a),Answer::Stay);
         q.handle(&key(KeyCode::Down),a);draw(&mut q,a);
@@ -130,7 +152,7 @@ mod tests{
     }
     #[test]fn numeric_input_validates_range_and_rejects_paste_of_command(){
         let a=Rect::new(0,0,80,6);
-        let mut q=Question::new("inventory set --session ",parameter("uint8",vec![])).unwrap();
+        let mut q=Question::new("inventory set --session ",parameter("uint8",vec![]),"inventory set").unwrap();
         draw(&mut q,a);
         q.handle(&Event::Paste("1 --confirm x".into()),a);
         assert_eq!(q.handle(&key(KeyCode::Enter),a),Answer::Stay);
