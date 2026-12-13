@@ -216,14 +216,8 @@ impl Palette{
     }
     fn paint_grouped(&mut self,buf:&mut Buffer,content:Rect,close:Rect,theme:&Theme)->Option<(u16,u16)>{
         if content.width<24||content.height<4{return None;}
-        let search=Rect::new(content.x,content.y,content.width,1);
-        let query_width=content.width.saturating_sub(20) as usize;
-        let view=self.state.query_viewport(query_width);
-        let query=self.state.query().get(view.visible_byte_range).unwrap_or("");
-        buf.set_string(content.x,content.y,msg!(SearchBox),theme.muted());
-        buf.set_stringn(content.x+9,content.y,query,query_width,theme.primary());
         let count=format!("{}/{}",self.filtered.len(),self.entries.len());
-        buf.set_string(content.right().saturating_sub(count.width() as u16+1),content.y,count,theme.muted());
+        let (search,cursor)=self.state.draw_search(buf,content,theme,Some(&count));
         let line=if super::terminal_caps::TerminalCaps::detect().ascii{"-"}else{"\u{2500}"};
         buf.set_string(content.x,content.y+1,line.repeat(content.width as usize),theme.muted());
         let visual=self.display_rows();
@@ -265,22 +259,14 @@ impl Palette{
         if visual.len()>height{
             super::render_scrollbar_styled(buf,Some(Rect::new(content.right()-1,content.y+3,1,height as u16)),visual.len().min(u16::MAX as usize) as u16,height as u16,start.min(u16::MAX as usize) as u16,Style::default().bg(theme.bg_dark),Style::default().fg(theme.gray_bright).bg(theme.bg_dark));
         }
-        if visual.is_empty(){buf.set_stringn(content.x,content.y+3," No matching commands",content.width as usize,theme.muted());}
+        if visual.is_empty(){buf.set_stringn(content.x,content.y+3,msg!(EmptyCommandSearch),content.width as usize,theme.muted());}
         self.state.hit_areas=Some(PickerHitAreas{close_button:close,search_bar:search,item_rects,entry_indices,tab_rects:vec![],filter_rect:None});
-        Some((content.x+9+view.cursor_display_column.min(query_width.saturating_sub(1)) as u16,content.y))
+        Some(cursor)
     }
     fn paint_entries(&mut self,buf:&mut Buffer,content:Rect,close:Rect,theme:&Theme,footer:bool)->Option<(u16,u16)>{
-        let search=Rect::new(content.x,content.y,content.width,1);
         let total=self.filtered.len();
         let counter=format!("{}/{}",total,self.entries.len());
-        let reserve=if content.width>=32{counter.width() as u16+2}else{0};
-        let query_width=content.width.saturating_sub(10+reserve) as usize;
-        // Same canonical query editor and viewport as upstream Grok.
-        let view=self.state.query_viewport(query_width);
-        let visible=self.state.query().get(view.visible_byte_range).unwrap_or("");
-        buf.set_string(content.x,content.y,msg!(SearchBox),theme.muted());
-        buf.set_string(content.x+9,content.y,visible,theme.primary());
-        if reserve>0{buf.set_string(content.right()-reserve+1,content.y,&counter,theme.muted());}
+        let (search,cursor)=self.state.draw_search(buf,content,theme,(content.width>=32).then_some(counter.as_str()));
         // Optional divider, reclaim its row at minimal usable height.
         let divider=u16::from(content.height>=5);
         if divider>0{
@@ -324,13 +310,13 @@ impl Palette{
         if scrollbar{
             super::render_scrollbar_styled(buf,Some(Rect::new(content.right()-1,content.y+1+divider,1,rows as u16)),total.min(u16::MAX as usize) as u16,rows as u16,start.min(u16::MAX as usize) as u16,Style::default().bg(theme.bg_dark),Style::default().fg(theme.gray_bright).bg(theme.bg_dark));
         }
-        if total==0&&rows>0{buf.set_string(content.x,content.y+1+divider,if self.tag_mode.is_some(){" No matching sampled EPCs"}else{" No matching commands"},theme.muted());}
+        if total==0&&rows>0{buf.set_string(content.x,content.y+1+divider,if self.tag_mode.is_some(){msg!(EmptyEpcSearch)}else{msg!(EmptyCommandSearch)},theme.muted());}
         if footer && content.height>=3{
             let footer_y=content.bottom().saturating_sub(1);
-            buf.set_string(content.x,footer_y,truncate_str(if self.tag_mode.is_some(){" Enter prepare draft | Esc close | EPC match not proof of uniqueness"}else{" Enter select | Esc close | Up/Down nav"},content.width as usize),theme.muted());
+            buf.set_string(content.x,footer_y,truncate_str(if self.tag_mode.is_some(){msg!(TagPickerKeys)}else{msg!(CompactPickerKeys)},content.width as usize),theme.muted());
         }
         self.state.hit_areas=Some(PickerHitAreas{close_button:close,search_bar:search,item_rects,entry_indices,tab_rects:vec![],filter_rect:None});
-        Some((content.x+9+view.cursor_display_column.min(query_width.saturating_sub(1)) as u16,content.y))
+        Some(cursor)
     }
 }
 #[cfg(test)]

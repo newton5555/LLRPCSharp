@@ -111,6 +111,9 @@ pub(crate) struct LiveMonitor{
     overview_offset:usize,
     overview_max:usize,
     detail:bool,
+    detail_top:usize,
+    detail_max:usize,
+    detail_page:usize,
     last_click:Option<(String,std::time::Instant)>,
     headers:Vec<(Rect,Sort)>,
     records:Vec<(Rect,String)>,
@@ -138,7 +141,11 @@ impl LiveMonitor{
     pub fn scroll(&mut self,delta:isize,tags:&[TagRow]){
         if self.diagnostics{self.diagnostic_view.scroll(delta);}
         else if self.tab==DashboardTab::Overview{self.overview_offset=self.overview_offset.saturating_add_signed(delta).min(self.overview_max);}
-        else if !self.detail && self.editing.is_none(){
+        else if self.detail{
+            self.notice=None;
+            self.detail_top=self.detail_top.saturating_add_signed(delta).min(self.detail_max);
+        }
+        else if self.editing.is_none(){
             use crossterm::event::*;
             let code=if delta<0{KeyCode::Up}else{KeyCode::Down};
             self.key(KeyEvent::new(code,KeyModifiers::NONE),tags,true);
@@ -231,6 +238,7 @@ impl LiveMonitor{
                 return MonitorAction::Stay;
             }
             if let Some((_,epc))=self.records.iter().find(|(r,_)|r.contains(point)){
+                self.detail_top=0;
                 self.detail=self.last_click.as_ref().is_some_and(|(prev,time)|prev==epc && time.elapsed().as_millis()<450);
                 self.last_click=Some((epc.clone(),std::time::Instant::now()));
                 self.selected=Some(epc.clone());self.notice=None;self.invalidate();
@@ -353,7 +361,7 @@ impl LiveMonitor{
         put(buf,area.y+1,&sep.repeat(area.width as usize),theme.muted());
         let fields=[
             ("Host",if ctx.ready{msg!(Ready)}else{msg!(Starting)}.to_owned()),
-            (msg!(Observe),if ctx.capture.available{if ctx.capture.active{msg!(CaptureOn)}else{msg!(Off)}}else if ctx.sdk{msg!(Unavailable)}else if ctx.frames{"On (SIM)"}else{"Off (SIM)"}.to_owned()),
+            (msg!(Observe),if ctx.capture.available{if ctx.capture.active{msg!(CaptureOn)}else{msg!(Off)}}else if ctx.sdk{msg!(Unavailable)}else if ctx.frames{msg!(SimOn)}else{msg!(SimOff)}.to_owned()),
             if ctx.capture.available{(msg!(Capture),ctx.capture.summary.clone())}else{(msg!(ActiveDiagnostic),if ctx.diagnostic{msg!(Yes)}else{msg!(No)}.to_owned())},
             (msg!(Pending),ctx.pending.to_string()),
             (msg!(Untracked),ctx.status.map_or_else(||msg!(NotReported).into(),|v|v.untracked.to_string())),
@@ -385,7 +393,7 @@ impl LiveMonitor{
             else if self.diagnostic_view.can_decode()&&ctx.capture.available{msg!(WireDetail).into()}
             else if self.diagnostic_view.in_detail(){msg!(DetailKeys).into()}
             else if ctx.capture.available{msg!(WireKeys).into()}
-            else{"Up/Down select | PgUp/PgDn | End latest | Enter detail | / filter | y copy | Esc back".into()};
+            else{msg!(EventKeys).into()};
         put(buf,area.bottom()-1,&hint,theme.muted());
     }
     fn ordered(&mut self,tags:&[TagRow])->std::rc::Rc<TagOrder>{
@@ -435,8 +443,24 @@ impl LiveMonitor{
             }
             return MonitorAction::Stay;
         }
-        if key.code==Enter && key.modifiers.is_empty() && self.painted.is_some(){self.detail=true;return MonitorAction::Stay;}
-        if self.detail && action!=Some(A::MonitorCopy){return MonitorAction::Stay;}
+        if self.detail && action!=Some(A::MonitorCopy){
+            if key.modifiers.is_empty(){
+                let page=self.detail_page.saturating_sub(1).max(1);
+                self.detail_top=match key.code{
+                    Up=>self.detail_top.saturating_sub(1),
+                    Down=>self.detail_top.saturating_add(1),
+                    PageUp=>self.detail_top.saturating_sub(page),
+                    PageDown=>self.detail_top.saturating_add(page),
+                    Home=>0,
+                    End=>self.detail_max,
+                    _=>self.detail_top,
+                }.min(self.detail_max);
+            }
+            return MonitorAction::Stay;
+        }
+        if key.code==Enter && key.modifiers.is_empty() && self.painted.is_some(){
+            self.detail=true;self.detail_top=0;return MonitorAction::Stay;
+        }
         match action{
             Some(A::MonitorFilter)=>{self.editing=Some(self.filter.clone());self.reset_selection();return MonitorAction::Stay;},
             Some(A::MonitorSort)=>{self.sort=self.sort.next();self.reverse=false;self.invalidate();return MonitorAction::Stay;},
@@ -494,14 +518,21 @@ impl LiveMonitor{
         if let Some(i)=selected.filter(|_|self.detail){
             let t=&tags[rows[i]];
             self.painted=Some(t.epc.clone());
-            put(buf,area.y,msg!(TagDetails),bold);
+
             let props=["EPC",msg!(Antenna),msg!(Reads),"RSSI (dBm)"].into_iter().zip(values(t)).map(|(k,v)|vec![k.into(),v]).collect::<Vec<_>>();
             let lines=super::cell_table::grid(&[msg!(Property).into(),msg!(Value).into()],&props,width,ascii,false);
             let room=area.height as usize-2;
-            for (j,line) in lines.iter().take(room).enumerate(){
+            self.detail_max=lines.len().saturating_sub(room);
+            self.detail_page=room;
+            self.detail_top=self.detail_top.min(self.detail_max);
+            let title=if self.detail_max>0{
+                format!("{}  {}/{}",msg!(TagDetails),self.detail_top+1,self.detail_max+1)
+            }else{msg!(TagDetails).into()};
+            put(buf,area.y,&title,bold);
+            for (j,line) in lines.iter().skip(self.detail_top).take(room).enumerate(){
                 line.paint_grid(buf,Rect::new(area.x,area.y+1+j as u16,area.width,1),theme.primary(),theme.muted());
             }
-            put(buf,area.bottom()-1,self.notice.unwrap_or(if lines.len()>room{"Resize | y copy EPC | Esc back"}else{msg!(BackEpc)}),theme.muted());
+            put(buf,area.bottom()-1,self.notice.unwrap_or(if lines.len()>room{msg!(ScrollEpc)}else{msg!(BackEpc)}),theme.muted());
             return;
         }
         let live=status.is_some_and(|t|t.running);
@@ -761,6 +792,37 @@ mod tests{
         assert!(m.filter.is_empty());
         assert_eq!(m.key(key(KeyCode::Char('r')),&[],false),MonitorAction::Stay);
         assert_eq!(m.key(key(KeyCode::F(5)),&[],false),MonitorAction::Close);
+    }
+    #[test]fn tag_detail_scrolls_without_retargeting_or_creating_commands(){
+        use crossterm::event::{KeyCode::*,KeyEvent,KeyModifiers};
+        let key=|code|KeyEvent::new(code,KeyModifiers::NONE);
+        let mut m=LiveMonitor::new_dashboard(true);
+        let epc="AB".repeat(512);
+        let tags=vec![TagRow{epc:epc.clone(),antenna:Some(1),reads:5,rssi:Some(-40)}];
+        let paint=|m:&mut LiveMonitor,w,h|{
+            let a=Rect::new(0,0,w,h);
+            let mut buf=Buffer::empty(a);
+            m.draw(&mut buf,a,&Theme::groknight(),true,"reader",None,&tags,&RateTrend::default(),true);
+            (0..h).flat_map(|y|(0..w).map(move|x|(x,y))).map(|xy|buf.cell(xy).unwrap().symbol()).collect::<String>()
+        };
+        paint(&mut m,36,10);
+        m.dashboard_key(key(Down),&tags,true);
+        paint(&mut m,36,10);
+        m.dashboard_key(key(Enter),&tags,true);
+        assert!(!paint(&mut m,36,10).contains("RSSI"));
+        assert!(m.detail_max>8);
+        m.dashboard_key(key(PageDown),&tags,true);
+        assert_eq!(m.detail_top,7);
+        m.scroll(-3,&tags);
+        assert_eq!(m.detail_top,4);
+        m.dashboard_key(key(End),&tags,true);
+        assert!(paint(&mut m,36,10).contains("RSSI"));
+        assert_eq!(m.dashboard_key(key(Char('y')),&tags,true),MonitorAction::Copy(epc));
+        assert_eq!(m.dashboard_key(key(Char('w')),&tags,true),MonitorAction::Stay);
+        paint(&mut m,120,40);
+        assert_eq!(m.detail_top,0);
+        m.dashboard_key(key(Esc),&tags,true);
+        assert!(!m.detail);
     }
     #[test]fn clipped_epc_allows_full_copy_but_never_draft_and_epoch_clears_selection(){
         use crossterm::event::{KeyCode,KeyEvent,KeyModifiers};

@@ -109,6 +109,24 @@ impl Default for PickerState {
 }
 
 impl PickerState {
+    /// All picker search fields measure the same prefix, query viewport and counter.
+    pub fn draw_search(&self,buf:&mut Buffer,area:Rect,theme:&super::Theme,counter:Option<&str>)->(Rect,(u16,u16)){
+        use unicode_width::UnicodeWidthStr;
+        let label=msg!(SearchBox);
+        let prefix=label.width() as u16;
+        let counter=counter.filter(|c|area.width as usize>=prefix as usize+c.width()+5);
+        let reserve=counter.map_or(0,|c|c.width() as u16+2);
+        let search=Rect::new(area.x,area.y,area.width.saturating_sub(reserve),1);
+        let width=search.width.saturating_sub(prefix+1) as usize;
+        let view=self.query_viewport(width);
+        let text=self.query().get(view.visible_byte_range).unwrap_or("");
+        buf.set_stringn(area.x,area.y,label,search.width as usize,theme.muted());
+        buf.set_stringn(area.x+prefix,area.y,text,width,theme.primary());
+        if let Some(count)=counter{buf.set_string(search.right()+1,area.y,count,theme.muted());}
+        let cursor=area.x+prefix+view.cursor_display_column.min(width.saturating_sub(1)) as u16;
+        (search,(cursor,area.y))
+    }
+
     pub fn with_mode(mode: PickerMode) -> Self {
         Self {
             mode,

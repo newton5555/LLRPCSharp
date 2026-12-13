@@ -676,6 +676,20 @@ fn catalog_replay(){
     // This ignored, isolated replay is run in a dedicated test process.
     for language in [crate::locale::Language::English,crate::locale::Language::Chinese]{
       crate::locale::initialize(Some(language));
+      // A Chinese label and a mixed query must not move the caret into the counter.
+      {
+          use ratatui::{buffer::Buffer,layout::Rect};
+          use unicode_width::UnicodeWidthStr;
+          let mut picker=crate::grok_ui::picker_core::PickerState::default();
+          picker.set_query("盘点RF");
+          let area=Rect::new(4,2,36,1);
+          let mut buf=Buffer::empty(area);
+          let (hit,(x,y))=picker.draw_search(&mut buf,area,&crate::grok_ui::Theme::groknight(),Some("1/81"));
+          assert_eq!(x,area.x+(msg!(SearchBox).width()+"盘点RF".width()) as u16);
+          assert_eq!(y,area.y);
+          assert!(x<hit.right());
+          assert_eq!(buf.cell((hit.right()+1,y)).unwrap().symbol(),"1");
+      }
       // Exercise translated loss labels in this isolated process. Language is global.
       for (untracked,dropped) in [(32,0),(0,8),(32,8)]{
           let status=crate::TelemetryStatus{running:true,unique:10000,reads:120000,rate:32,sample:32,untracked,dropped};

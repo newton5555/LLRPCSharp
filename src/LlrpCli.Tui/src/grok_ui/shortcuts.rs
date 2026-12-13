@@ -133,13 +133,13 @@ impl Help{
         self.state.hit_areas=None;
         if area.width<24||area.height<4{return None;}
         let skip=u16::from(heading);
-        if heading{buf.set_stringn(area.x,area.y," Keyboard shortcuts ",area.width as usize,theme.muted());}
+        if heading{buf.set_stringn(area.x,area.y,format!(" {} ",msg!(Shortcuts)),area.width as usize,theme.muted());}
         let area=Rect::new(area.x,area.y+skip,area.width,area.height-skip);
         if let Some(i)=self.detail{
             if let Some(a)=REGISTRY.all().get(i){
                 let width=area.width as usize;
                 let lines=[a.default_key.display_pretty(),a.description_local().to_owned(),msg!(KeysContext,groups()[category(a.context).unwrap_or(0)]),
-                    a.command.map_or(String::new(),|c|format!("Command: {c}"))];
+                    a.command.map_or(String::new(),|c|msg!(Command,c))];
                 let mut y=area.y;
                 for (i,line) in lines.iter().enumerate(){
                     for part in textwrap::wrap(line,width.max(1)){
@@ -152,11 +152,7 @@ impl Help{
             }
             return None;
         }
-        let search=Rect::new(area.x,area.y,area.width,1);
-        let width=area.width.saturating_sub(10) as usize;
-        let view=self.state.query_viewport(width);
-        buf.set_string(area.x,area.y,msg!(SearchBox),theme.muted());
-        buf.set_stringn(area.x+9,area.y,self.state.query().get(view.visible_byte_range).unwrap_or(""),width,theme.primary());
+        let (search,cursor)=self.state.draw_search(buf,area,theme,None);
         let sep=if super::terminal_caps::TerminalCaps::detect().ascii{"-"}else{"\u{2500}"};
         buf.set_string(area.x,area.y+1,sep.repeat(area.width as usize),theme.muted());
         let count=area.height.saturating_sub(3) as usize;
@@ -194,7 +190,7 @@ impl Help{
         if total>count&&count>0{super::render_scrollbar_styled(buf,Some(Rect::new(area.right()-1,area.y+3,1,count as u16)),total as u16,count as u16,start as u16,Style::default().bg(theme.bg_dark),Style::default().fg(theme.gray_dim));}
         if total==0&&count>0{buf.set_stringn(area.x,area.y+3," No matching shortcuts",area.width as usize,theme.muted());}
         self.state.hit_areas=Some(PickerHitAreas{close_button:Rect::default(),search_bar:search,item_rects,entry_indices,tab_rects:vec![],filter_rect:None});
-        Some((area.x+9+view.cursor_display_column.min(width.saturating_sub(1)) as u16,area.y))
+        Some(cursor)
     }
 }
 

@@ -584,27 +584,28 @@ mod tests {
             .collect()
     }
 
-    /// Helper: activate and poll until results arrive.
-    fn activate_and_poll(state: &mut HistorySearchState, history: &[HistoryEntry], saved: &str) {
-        assert!(state.activate(history, saved));
-        // The daemon runs on another thread; spin-poll briefly.
-        for _ in 0..100 {
-            if state.poll() && state.result_count() > 0 {
-                break;
+    // A poll count is not a deadline. Wait for the requested snapshot, including
+    // the expected count, so a delayed or intermediate generation cannot pass.
+    fn await_snapshot(state: &mut HistorySearchState, count: usize) {
+        use std::time::{Duration, Instant};
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if state.poll() && state.result_count() == count {
+                return;
             }
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            assert!(Instant::now() < deadline, "history search expected {count} rows, got {} at generation {}", state.result_count(), state.last_gen);
+            std::thread::sleep(Duration::from_millis(2));
         }
     }
 
-    /// Helper: send a query and poll until results update.
-    fn query_and_poll(state: &mut HistorySearchState, query: &str) {
+    fn activate_and_poll(state: &mut HistorySearchState, history: &[HistoryEntry], saved: &str) {
+        assert!(state.activate(history, saved));
+        await_snapshot(state, history.len());
+    }
+
+    fn query_and_poll(state: &mut HistorySearchState, query: &str, count: usize) {
         state.update_query(query);
-        for _ in 0..100 {
-            if state.poll() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
+        await_snapshot(state, count);
     }
 
     /// The leak regression this module's laziness exists for: construction (one state per `PromptWidget`) must not spawn the matcher thread.
@@ -641,15 +642,8 @@ mod tests {
         state.refresh_items(&entries(&["alpha", "beta"]));
         state.update_query("beta");
 
-        let mut delivered = false;
-        for _ in 0..100 {
-            if state.poll() && state.result_count() == 1 && state.selected_text() == Some("beta") {
-                delivered = true;
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-        assert!(delivered);
+        await_snapshot(&mut state, 1);
+        assert_eq!(state.selected_text(), Some("beta"));
     }
 
     #[test]
@@ -674,7 +668,7 @@ mod tests {
         let mut state = HistorySearchState::new();
         let history = entries(&["fix bug", "add feature", "fix typo", "refactor code"]);
         activate_and_poll(&mut state, &history, "");
-        query_and_poll(&mut state, "fix");
+        query_and_poll(&mut state, "fix", 2);
 
         assert!(state.result_count() >= 2);
         let texts: Vec<&str> = (0..state.result_count())
@@ -705,7 +699,7 @@ mod tests {
         assert_eq!(state.selected, 1);
 
         // Typing a new query re-anchors selection to the best match (bottom).
-        query_and_poll(&mut state, "match");
+        query_and_poll(&mut state, "match", 3);
         assert_eq!(state.result_count(), 3);
         assert_eq!(state.selected, state.result_count() - 1);
     }

@@ -1,5 +1,14 @@
 //! Stable presentation keys. Format strings are checked by Rust in both languages.
 macro_rules! msg {
+    (EmptyEpcSearch) => {if crate::locale::chinese(){" 没有匹配的样本 EPC"}else{" No matching sampled EPCs"}};
+    (EmptyCommandSearch) => {if crate::locale::chinese(){" 没有匹配的命令"}else{" No matching commands"}};
+    (TagPickerKeys) => {if crate::locale::chinese(){" Enter 准备草稿 | Esc 关闭 | 匹配 EPC 无法保证唯一性"}else{" Enter prepare draft | Esc close | EPC match not proof of uniqueness"}};
+    (CompactPickerKeys) => {if crate::locale::chinese(){" Enter 选择 | Esc 关闭 | 上下移动"}else{" Enter select | Esc close | Up/Down nav"}};
+    (ScrollEpc) => {if crate::locale::chinese(){"PgUp/PgDn 滚动 | y 复制 EPC | Esc 返回"}else{"PgUp/PgDn scroll | y copy EPC | Esc back"}};
+    (EventKeys) => {if crate::locale::chinese(){"上下选择 | End 最新 | Enter 详情 | / 筛选 | y 复制 | Esc 返回"}else{"Up/Down select | PgUp/PgDn | End latest | Enter detail | / filter | y copy | Esc back"}};
+    (SimOn) => {if crate::locale::chinese(){"开启（模拟）"}else{"On (SIM)"}};
+    (SimOff) => {if crate::locale::chinese(){"关闭（模拟）"}else{"Off (SIM)"}};
+    (HexCopy,$bytes:expr,$dest:expr) => {if crate::locale::chinese(){format!("Hex | {} 字节 | {}",$bytes,$dest)}else{format!("Hex | {} bytes | {}",$bytes,$dest)}};
     (CompactLoss,$u:expr,$d:expr) => {if crate::locale::chinese(){format!("漏记 {} 丢弃 {}",$u,$d)}else{format!("loss U{} D{}",$u,$d)}};
     (MonitorActive) => {if crate::locale::chinese(){"诊断中"}else{"diagnostic"}};
     (OtherResources,$count:expr) => {if crate::locale::chinese(){format!("另有 {} 项，详见预览",$count)}else{format!("+{} more (see preview)",$count)}};
@@ -391,7 +400,7 @@ macro_rules! msg {
     (HistoryKeys) => { if crate::locale::chinese(){"上下键 历史 | Enter 插入 | Esc 恢复草稿"}else{"Up/Down history | Enter insert | Esc restore draft"} };
     (TableName) => { if crate::locale::chinese(){"表格  "}else{"table  "} };
     (CopyLabel) => { if crate::locale::chinese(){"复制 "}else{"Copy "} };
-    (SearchBox) => { if crate::locale::chinese(){" 搜索    "}else{" search: "} };
+    (SearchBox) => { if crate::locale::chinese(){" 搜索： "}else{" search: "} };
     (PickTag) => { if crate::locale::chinese(){"选择已观测 EPC 并准备读取草稿"}else{"Choose observed EPC for a read draft"} };
     (PickWriteTag) => { if crate::locale::chinese(){"选择已观测 EPC 并准备写入草稿（需复核）"}else{"Choose observed EPC for a write draft (review required)"} };
     (LatestTree) => { if crate::locale::chinese(){"查看最近的参数树快照"}else{"Browse latest typed parameter tree snapshot"} };

@@ -2,6 +2,8 @@
 
 ## V3 TUI acceptance candidate (2026-12-13)
 
+Dashboard tag detail supports arrow, page, Home/End and wheel navigation while keeping the selected EPC. Command, tag and shortcut search share a display-cell measured query field with a separate result counter.
+
 Chinese operation results distinguish acknowledged writes, matching readback, unavailable or mismatched readback, uncertain tag operations and inspection acknowledgements. The empty tag review omits placeholder target fields.
 
 The private Host result envelope provides optional messageId values for session preconditions, busy requests and empty inventory clears. Connect and reconnect results include the negotiated protocolVersion. The Chinese console retains original errors alongside localized guidance. Older hosts and unknown IDs fall back to the original text.
