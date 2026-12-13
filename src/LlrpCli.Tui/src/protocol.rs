@@ -215,7 +215,7 @@ impl ResultData{
             Self::ExpertResources{resource,items,..}=>vec![(if resource=="ROSpec"{"rospec-id"}else{"accessspec-id"},items.iter().map(|r|r.id.to_string()).collect())],
             Self::ExpertReview{ro_specs,access_specs,..}=>vec![("rospec-id",ro_specs.items.iter().map(|r|r.id.to_string()).collect()),
                 ("accessspec-id",access_specs.items.iter().map(|r|r.id.to_string()).collect())],
-            Self::GpioPorts{direction,ports,..} if direction.eq_ignore_ascii_case("gpo")=>vec![("gpo-port",ports.iter().map(|p|p.port.to_string()).collect())],
+            Self::GpioPorts{direction,ports,..} if direction=="output"||direction.eq_ignore_ascii_case("gpo")=>vec![("gpo-port",ports.iter().map(|p|p.port.to_string()).collect())],
             Self::TagTargets{candidates,..}=>vec![("tag-selector",candidates.iter().map(|t|t.selector.clone()).collect())],
             Self::ConfigurationRead{vendor_parameters,..}=>vec![
                 ("impinj-fields",vendor_parameters.iter().filter(|p|p.vendor=="impinj"&&p.writable).map(|p|p.field.clone()).collect()),
@@ -719,12 +719,43 @@ fn catalog_replay(){
                   || text.contains(&msg!(LossCounts,untracked,dropped)), "{width}: {text}");
           }
       }
+      // Include an owned conflict and a related resource even when the loopback
+      // catalog run starts with an empty reader. The token stays out of both views.
+      let token="A".repeat(64);
+      let scope:ResultData=serde_json::from_value(serde_json::json!({
+          "kind":"scoped_clear","preview":{"action":"inventory.start takeover","confirmation":token,
+          "message":"Keep unrelated resources","resources":[{"type":"ROSpec","id":14150,"state":"Disabled","managedOrReserved":true}],
+          "related":[{"type":"AccessSpec","id":7,"state":"Disabled","managedOrReserved":false}]}
+      })).unwrap();
+      let mut review=scope.output_block();
+      review.sanitize(Some(&token));
+      for width in [32,64,120,180]{
+          let detail=review.detail_rows(width).into_iter().map(|r|r.text).collect::<Vec<_>>().join("\n");
+          assert!(!detail.contains(&token)&&!review.render(width).contains(&token));
+          if width>=120{
+              assert!(detail.contains("14150")&&detail.contains("AccessSpec"));
+              assert!(detail.contains(msg!(RemoveResource))&&detail.contains(msg!(RelatedOnly)));
+          }
+      }
       let mut count=0;
       for line in input.lines(){
         let HostEvent::Result{data,text,..}=serde_json::from_str(line).unwrap() else{panic!()};
         let mut block=crate::result_layout::OutputBlock::default();
         let token=data.as_ref().and_then(|d|d.confirmation()).map(|c|c.0);
         if let Some(d)=data.as_ref(){block=d.output_block();}else{block.text(text);}
+        if let Some(d @ ResultData::GpioPorts{direction,ports,..})=data.as_ref(){
+            if direction=="output"{
+                let mut completion=crate::parameter_completion::ParameterCompletion::default();
+                completion.connection(true);
+                completion.operations=ops.clone();
+                completion.observe(d);
+                let candidates=completion.candidates("gpo set ");
+                assert!(!ports.is_empty());
+                assert!(candidates.iter().any(|(cmd,_)|cmd==&format!("gpo set {}",ports[0].port)));
+                completion.connection(false);
+                assert!(completion.candidates("gpo set ").is_empty());
+            }else{assert!(d.completion_sources().is_empty());}
+        }
         block.sanitize(token);
         for width in [32,64,120,180]{
             let plain=block.render(width);
@@ -743,6 +774,11 @@ fn catalog_replay(){
                         "没有待复核的标签操作"
                     },
                     Some(ResultData::ConfigurationMutation{outcome,..}) if outcome=="unchanged"=>"未发送写入请求",
+                    Some(ResultData::GpioPorts{direction,..}) if direction=="input"=>"GPIO 输入端口",
+                    Some(ResultData::GpioPorts{direction,..}) if direction=="output"=>{
+                        assert!(!visible.contains("已配置"));
+                        "GPIO 输出端口"
+                    },
                     Some(ResultData::GpioMutation{outcome,..}) if outcome=="preview"=>"目标电平",
                     Some(ResultData::ResourceDeletion{deletion:d}) if d.outcome=="preview"=>"级联删除",
                     Some(ResultData::InventoryReports{..})=>"独立于实时监控",

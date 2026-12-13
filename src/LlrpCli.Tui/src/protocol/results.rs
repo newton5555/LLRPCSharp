@@ -3,15 +3,8 @@ use super::*;
 use crate::locale::outcomes::{summary,review,workflow,Workflow};
 
 impl ResultData {
-    pub fn resource_review(&self)->Option<(String,String,Vec<Vec<String>>)>{
-        let Self::ScopedClear{preview:p}=self else{return None};
-        let mut rows=Vec::new();
-        for (items,action) in [(&p.resources,"Remove"),(&p.related,"Related, not owned")]{
-            for r in items{
-                rows.push(vec![r.resource_type.clone(),r.id.to_string(),r.state.clone(),action.into()]);
-            }
-        }
-        Some((p.action.clone(),p.message.clone(),rows))
+    pub fn removes_before_start(&self)->bool{
+        matches!(self,Self::ScopedClear{preview:p} if p.action.starts_with("inventory.start")&&!p.resources.is_empty())
     }
     pub fn confirmation_summary(&self)->String{
         match self{
@@ -86,13 +79,29 @@ impl ResultData {
                 b.preserve_original(self.status_text());
             },
             Self::GpioPorts{direction,captured_at_utc,ports}=>{
-                b.styled(Role::Heading,format!("GPIO {direction} ports"));
+                b.styled(Role::Heading,match direction.as_str(){
+                    "input"=>msg!(InputPorts).to_owned(),
+                    "output"=>msg!(OutputPorts).to_owned(),
+                    _=>format!("GPIO {direction} ports"),
+                });
                 b.text(msg!(Captured,captured_at_utc));
                 if ports.is_empty(){b.text(msg!(NoPorts));}
-                b.typed_table(&[Num,Txt,Txt],&[msg!(Port),msg!(State),msg!(Configured)],ports.iter().map(|p|{
-                    let state=p.state.as_bool().map_or_else(||p.state.as_str().unwrap_or(msg!(Unknown)),|v|if v{msg!(On)}else{msg!(Off)});
-                    vec![p.port.to_string(),state.into(),p.configured.map_or("-",|v|if v{msg!(Yes)}else{msg!(No)}).into()]
-                }).collect());
+                let output=direction=="output";
+                let rows=ports.iter().map(|p|{
+                    let state=match &p.state{
+                        serde_json::Value::Bool(true)=>msg!(On),
+                        serde_json::Value::Bool(false)=>msg!(Off),
+                        serde_json::Value::String(v)=>match v.as_str(){
+                            "High"=>msg!(HighLevel),"Low"=>msg!(LowLevel),_=>local_state(v),
+                        },
+                        _=>msg!(Unknown),
+                    };
+                    let mut row=vec![p.port.to_string(),state.into()];
+                    if !output{row.push(p.configured.map_or("-",|v|if v{msg!(Yes)}else{msg!(No)}).into());}
+                    row
+                }).collect();
+                if output{b.typed_table(&[Num,Txt],&[msg!(Port),msg!(State)],rows);}
+                else{b.typed_table(&[Num,Txt,Txt],&[msg!(Port),msg!(State),msg!(Configured)],rows);}
                 b.preserve_original(self.status_text());
             },
             Self::ConfigurationRead{settings,captured_at_utc,antennas,gpis,vendor_status_keys,vendor_parameters}=>{
@@ -489,12 +498,28 @@ impl ResultData {
                 if d.review_required{b.styled(Role::Warning,msg!(ReviewResources));}
                 b.preserve_original(self.status_text());
             },
+            Self::ScopedClear{preview:p}=>{
+                let takeover=matches!(p.action.as_str(),"inventory.start takeover"|"inventory.prepare takeover");
+                b.styled(Role::Heading,if takeover{msg!(Takeover,p.action.trim_end_matches(" takeover").replace('.'," "))}else{format!("{}: {}",p.action,local_state("preview"))});
+                if crate::locale::chinese()&&takeover{
+                    b.styled(Role::Warning,"默认盘点资源已被占用。请复核下列冲突资源及关联的 AccessSpec。确认后仅停止并移除列出的冲突资源，然后继续所请求的盘点操作。其他资源保留。");
+                }
+                b.styled(Role::Warning,if takeover{p.message.clone()}else{review("clear",&p.message)});
+                let mut rows=Vec::new();
+                for (items,action) in [(&p.resources,msg!(RemoveResource)),(&p.related,msg!(RelatedOnly))]{
+                    for r in items{
+                        rows.push(vec![r.resource_type.clone(),r.id.to_string(),local_state(&r.state).into(),action.into()]);
+                    }
+                }
+                b.table(&[msg!(Resource),"ID",msg!(State),msg!(Action)],rows);
+                b.preserve_original(self.status_text());
+            },
             // Retain verbatim authorization, scope, payload and risk for review.
-            Self::ScopedClear{..}|Self::EmbeddedAccess{..}|
+            Self::EmbeddedAccess{..}|
             Self::BulkDeletion{..}|Self::TagMutation{..}=>{
                 let text=self.status_text();
                 let (head,body)=text.split_once('\n').unwrap_or((&text,""));
-                let kind=match self{Self::TagMutation{mutation:m} if m.outcome=="preview"=>"tag",Self::BulkDeletion{..}=>"bulk",Self::EmbeddedAccess{..}=>"embedded",Self::ScopedClear{..}=>"clear",_=>""};
+                let kind=match self{Self::TagMutation{mutation:m} if m.outcome=="preview"=>"tag",Self::BulkDeletion{..}=>"bulk",Self::EmbeddedAccess{..}=>"embedded",_=>""};
                 b.styled(Role::Heading,review(kind,head));
                 if text.contains('\n'){b.text(body);}
             },

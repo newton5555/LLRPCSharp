@@ -286,6 +286,12 @@ macro_rules! msg {
     (Details) => { if crate::locale::chinese(){"详情"}else{"details"} };
     (Resource) => { if crate::locale::chinese(){"资源"}else{"Resource"} };
     (State) => { if crate::locale::chinese(){"状态"}else{"State"} };
+    (InputPorts) => {if crate::locale::chinese(){"GPIO 输入端口"}else{"GPIO input ports"}};
+    (OutputPorts) => {if crate::locale::chinese(){"GPIO 输出端口"}else{"GPIO output ports"}};
+    (LowLevel) => {if crate::locale::chinese(){"低电平"}else{"Low"}};
+    (HighLevel) => {if crate::locale::chinese(){"高电平"}else{"High"}};
+    (RemoveResource) => {if crate::locale::chinese(){"移除"}else{"Remove"}};
+    (RelatedOnly) => {if crate::locale::chinese(){"关联，非本会话所有"}else{"Related, not owned"}};
     (Action) => { if crate::locale::chinese(){"操作"}else{"Action"} };
     (Command, $($arg:tt)*) => { if crate::locale::chinese(){format!("命令 {}", $($arg)*)}else{format!("Command: {}", $($arg)*)} };
     (ReviewHint) => { if crate::locale::chinese(){"继续前请复核以上变更。"}else{"Review the proposed changes above before continuing."} };
@@ -508,7 +514,7 @@ macro_rules! msg {
     (Sorted) => { if crate::locale::chinese(){"已按各表主列排序 | r 恢复原序"}else{"Sorted by table key | r original"} };
     (PathCopied) => { if crate::locale::chinese(){"已复制路径"}else{"Path copied to clipboard"} };
     (CopiedRows, $($arg:tt)*) => { if crate::locale::chinese(){format!("已复制 {} 行为 {}", $($arg)*)}else{format!("Copied {} rows as {}", $($arg)*)} };
-    (Cached, $($arg:tt)*) => { if crate::locale::chinese(){format!("{} · 缓存观测值", $($arg)*)}else{format!("{} ? cached observation", $($arg)*)} };
+    (Cached, $($arg:tt)*) => { if crate::locale::chinese(){format!("{} · 缓存观测值", $($arg)*)}else{format!("{} · cached observation", $($arg)*)} };
     (ParamQuestion) => { if crate::locale::chinese(){"参数输入 · 仅填入草稿"}else{"Parameter question - draft only"} };
     (ValidChoice) => { if crate::locale::chinese(){"请选择可见的有效值"}else{"Select a visible valid value"} };
     (OnlyDraft) => { if crate::locale::chinese(){"只填入参数值，不发送命令"}else{"Answer inserts value; no command sent"} };

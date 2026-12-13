@@ -11,7 +11,7 @@ pub struct ConfirmationCard{
     command:String,token:String,phrase:Option<String>,started:Instant,
     approve_selected:bool,summary:String,details:String,expanded:bool,scroll:usize,
     review:Option<crate::result_layout::OutputBlock>,
-    resources:Option<(String,String,Vec<Vec<String>>)>,
+    removes_before_start:bool,
     full_review:bool,reviewed_through:usize,painted_area:Option<Rect>,
 }
 impl ConfirmationCard{
@@ -24,7 +24,7 @@ impl ConfirmationCard{
            phrase.is_some_and(|p|p.is_empty()||p.len()>512||p.chars().any(char::is_control))||command.encode_utf16().count()+80+phrase.map_or(0,|p|p.encode_utf16().count()+16)>16384{
             return None;
         }
-        let card=Self{review:None,resources:None,command:command.into(),token:token.into(),phrase:phrase.map(str::to_owned),started,approve_selected:false,summary:String::new(),details:String::new(),expanded:false,scroll:0,full_review:false,reviewed_through:0,painted_area:None};
+        let card=Self{review:None,removes_before_start:false,command:command.into(),token:token.into(),phrase:phrase.map(str::to_owned),started,approve_selected:false,summary:String::new(),details:String::new(),expanded:false,scroll:0,full_review:false,reviewed_through:0,painted_area:None};
         (!card.expired()).then_some(card)
     }
     pub fn ordinary(&self)->bool{self.phrase.is_none()}
@@ -58,9 +58,9 @@ impl ConfirmationCard{
             .map(|c|if c=='\n'{c}else if c.is_control(){' '}else{c}).collect();
     }
     pub fn set_resources(&mut self,data:&crate::protocol::ResultData){
-        self.resources=data.resource_review();
+        self.removes_before_start=data.removes_before_start();
         use crate::protocol::ResultData::*;
-        if self.ordinary() && matches!(data,TagMutation{..}|GpioMutation{..}|ResourceDeletion{..}|ConfigurationMutation{..}){
+        if self.ordinary() && matches!(data,ScopedClear{..}|TagMutation{..}|GpioMutation{..}|ResourceDeletion{..}|ConfigurationMutation{..}){
             let mut block=data.output_block();
             block.sanitize(Some(&self.token));
             self.review=Some(block);
@@ -87,31 +87,6 @@ impl ConfirmationCard{
     }
     fn body(&self,width:usize)->Vec<String>{
         if self.expanded && self.ordinary() && width>=31 {
-            if let Some((action,message,rows))=&self.resources{
-                let heading=if action==&format!("{} takeover",self.command.replace(' ',".")){
-                    msg!(Takeover,self.command)
-                }else{format!("{}  |  {}",self.command,action)};
-                let guidance=if crate::locale::chinese()&&matches!(action.as_str(),"inventory.start takeover"|"inventory.prepare takeover"){
-                    "默认盘点资源已被占用。请复核下列冲突资源及关联的 AccessSpec。确认后仅停止并移除列出的冲突资源，然后继续所请求的盘点操作。其他资源保留。\n"
-                }else{""};
-                let mut lines=wrap_rows(&format!("{heading}\n{guidance}{message}\n"),width);
-                let ascii=super::terminal_caps::TerminalCaps::detect().ascii;
-                let headers=[msg!(Resource),"ID",msg!(State),msg!(Action)].map(String::from);
-                // Keep canonical row actions for approval checks and localize display cells only.
-                let mut display=rows.clone();
-                if crate::locale::chinese(){
-                    for row in &mut display{
-                        row[2]=crate::locale::state(&row[2]).to_owned();
-                        row[3]=match row[3].as_str(){
-                            "Remove"=>"移除","Related, not owned"=>"关联，非本会话所有",other=>other
-                        }.to_owned();
-                    }
-                }
-                for line in super::cell_table::grid(&headers,&display,width,ascii,false){
-                    lines.push(line.plain());
-                }
-                return lines;
-            }
             if let Some(block)=&self.review{
                 let mut lines=wrap_rows(&msg!(Command,self.command),width);
                 for row in block.detail_rows(width){
@@ -237,7 +212,7 @@ impl ConfirmationCard{
         }
         let (yes,no)=Self::options(area);
         let allowed=self.can_approve(area);
-        let takeover=self.resources.as_ref().is_some_and(|(a,_,rows)|a.starts_with("inventory.start")&&rows.iter().any(|r|r[3]=="Remove"));
+        let takeover=self.removes_before_start;
         let yes_text=if !allowed{msg!(ReviewFirst)}else if takeover{if self.approve_selected{msg!(RemoveStart)}else{msg!(RemoveStartOther)}}else if self.approve_selected{msg!(Continue)}else{msg!(ContinueOther)};
         let no_text=if !self.approve_selected{msg!(Cancel)}else{msg!(CancelOther)};
         let selected=base.bg(theme.bg_visual).add_modifier(Modifier::BOLD);
@@ -291,9 +266,13 @@ mod tests{
     #[test]fn review_preserves_scope_and_wraps_words(){
         assert_eq!(wrap_rows("One two three",8),vec!["One two ","three"]);
         let mut c=ConfirmationCard::new("inventory start",&"A".repeat(64),None,Instant::now()).unwrap().with_full_review(true);
-        c.resources=Some(("inventory.start takeover".into(),"Keep unrelated resources".into(),
-            vec![["ROSpec","14150","Disabled","Remove"].map(String::from).to_vec(),
-                 ["AccessSpec","7","Disabled","Related, not owned"].map(String::from).to_vec()]));
+        let data=serde_json::from_value(serde_json::json!({
+            "kind":"scoped_clear","preview":{"action":"inventory.start takeover","confirmation":"A".repeat(64),
+            "message":"Keep unrelated resources","resources":[{"type":"ROSpec","id":14150,"state":"Disabled","managedOrReserved":true}],
+            "related":[{"type":"AccessSpec","id":7,"state":"Disabled","managedOrReserved":false}]}
+        })).unwrap();
+        c.set_resources(&data);
+        assert!(c.removes_before_start);
         let text=c.body(75).join("\n");
         assert!(text.contains("Keep unrelated resources")&&text.contains("14150")&&text.contains("Related, not owned"));
         assert!(!c.approve_selected);
