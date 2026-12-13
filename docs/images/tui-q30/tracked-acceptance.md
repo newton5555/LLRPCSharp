@@ -117,3 +117,8 @@ The win-x64 package totals 91,286,023 bytes. llrp.exe SHA-256 is B3D0415FA30D5D0
 - Self-contained win-x64, 91,281,415 bytes, llrp.exe SHA-256 E2F93E821336C62B55024B8C148FF9CF61614E7232DAC98EF045E7D1A121C78F. Package lifecycle passed.
 - Connected to a loopback 1.0.1 reader. Checked [14 report options](zh-param-options.png), [numeric draft](zh-param-question.png) and [literal session choices](zh-param-choice.png). The earlier malformed connect line visible behind the dialog came from IME composition. Neither inventory draft was submitted.
 - Both Rust configurations passed 435 tests each. Isolated catalog replay checked 81 operations, 254 parameter declarations and 85 responses. All 15 interaction scripts passed before the final size adjustment. Question, Modal, Language and Palette passed again after it.
+
+## Bilingual launcher
+
+- Self-contained win-x64, 91,291,143 bytes, llrp.exe SHA-256 A5C9B9F5E0F4D05C03FE7A043E1B9B67A25A3BC4A3CC3F75AD8C6802CA304326. Both Rust configurations passed 435 tests each.
+- Test-InlineTuiPackagePty.py passed with an isolated relocated package. Checked Chinese help before and after --lang, unknown option, mode conflict, missing path and missing bundled Host. ConPTY verified English and Chinese SDK startup, disconnected status and shutdown without dotnet on PATH, plus simulated startup and forced terminal close. No reader operations.

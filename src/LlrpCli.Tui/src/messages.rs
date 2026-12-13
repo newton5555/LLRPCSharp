@@ -1,5 +1,29 @@
 //! Stable presentation keys. Format strings are checked by Rust in both languages.
 macro_rules! msg {
+    (Usage) => {if crate::locale::chinese(){"用法: llrp [--sim | --sdk] [--host <path>] [--lang en-US|zh-CN]\n默认使用 SDK 模式，不自动连接读卡器。\n--sim: 使用模拟读卡器，不访问设备。\n--host: 指定开发用 Host 可执行文件或 DLL。\n--lang: 选择界面语言，优先于 LLRP_TUI_LANG。"}else{"Usage: llrp [--sim | --sdk] [--host <path>] [--lang en-US|zh-CN]\nDefault: SDK mode, no automatic reader connection.\n--sim: simulated reader, no device access.\n--host: developer override (Host executable or DLL).\n--lang: UI language (en-US or zh-CN); overrides LLRP_TUI_LANG."}};
+    (ModeConflict) => {if crate::locale::chinese(){"只能选择一种模式，请使用 --sdk 或 --sim"}else{"Specify only one mode"}};
+    (HostConflict) => {if crate::locale::chinese(){"只能指定一个 Host 路径"}else{"Specify only one Host path"}};
+    (MissingPath) => {if crate::locale::chinese(){"--host 后需指定路径"}else{"--host requires a path"}};
+    (LangConflict) => {if crate::locale::chinese(){"只能指定一种界面语言"}else{"Specify only one language"}};
+    (MissingLang) => {if crate::locale::chinese(){"--lang 后需指定 en-US 或 zh-CN"}else{"--lang requires en-US or zh-CN"}};
+    (BadLang) => {if crate::locale::chinese(){"不支持该语言，请使用 en-US 或 zh-CN"}else{"Unsupported language; use en-US or zh-CN"}};
+    (ExtraArg) => {if crate::locale::chinese(){"存在多余参数"}else{"Unexpected argument"}};
+    (NoDir) => {if crate::locale::chinese(){"无法获取前端程序所在目录"}else{"Frontend executable has no directory"}};
+    (UnknownOption) => {if crate::locale::chinese(){"未知选项"}else{"Unknown option"}};
+    (HostMissing) => {if crate::locale::chinese(){"找不到 Host"}else{"Host not found"}};
+    (BundleMissing) => {if crate::locale::chinese(){"未在以下程序旁找到配套 Host"}else{"Bundled Host not found beside"}};
+    (KeepHost) => {if crate::locale::chinese(){"请将 host 目录与 llrp 放在一起，或使用 --host <path>。"}else{"Keep the host directory with llrp, or use --host <path>."}};
+    (ConfirmedLabel) => {if crate::locale::chinese(){"已确认"}else{"Confirmed"}};
+    (LaunchFailed) => {if crate::locale::chinese(){"无法启动 Host"}else{"Could not start Host"}};
+    (DiagnosticLabel) => {if crate::locale::chinese(){"Host 诊断"}else{"Host diagnostic"}};
+    (NeedsTerminal) => {if crate::locale::chinese(){"请在交互式终端中运行。如需重定向输出，请使用 CLI。"}else{"Interactive terminal required; existing CLI handles redirected output"}};
+    (ConsoleName) => {if crate::locale::chinese(){"读卡器控制台"}else{"Reader Console"}};
+    (SdkStart) => {if crate::locale::chinese(){"SDK，请手动连接"}else{"SDK, connect explicitly"}};
+    (SimStart) => {if crate::locale::chinese(){"模拟模式，不访问设备"}else{"simulated, no device access"}};
+    (ExitConsole) => {if crate::locale::chinese(){"LLRP 控制台已退出。"}else{"LLRP console exited."}};
+    (GrokFull) => {if crate::locale::chinese(){"Grok 全屏"}else{"Grok fullscreen"}};
+    (GrokInline) => {if crate::locale::chinese(){"Grok 内联"}else{"Grok inline"}};
+    (RatatuiInline) => {if crate::locale::chinese(){"Ratatui 内联"}else{"Ratatui inline"}};
     (NoEventLink) => {if crate::locale::chinese(){"请选择有非零消息 ID 的报文"}else{"Select a frame with a nonzero message ID"}};
     (LinkedEvents) => {if crate::locale::chinese(){"同连接和消息 ID 的候选报文 | Enter 详情 | Esc 恢复筛选"}else{"Same stream and ID candidates | Enter detail | Esc restore filter"}};
     (PrefixOnly) => {if crate::locale::chinese(){" [仅前 4096 字节]"}else{" [first 4096 bytes]"}};

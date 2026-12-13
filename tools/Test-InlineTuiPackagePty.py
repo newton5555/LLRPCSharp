@@ -50,9 +50,10 @@ def child_handle(pty,host):
         time.sleep(.05)
     raise AssertionError("Expected packaged Host child not found")
 
-def run(exe,cwd,sim,abrupt=False):
+def run(exe,cwd,sim,abrupt=False,zh=False):
     # No dotnet on PATH; launch requires the self-contained apphost.
     env=dict(os.environ)
+    if zh:env["LLRP_TUI_LANG"]="zh-CN"
     env["PATH"]=str(Path(os.environ["SystemRoot"])/"System32")
     env["DOTNET_ROOT"]=str(cwd/"not-installed")
     env["DOTNET_ROOT_X64"]=env["DOTNET_ROOT"]
@@ -78,7 +79,7 @@ def run(exe,cwd,sim,abrupt=False):
         raise AssertionError("Missing "+repr(needle)+" tail="+ascii(transcript()[-1800:]))
     h=None
     try:
-        expect_ready(transcript,"SIM inventory idle" if sim else "SDK inventory idle")
+        expect_ready(transcript,"SDK 盘点空闲" if zh else "SIM inventory idle" if sim else "SDK inventory idle")
         h=child_handle(p,exe.parent/"host/LlrpCli.Host.exe")
         print("PASS: automatic packaged Host, no dotnet in PATH,", "sim" if sim else "SDK",flush=True)
         if abrupt:
@@ -87,10 +88,10 @@ def run(exe,cwd,sim,abrupt=False):
             print("PASS: Host exits when frontend terminal closes",flush=True)
         else:
             p.write("status\r")
-            expect("SIMULATED host | Reader status" if sim else "SDK disconnected")
+            expect("SDK 未连接" if zh else "SIMULATED host | Reader status" if sim else "SDK disconnected")
             if sim:expect_sim_status(transcript,"stopped",False)
             p.write("exit\r")
-            expect("LLRP console exited.")
+            expect("LLRP 控制台已退出。" if zh else "LLRP console exited.")
             assert K.WaitForSingleObject(h,10000)==0,"Host survived normal frontend exit"
             data=transcript();assert data.count("\x1b[?1049h")==data.count("\x1b[?1049l")
             print("PASS: status, exit acknowledgement, exact Host process exited",flush=True)
@@ -102,6 +103,7 @@ def run(exe,cwd,sim,abrupt=False):
 
 assert (PACKAGE/"host/coreclr.dll").is_file(),"Expected self-contained package"
 with tempfile.TemporaryDirectory(prefix="llrp package relocation ") as temp:
+    os.environ["LLRP_TUI_LANG"]="en-US"
     cwd=Path(temp)/"unrelated cwd";cwd.mkdir()
     relocated=Path(temp)/"relocated app with spaces"
     shutil.copytree(PACKAGE,relocated)
@@ -112,7 +114,15 @@ with tempfile.TemporaryDirectory(prefix="llrp package relocation ") as temp:
     shutil.copy2(exe,missing/"llrp.exe")
     result=subprocess.run([str(missing/"llrp.exe")],cwd=cwd,capture_output=True,text=True,timeout=10)
     assert result.returncode!=0 and "Bundled Host not found" in result.stderr
+    for args in (["--help","--lang","zh-CN"],["--lang","zh-CN","-h"]):
+        output=subprocess.check_output([str(exe),*args],cwd=cwd,encoding="utf-8",timeout=10)
+        assert "不自动连接读卡器" in output and "--host <path>" in output
+    for args,reason in [([], "配套 Host"),(["--sim","--sdk"],"只能选择一种模式"),
+                        (["--host"],"需指定路径"),(["--bad"],"未知选项: --bad")]:
+        result=subprocess.run([str(missing/"llrp.exe"),"--lang","zh-CN",*args],cwd=cwd,capture_output=True,encoding="utf-8",timeout=10)
+        assert result.returncode!=0 and reason in result.stderr,result.stderr
     print("PASS: help and actionable missing-Host error",flush=True)
     run(exe,cwd,False)
+    run(exe,cwd,False,zh=True)
     run(exe,cwd,True)
     run(exe,cwd,True,abrupt=True)

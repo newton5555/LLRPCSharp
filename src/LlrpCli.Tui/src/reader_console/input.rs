@@ -110,7 +110,7 @@ impl ReaderConsole {
                         if let Some((command,_))=card.prepare(){
                             let label=card.command().to_owned();
                             self.composer.parameters.dispatched();self.composer.suggestions.invalidate_draft();
-                            self.record(t,&format!("Confirmed: {label}"),Color::White)?;
+                            self.record(t,&format!("{}: {label}",msg!(ConfirmedLabel)),Color::White)?;
                             let id=request(input,&mut self.request_id,&command)?;self.pending.insert(id);
                             // Preserve the unsent draft and do not leak the token into history.
                             self.activity=Some(Activity::new(id,label,false));

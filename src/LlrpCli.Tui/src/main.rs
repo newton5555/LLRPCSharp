@@ -186,19 +186,20 @@ fn native_roles_use_terminal_palette_and_respect_no_color(){
     assert_eq!(native_role_style(&none,Color::Red,Role::Error).fg,Some(Color::Reset));
 }
 fn main() -> Result<()> {
-    let Some(options)=launcher::parse(env::args_os().skip(1)).map_err(io::Error::other)? else {
-        println!("{}",launcher::USAGE);
+    let args:Vec<_>=env::args_os().skip(1).collect();
+    locale::initialize(launcher::startup_language(&args));
+    let Some(options)=launcher::parse(args).map_err(io::Error::other)? else {
+        println!("{}",msg!(Usage));
         return Ok(());
     };
-    locale::initialize(options.language);
     let sdk=options.sdk;
     let host=launcher::resolve_host(&env::current_exe()?,options.host.as_deref())?;
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
-        return Err("Interactive terminal required; existing CLI handles redirected output".into());
+        return Err(msg!(NeedsTerminal).into());
     }
     let mut command=launcher::command(&host,sdk);
     let mut child=ChildGuard(command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
-        .spawn().map_err(|e|io::Error::other(format!("Could not start Host {}: {e}",host.display())))?);
+        .spawn().map_err(|e|io::Error::other(format!("{} {}: {e}",msg!(LaunchFailed),host.display())))?);
     // Drain diagnostics without allowing the child to write over the inline UI.
     let stderr=child.0.stderr.take().ok_or("missing child stderr")?;
     let diagnostics=std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
@@ -237,7 +238,7 @@ fn main() -> Result<()> {
     let alt = if caps.alternate { AlternateGuard::enter()? } else { None };
     let fullscreen=alt.is_some();
     if !fullscreen { caps.alternate=false; }
-    println!("LLRPCSharp V3 / Reader Console ({}) [{}]", if sdk {"SDK, connect explicitly"} else {"simulated, no device access"}, if fullscreen { "Grok fullscreen" } else if cfg!(feature = "grok-inline") { "Grok inline" } else { "Ratatui inline" });
+    println!("LLRPCSharp V3 / {} ({}) [{}]",msg!(ConsoleName), if sdk {msg!(SdkStart)} else {msg!(SimStart)}, if fullscreen { msg!(GrokFull) } else if cfg!(feature = "grok-inline") { msg!(GrokInline) } else { msg!(RatatuiInline) });
     execute!(io::stdout(), EnableBracketedPaste)?;
     if fullscreen && caps.mouse && execute!(io::stdout(), EnableMouseCapture).is_err() {
         // A partial enable must be undone before using keyboard-only input.
@@ -265,11 +266,11 @@ fn main() -> Result<()> {
     if let Some(line)=farewell{
         for part in line.split('\n'){println!("{}",part.trim_end_matches('\r'));}
     }
-    println!("LLRP console exited.");
+    println!("{}",msg!(ExitConsole));
     let result=result.map(|_|());
     if result.is_err()||cleanup.is_err(){
         if let Ok(bytes)=diagnostics.lock(){
-            if !bytes.is_empty(){eprintln!("Host diagnostic: {}",clean_history(&String::from_utf8_lossy(&bytes)));}
+            if !bytes.is_empty(){eprintln!("{}: {}",msg!(DiagnosticLabel),clean_history(&String::from_utf8_lossy(&bytes)));}
         }
     }
     result?;
