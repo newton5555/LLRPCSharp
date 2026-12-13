@@ -27,10 +27,13 @@ impl Wire {
 }
 #[derive(Default)]
 pub struct Capture{
-    pub available:bool,pub active:bool,pub summary:String,
+    pub available:bool,pub active:bool,dropped:u64,evicted:u64,pending:usize,
     requested:Option<&'static str>,waiting:bool,next:Option<Instant>,retired:u64,
 }
 impl Capture{
+    pub fn summary(&self)->String{
+        msg!(CaptureCounts,self.dropped,self.evicted,self.pending,self.retired)
+    }
     pub fn control(&mut self,clear:bool){
         if self.available{
             self.requested=Some(if clear{"clear"}else if self.active{"stop"}else{"start"});
@@ -69,7 +72,7 @@ impl Capture{
                 f.direction,f.length,f.session,f.stream,f.sequence,f.utc,malformed,truncated,f.hex));
             self.retired+=(before+1-log.len()) as u64;
         }
-        self.summary=msg!(CaptureCounts,b.dropped,b.evicted,b.pending,self.retired);
+        self.dropped=b.dropped;self.evicted=b.evicted;self.pending=b.pending;
         Ok(())
     }
 }
@@ -112,9 +115,22 @@ mod tests{
 
 #[derive(Debug,Deserialize)]
 pub struct Decoded {
+    #[serde(default)]
+    pub status:Option<String>,
     pub hex:String,
     pub fields:Vec<Field>,
     pub truncated:bool,
+}
+impl Decoded{
+    pub fn empty_reason(&self)->&'static str{
+        match self.status.as_deref(){
+            Some("decoded")=>msg!(NoParameters),
+            Some("invalid_header")=>msg!(InvalidWireHeader),
+            Some("body_unavailable")=>msg!(WireBodyUnavailable),
+            Some("projection_unavailable")=>msg!(WireProjectionUnavailable),
+            _=>msg!(RawOnly),
+        }
+    }
 }
 #[derive(Debug,Deserialize)]
 pub struct Field {

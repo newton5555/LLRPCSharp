@@ -379,7 +379,7 @@ impl LiveMonitor{
         let fields=[
             ("Host",if ctx.ready{msg!(Ready)}else{msg!(Starting)}.to_owned()),
             (msg!(Observe),if ctx.capture.available{if ctx.capture.active{msg!(CaptureOn)}else{msg!(Off)}}else if ctx.sdk{msg!(Unavailable)}else if ctx.frames{msg!(SimOn)}else{msg!(SimOff)}.to_owned()),
-            if ctx.capture.available{(msg!(Capture),ctx.capture.summary.clone())}else{(msg!(ActiveDiagnostic),if ctx.diagnostic{msg!(Yes)}else{msg!(No)}.to_owned())},
+            if ctx.capture.available{(msg!(Capture),ctx.capture.summary())}else{(msg!(ActiveDiagnostic),if ctx.diagnostic{msg!(Yes)}else{msg!(No)}.to_owned())},
             (msg!(Pending),ctx.pending.to_string()),
             (msg!(Untracked),ctx.status.map_or_else(||msg!(NotReported).into(),|v|v.untracked.to_string())),
             (msg!(Dropped),ctx.status.map_or_else(||msg!(NotReported).into(),|v|v.dropped.to_string())),

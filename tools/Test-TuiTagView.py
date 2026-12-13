@@ -36,22 +36,37 @@ def run(tmp,port,version,capacity=False):
                 if not e["pending"]:
                     return frames
             raise AssertionError("Backlog did not drain")
+        def stop_and_drain():
+            # Stop disables new observations under the same lock that snapshots
+            # pending. Consume exactly that backlog before checking for new frames.
+            stop=capture("stop")
+            assert not stop["active"]
+            retained=drain()
+            assert len(retained)==stop["pending"], (len(retained),stop["pending"])
+            sequences=[f["sequence"] for f in stop["frames"]+retained]
+            assert sequences==sorted(set(sequences))
+            print(version,"capture stopped, retained",len(retained),flush=True)
+            return len(retained)
         def send(**fields):
             host.stdin.write(json.dumps(fields)+"\n")
             host.stdin.flush()
-        def decode(hex_text):
+        def decode(hex_text,expected="decoded"):
             send(view="decode",hex=hex_text)
             while True:
                 e=events.get(timeout=10)
                 if e["type"]=="decoded_view":
                     assert e["hex"]==hex_text and len(e["fields"])<=128
+                    assert e["status"]==expected,e["status"]
                     return e["fields"]
-        def command(i,cmd):
-            send(id=i,command=cmd)
+        request_id=0
+        def command(cmd):
+            nonlocal request_id
+            request_id+=1
+            send(id=request_id,command=cmd)
             while True:
                 e=events.get(timeout=10)
                 if e["type"]=="result":
-                    assert e["id"]==i and e["code"]=="ok",e
+                    assert e["id"]==request_id and e["code"]=="ok",e
                     return
         def cut(epoch,after):
             send(view="tags",epoch=epoch,after=after)
@@ -72,7 +87,7 @@ def run(tmp,port,version,capacity=False):
                     return (*version,rows)
         assert not capture("poll")["active"]
         assert capture("start")["active"]
-        command(1,f"reader connect 127.0.0.1 {port} --llrp {version}")
+        command(f"reader connect 127.0.0.1 {port} --llrp {version}")
         frames=drain()
         assert any(f["direction"]=="RX" for f in frames)
         # Verify correlation before inventory traffic can evict the request.
@@ -83,10 +98,19 @@ def run(tmp,port,version,capacity=False):
                    for a in frames for b in frames), [(f["direction"],f["messageType"],f["id"]) for f in frames]
         first=next(f for f in frames if f["direction"]=="RX" and f["messageType"]==63)
         assert decode(first["hex"])
-        assert not decode("00000000000000000000")
+        assert not decode("00000000000000000000","invalid_header")
+        # Complete 1.0.1 header, GET_READER_CAPABILITIES missing RequestedData.
+        assert not decode("04010000000A0000002A","body_unavailable")
         old=frames[-1]["session"]
         print(version,"handshake",len(frames),flush=True)
-        command(2,"inventory start")
+        if not capacity:
+            # Force more than one 16-frame batch without relying on inventory rate.
+            for _ in range(12):
+                command("rospec list")
+            assert stop_and_drain()>0
+            assert not drain()
+            assert capture("start")["active"]
+        command("inventory start")
         deadline=time.monotonic()+15
         while True:
             e=events.get(timeout=max(0,deadline-time.monotonic()))
@@ -101,8 +125,8 @@ def run(tmp,port,version,capacity=False):
             fields=decode(report["hex"])
             assert any("TagReportData" in f["path"] for f in fields),[f["path"] for f in fields[:10]]
         else:
-            assert capacity and not decode(report["hex"]), "A truncated frame must not decode"
-        assert not capture("stop")["active"]
+            assert capacity and not decode(report["hex"],"invalid_header"), "A truncated frame must not decode"
+        stop_and_drain()
         time.sleep(.24)
         assert not drain()
         assert capture("start")["active"]
@@ -125,7 +149,7 @@ def run(tmp,port,version,capacity=False):
                     break
         else:
             time.sleep(.45)
-        command(3,"inventory stop")
+        command("inventory stop")
         _,end,count,delta=cut(epoch,rev)
         rows.update(delta)
         assert end>rev and len(rows)==count
@@ -136,10 +160,10 @@ def run(tmp,port,version,capacity=False):
         stopped=drain()
         assert any(f["direction"]=="TX" for f in stopped)
         assert any(f.get("name") for f in stopped)
-        command(4,"reader reconnect")
+        command("reader reconnect")
         assert max(f["session"] for f in drain())>old
         assert not capture("clear")["frames"]
-        command(5,"reader disconnect")
+        command("reader disconnect")
         new,_,n,remaining=cut(epoch,end)
         assert new!=epoch and not n and not remaining
         print("PASS tracked",count,"changed",len(delta),"stopped and cleared")

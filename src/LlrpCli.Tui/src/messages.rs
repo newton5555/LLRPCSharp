@@ -111,7 +111,11 @@ macro_rules! msg {
     (SixFields,$n:expr) => {if crate::locale::chinese(){format!("已显示 6 / {} 个字段",$n)}else{format!("6 / {} fields",$n)}};
     (ManualPhrase) => {if crate::locale::chinese(){"完整短语见上方预览 | /confirm 后手动输入"}else{"Full phrase in preview above | /confirm; type manually"}};
     (WireDetail) => {if crate::locale::chinese(){"t 参数/十六进制 | PgUp/PgDn 滚动 | y 复制 | Esc 返回"}else{"t fields/hex | PgUp/PgDn scroll | y copy | Esc back"}};
-    (RawOnly) => {if crate::locale::chinese(){"无法解码，按 t 查看原始字节"}else{"No decoded fields. Press t for raw bytes."}};
+    (NoParameters) => {if crate::locale::chinese(){"已解码，无可显示字段，按 t 查看原始字节"}else{"Decoded, no fields to display. Press t for raw bytes."}};
+    (InvalidWireHeader) => {if crate::locale::chinese(){"报文头或长度无效，按 t 查看原始字节"}else{"Invalid header or length. Press t for raw bytes."}};
+    (WireBodyUnavailable) => {if crate::locale::chinese(){"报文体无法解码，按 t 查看原始字节"}else{"Cannot decode message body. Press t for raw bytes."}};
+    (WireProjectionUnavailable) => {if crate::locale::chinese(){"已解码，字段提取失败，按 t 查看原始字节"}else{"Decoded, field extraction failed. Press t for raw bytes."}};
+    (RawOnly) => {if crate::locale::chinese(){"无解码字段，按 t 查看原始字节"}else{"No decoded fields. Press t for raw bytes."}};
     (Decoding) => {if crate::locale::chinese(){"正在解析参数…"}else{"Decoding fields..."}};
     (FieldsLimit) => {if crate::locale::chinese(){"参数列表已截断"}else{"Parameter list truncated"}};
     (Takeover,$cmd:expr) => { if crate::locale::chinese(){format!("{}  |  接管资源",$cmd)}else{format!("{}  |  Resource takeover",$cmd)} };

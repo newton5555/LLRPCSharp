@@ -82,19 +82,22 @@ internal sealed class WireCapture
     public object Decode(string hex)
     {
         const int limit = 128;
+        var status = "invalid_header";
         try
         {
             var bytes = Convert.FromHexString(hex);
             var header = LlrpCli.Commands.ProtocolCodecTools.DecodeExactHeader(bytes);
+            status = "body_unavailable";
             var message = registry.Value.DecodeMessage(bytes);
+            status = "projection_unavailable";
             var tree = LlrpCli.PlanParameterTree.ProjectMessage(header.Version, message, null);
             var fields = tree.Fields.Take(limit).Select(f => new { f.Path, f.Type, f.Value }).ToArray();
-            return new { type = "decoded_view", hex, fields, truncated = tree.Truncated || tree.Fields.Length > limit };
+            return new { type = "decoded_view", hex, status = "decoded", fields, truncated = tree.Truncated || tree.Fields.Length > limit };
         }
         catch (Exception)
         {
             // Unknown or malformed frames must remain inspectable as raw bytes.
-            return new { type = "decoded_view", hex, fields = Array.Empty<object>(), truncated = false };
+            return new { type = "decoded_view", hex, status, fields = Array.Empty<object>(), truncated = false };
         }
     }
 

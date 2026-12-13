@@ -95,34 +95,33 @@ impl Browser{
         self.visible=0;
         if area.height<2||area.width<12{return;}
         if let Some(text)=&self.detail{
-            let mut lines=vec![String::new()];let mut used=0;
+            let mut lines=Vec::new();
             let width=area.width as usize;
             let wire=self.detail_wire.and_then(|_|text.rsplit_once(" | hex="))
                 .filter(|(_,hex)|hex.bytes().all(|v|v.is_ascii_hexdigit()));
             let header=wire.map_or(text.as_str(),|(h,_)|h);
-            for g in header.graphemes(true){
-                let n=g.width();
-                if used>0&&used+n>width{lines.push(String::new());used=0;}
-                lines.last_mut().unwrap().push_str(g);used+=n;
-            }
+            let wrap=|lines:&mut Vec<String>,text:&str|{
+                let mut used=0;
+                lines.push(String::new());
+                for g in text.graphemes(true){
+                    let n=g.width();
+                    if used>0&&used+n>width{lines.push(String::new());used=0;}
+                    lines.last_mut().unwrap().push_str(g);used+=n;
+                }
+            };
+            wrap(&mut lines,header);
             if self.show_fields{
                 match &self.fields{
-                    None=>lines.push(msg!(Decoding).into()),
+                    None=>wrap(&mut lines,msg!(Decoding)),
                     Some(view)=>{
-                        if view.fields.is_empty(){lines.push(msg!(RawOnly).into());}
+                        if view.fields.is_empty(){wrap(&mut lines,view.empty_reason());}
                         for f in &view.fields{
                             let v=f.value.as_deref().unwrap_or(&f.kind);
                             let path=crate::clean_paste(&f.path);
                             let line=format!("{}{} = {}","  ".repeat(path.matches('.').count().min(6)),path,crate::clean_paste(v));
-                            lines.push(String::new());
-                            let mut used=0;
-                            for g in line.graphemes(true){
-                                if used+g.width()>width{lines.push(String::new());used=0;}
-                                lines.last_mut().unwrap().push_str(g);
-                                used+=g.width();
-                            }
+                            wrap(&mut lines,&line);
                         }
-                        if view.truncated{lines.push(msg!(FieldsLimit).into());}
+                        if view.truncated{wrap(&mut lines,msg!(FieldsLimit));}
                     }
                 }
             }else if let Some((_,hex))=wire{
@@ -196,6 +195,17 @@ mod tests{
             b.toggle_fields();
             assert_eq!(b.request().is_some(),meta.is_some_and(|w|w.complete));
             assert_eq!(b.copy_text(),Some(text));
+        }
+    }
+    #[test]fn empty_decode_outcomes_wrap_and_keep_raw_bytes(){
+        for (status,label) in [("decoded",msg!(NoParameters)),("invalid_header",msg!(InvalidWireHeader)),("body_unavailable",msg!(WireBodyUnavailable)),("projection_unavailable",msg!(WireProjectionUnavailable)),("other",msg!(RawOnly))]{
+            let view:crate::capture::Decoded=serde_json::from_value(serde_json::json!({"status":status,"hex":"00","fields":[],"truncated":false})).unwrap();
+            assert_eq!(view.empty_reason(),label);
+            let mut b=Browser{detail:Some("raw".into()),fields:Some(view),show_fields:true,..Default::default()};
+            let a=Rect::new(0,0,14,12);
+            b.draw(&[],&mut Buffer::empty(a),a,&Theme::groknight(),true);
+            assert!(b.detail_lines>2);
+            assert_eq!(b.copy_text(),Some("raw"));
         }
     }
     #[test]fn parses_only_known_receipt_prefix(){
