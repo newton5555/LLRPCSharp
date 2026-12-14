@@ -41,9 +41,11 @@ internal sealed partial class DemoForm : Form
         stop.Click += (_, _) =>
         {
             scanCancellation?.Cancel();
-            state.Text = activeSession?.Mode == InventorySessionMode.ObservationOnly ? "正在退出查看…" : "正在停止并验证设备状态…";
+            state.Text = "正在停止并清理本次任务…";
         };
         clear.Click += (_, _) => ClearTable();
+        importInventory.Click += async (_, _) => await ExecuteAsync(ImportInventoryAsync);
+        exportInventory.Click += async (_, _) => await ExecuteAsync(ExportInventoryAsync);
         query.Click += async (_, _) => await ExecuteAsync(QueryAsync);
         validate.Click += async (_, _) => await ExecuteAsync(ValidateAsync);
         apply.Click += async (_, _) => await ExecuteAsync(ApplyAsync);
@@ -105,11 +107,11 @@ internal sealed partial class DemoForm : Form
         host.Enabled = port.Enabled = protocol.Enabled = vendor.Enabled = idle && reader is null;
         start.Enabled = safe;
         stop.Enabled = scanning && scanCancellation?.IsCancellationRequested == false;
-        stop.Text = activeSession?.Mode == InventorySessionMode.ObservationOnly ? "结束查看" : "停止";
         clear.Enabled = idle;
         query.Enabled = observe.Enabled = connected && idle;
         validate.Enabled = apply.Enabled = safe && configurationConnection == reader?.ConnectionId;
         read.Enabled = writeUser.Enabled = writeEpc.Enabled = safe;
+        importInventory.Enabled = exportInventory.Enabled = safe;
         selector.Enabled = selectorKind.Enabled = bank.Enabled = accessAntenna.Enabled = word.Enabled = count.Enabled = password.Enabled = data.Enabled = safe;
         config.ReadOnly = !safe || configurationConnection != reader?.ConnectionId;
         useSelected.Enabled = idle && tags.SelectedRows.Count > 0;
@@ -188,7 +190,8 @@ internal sealed partial class DemoForm : Form
             tid.Checked = phase.Checked = serializedTid.Checked = highRssi.Checked = false;
             ClearTable();
             ShowSnapshot(snapshot);
-            state.Text = "连接成功。默认选择天线 1；请确认实际连接及测试标签。";
+            LoadReaderInventoryDefaults(snapshot.Resources);
+            state.Text = "连接成功。请核对界面参数和实际连接的天线，再开始寻卡。";
             Log(state.Text);
         }
         catch
@@ -270,58 +273,53 @@ internal sealed partial class DemoForm : Form
         });
     }
 
-    private async Task ScanAsync(Func<ScanMode, uint, bool>? confirm = null)
+    private async Task ScanAsync(Func<uint, bool>? confirmReplacement = null,
+        Func<LlrpReader, InventorySession, Task>? verifyStarted = null)
     {
         var current = Connected();
         uint milliseconds = checked((uint)duration.Value * 1000);
-        ScanMode mode = ScanMode.Managed;
-        ExistingRo? existing = null;
-        byte[]? definition = null;
-        InventorySettings? settings = null;
+        var settings = BuildInventorySettings(current, milliseconds);
+        ReaderResourceSnapshot initial;
         using (var inspect = Deadline())
         {
-            var snapshot = await ObserveCurrentAsync(current, inspect.Token);
-            if (snapshot.RoSpecs.Count == 0 && snapshot.AccessSpecs.Count == 0)
-            {
-                settings = BuildInventorySettings(current, milliseconds);
-                (await current.ValidateInventoryAsync(settings, inspect.Token)).ThrowIfInvalid();
-            }
-            else
-            {
-                var options = snapshot.RoSpecs.Select(ReadRo).ToArray();
-                if (options.Length != 1)
-                {
-                    string summary = string.Join("、", options.Take(12).Select(ro => $"{ro.Id} ({ro.State})"));
-                    throw new InvalidOperationException($"设备有 ROSpec {options.Length} / AccessSpec {snapshot.AccessSpecs.Count}，不自动选择或删除。{summary}");
-                }
-                existing = options[0];
-                mode = existing.State switch
-                {
-                    RoState.Active => ScanMode.ObserveRunning,
-                    RoState.Disabled when existing.Manual && !HasEnabledAccess(snapshot, existing.Id) => ScanMode.ReuseDisabled,
-                    _ => throw new InvalidOperationException($"ROSpec {existing.Id} ({existing.State}) 不适合复用。仅允许手动触发的停用任务，且不得有启用的关联或通配 AccessSpec。"),
-                };
-                definition = EncodeRo(current, existing);
-            }
+            (await current.ValidateInventoryAsync(settings, inspect.Token)).ThrowIfInvalid();
+            await current.CompileInventoryPlanAsync(settings, inspect.Token);
+            initial = await ObserveCurrentAsync(current, inspect.Token);
         }
-        if (existing is not null && !(confirm ?? ConfirmExistingScan)(mode, existing.Id))
+
+        ExistingRo? existing = null;
+        ExistingRo? replace = null;
+        byte[]? definition = null;
+        if (initial.RoSpecs.Count != 0 || initial.AccessSpecs.Count != 0)
         {
-            return;
+            if (initial.RoSpecs.Count != 1 || initial.AccessSpecs.Count != 0 ||
+                ReadRo(initial.RoSpecs[0]) is not { State: RoState.Disabled } candidate)
+            {
+                throw new InvalidOperationException("设备上有运行中、多个 ROSpec 或 AccessSpec。请先处理设备任务；Demo 不会替换这些资源。");
+            }
+            existing = candidate;
+            definition = EncodeRo(current, candidate);
+            if (candidate.Id == LlrpReader.ManagedInventoryRoSpecId ||
+                current.Capabilities?.ResourceLimits.MaxNumROSpecs is not > 1)
+            {
+                replace = candidate;
+                if (!(confirmReplacement ?? ConfirmReplacement)(candidate.Id)) { return; }
+            }
         }
+
         using var setup = Deadline();
+        var fresh = await ObserveCurrentAsync(current, setup.Token);
         if (existing is not null)
         {
-            var fresh = await ObserveCurrentAsync(current, setup.Token);
-            var checkedRo = MatchRo(current, fresh, existing.Id, definition!);
-            if (fresh.RoSpecs.Count != 1 || checkedRo.State != existing.State ||
-                mode == ScanMode.ReuseDisabled && HasEnabledAccess(fresh, existing.Id))
+            if (fresh.RoSpecs.Count != 1 || fresh.AccessSpecs.Count != 0 ||
+                MatchRo(current, fresh, existing.Id, definition!).State != RoState.Disabled)
             {
-                throw new InvalidOperationException("确认期间设备资源已变化，未启动或接管。");
+                throw new InvalidOperationException("确认期间设备任务已变化，未删除任务、未开始寻卡。");
             }
         }
-        else
+        else if (fresh.RoSpecs.Count != 0 || fresh.AccessSpecs.Count != 0)
         {
-            await RequireEmptyAsync(current, setup.Token);
+            throw new InvalidOperationException("设备已出现新任务，未开始寻卡。请重新检查。");
         }
         if (closeRequested)
         {
@@ -333,20 +331,27 @@ internal sealed partial class DemoForm : Form
         scanning = true; UpdateControls();
         InventorySession? inventory = null;
         bool attemptedStart = false;
+        bool deleted = false;
         try
         {
-            attemptedStart = mode != ScanMode.ObserveRunning;
-            inventory = mode switch
+            attemptedStart = true;
+            if (replace is not null)
             {
-                ScanMode.Managed => await current.StartInventoryAsync(settings!, setup.Token),
-                ScanMode.ReuseDisabled => await current.StartExistingRoSpecAsync(existing!.Id, setup.Token),
-                _ => await current.AttachInventoryAsync(existing!.Id, setup.Token),
-            };
+                await current.RoSpecs.DeleteAsync(replace.Id, setup.Token);
+                deleted = true;
+                Log($"已按确认删除旧 ROSpec {replace.Id}，不会恢复。");
+                var afterDelete = await ObserveCurrentAsync(current, setup.Token);
+                if (afterDelete.RoSpecs.Count != 0 || afterDelete.AccessSpecs.Count != 0)
+                {
+                    throw new InvalidOperationException("删除后发现其他设备任务，未继续部署。");
+                }
+            }
+            inventory = await current.StartInventoryAsync(settings, setup.Token);
             activeSession = inventory;
+            if (verifyStarted is not null) { await verifyStarted(current, inventory); }
             elapsed.Restart();
             cancel.CancelAfter(TimeSpan.FromMilliseconds(milliseconds + 1000));
-            state.Text = mode == ScanMode.ObserveRunning ? $"正在查看设备盘点 · ROSpec {inventory.RoSpecId}"
-                : $"盘点中 · ROSpec {inventory.RoSpecId}";
+            state.Text = $"按界面配置寻卡中 · ROSpec {inventory.RoSpecId}";
             Log(state.Text);
             await Task.Run(async () =>
             {
@@ -374,15 +379,9 @@ internal sealed partial class DemoForm : Form
                 catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
             });
         }
-        catch (LlrpResourceConflictException)
+        catch (Exception ex) when (deleted && inventory is null)
         {
-            Log("SDK 检测到资源冲突，请检查设备资源。");
-            throw;
-        }
-        catch (LlrpResourceCapacityException)
-        {
-            Log("SDK 检测到资源容量不足，请检查设备能力。");
-            throw;
+            throw new InvalidOperationException($"原 ROSpec {replace!.Id} 已删除，但新寻卡任务未确认启动；没有恢复旧任务。{ex.Message}", ex);
         }
         finally
         {
@@ -397,50 +396,29 @@ internal sealed partial class DemoForm : Form
             try
             {
                 using var cleanup = Deadline();
-                if (mode == ScanMode.ObserveRunning)
+                if (inventory is not null)
                 {
-                    if (inventory is not null)
+                    if (!current.IsConnected || current.ResourceMode == ReaderResourceMode.StateUnknown ||
+                        current.AppliedInventory is not { IsCallerAuthored: false } owned ||
+                        owned.RoSpecId != inventory.RoSpecId ||
+                        !owned.AccessSpecIds.SequenceEqual(inventory.AccessSpecIds))
                     {
-                        await inventory.StopAsync(cleanup.Token); // Detach only.
-                        state.Text = "已退出查看，未停止设备上的盘点。";
-                        Log(state.Text);
+                        throw new InvalidOperationException("未确认本次任务的所有权或连接状态，不执行删除。");
                     }
-                }
-                else if (inventory is not null)
-                {
-                    if (!current.IsConnected || current.ResourceMode == ReaderResourceMode.StateUnknown)
-                    {
-                        throw new InvalidOperationException("连接中断或 SDK 未确认资源状态，无法验证远端已停止。");
-                    }
-                    if (mode == ScanMode.ReuseDisabled)
-                    {
-                        await inventory.StopAsync(cleanup.Token);
-                        await RestoreDisabledAsync(current, inventory.RoSpecId, definition!, cleanup.Token);
-                        state.Text = $"已停止，ROSpec {inventory.RoSpecId} 恢复停用，定义保留。";
-                    }
-                    else
-                    {
-                        if (current.AppliedInventory is not { IsCallerAuthored: false } owned ||
-                            owned.RoSpecId != inventory.RoSpecId ||
-                            !owned.AccessSpecIds.SequenceEqual(inventory.AccessSpecIds))
+                    await current.ClearInventorySettingsAsync(cleanup.Token);
+                    var remaining = await ObserveCurrentAsync(current, cleanup.Token);
+                    if (current.AppliedInventory is not null || remaining.RoSpecs.Select(ReadRo).Any(ro => ro.Id == owned.RoSpecId) ||
+                        remaining.AccessSpecs.Any(item => item switch
                         {
-                            throw new InvalidOperationException("SDK 已失去本次资源的所有权确认，不执行删除。");
-                        }
-                        await current.ClearInventorySettingsAsync(cleanup.Token);
-                        var remaining = await ObserveCurrentAsync(current, cleanup.Token);
-                        if (current.AppliedInventory is not null || remaining.RoSpecs.Select(ReadRo).Any(ro => ro.Id == owned.RoSpecId) ||
-                            remaining.AccessSpecs.Any(item => item switch
-                            {
-                                P101.AccessSpec a => owned.AccessSpecIds.Contains(a.AccessSpecID),
-                                P11.AccessSpec a => owned.AccessSpecIds.Contains(a.AccessSpecID),
-                                P20.AccessSpec a => owned.AccessSpecIds.Contains(a.AccessSpecID),
-                                _ => true,
-                            }))
-                        {
-                            throw new InvalidOperationException("未确认本次资源已清理。");
-                        }
-                        state.Text = $"盘点已结束；本次资源已清理（设备剩余 ROSpec {remaining.RoSpecs.Count} / AccessSpec {remaining.AccessSpecs.Count}）。";
+                            P101.AccessSpec access => owned.AccessSpecIds.Contains(access.AccessSpecID),
+                            P11.AccessSpec access => owned.AccessSpecIds.Contains(access.AccessSpecID),
+                            P20.AccessSpec access => owned.AccessSpecIds.Contains(access.AccessSpecID),
+                            _ => true,
+                        }))
+                    {
+                        throw new InvalidOperationException("未确认本次寻卡任务已清理。");
                     }
+                    state.Text = $"寻卡已结束；本次资源已清理（设备剩余 ROSpec {remaining.RoSpecs.Count} / AccessSpec {remaining.AccessSpecs.Count}）。";
                     Log(state.Text);
                 }
                 else if (attemptedStart)

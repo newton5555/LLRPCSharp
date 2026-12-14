@@ -21,11 +21,13 @@ internal sealed partial class DemoForm : Form
     private readonly CheckBox serializedTid = new() { Text = "Impinj Serialized TID", AutoSize = true, Margin = new Padding(6, 7, 8, 4) };
     private readonly CheckBox highRssi = new() { Text = "Impinj 高精度 RSSI", AutoSize = true, Margin = new Padding(6, 7, 8, 4) };
     private readonly CheckBox overridePower = new() { Text = "覆盖本次盘点 RF", AutoSize = true, Margin = new Padding(6, 7, 8, 4) };
-    private readonly Label takeoverNotice = LabelOf("盘点不会删除设备已有任务；复用或查看前会确认。");
+    private readonly Label takeoverNotice = LabelOf("按界面配置寻卡；替换设备上的停用任务前会确认。");
     private readonly NumericUpDown power = Number(0, 65535, 1);
     private readonly NumericUpDown hop = Number(0, 65535, 1);
     private readonly NumericUpDown channel = Number(0, 65535, 1);
-    private readonly Button start = ButtonOf("开始盘点");
+    private readonly Button start = ButtonOf("开始寻卡");
+    private readonly Button importInventory = ButtonOf("导入寻卡配置");
+    private readonly Button exportInventory = ButtonOf("导出寻卡配置");
     private readonly Button stop = ButtonOf("停止并清理");
     private readonly Button clear = ButtonOf("清空表格");
     private readonly Label counters = LabelOf("唯一 EPC 0　报告 0　耗时 0s");
@@ -134,7 +136,7 @@ internal sealed partial class DemoForm : Form
             PerformLayout();
             Control[][] required =
             [
-                [antennas, duration, sessionNumber, population, tid, phase, serializedTid, highRssi, overridePower, power, hop, channel, start, stop, clear, useSelected, counters, tags],
+                [antennas, duration, sessionNumber, population, tid, phase, serializedTid, highRssi, overridePower, power, hop, channel, start, stop, clear, useSelected, importInventory, exportInventory, counters, tags],
                 [query, validate, apply, observe, config, peripherals],
                 [selector, selectorKind, bank, accessAntenna, word, count, password, data, read, writeUser, writeEpc, accessResult],
                 [log]
@@ -228,7 +230,7 @@ internal sealed partial class DemoForm : Form
         settings.Controls.Add(Section("盘点参数 / 报告字段", right), 1, 0);
         layout.Controls.Add(settings, 0, 0);
 
-        layout.Controls.Add(Flow(start, stop, clear, useSelected), 0, 1);
+        layout.Controls.Add(Flow(start, stop, clear, useSelected, importInventory, exportInventory), 0, 1);
         counters.Font = new Font(Font, FontStyle.Bold);
         counters.ForeColor = Ink;
         var stats = Flow(counters);

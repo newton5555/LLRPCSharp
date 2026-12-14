@@ -26,14 +26,14 @@ dotnet publish samples/LlrpSdk.Demo.WinForms -c Release -r win-x64 --self-contai
 5. Configuration tab: read current JSON, edit, validate and explicitly confirm apply. Readback is shown, not a promise of identical firmware behavior. No inventory is deployed by configuration apply.
 6. Tag access tab: select a tag by EPC or TID, memory bank, antenna, word offset and count. User write and EPC write require explicit confirmation and physically isolating one expendable test tag; the demo reads TID before writing and verifies by TID afterwards. Selection matches bits, not uniqueness. Do not retry a failed/uncertain write without inspecting the tag. Lock/Kill are not exposed.
 
-### Existing reader resources
+### Start inventory and save settings
 
-- Empty reader: Start creates a bounded inventory with the selected Demo settings. Stop, disconnect and normal window close stop the run and clean up only the SDK deployment owned by this Demo connection.
-- One disabled ROSpec with an explicit start trigger and no enabled linked or wildcard AccessSpec: confirm to run its original definition. This does not apply Demo antenna, power or TID options. Stop restores Disabled and retains the definition. Control existing tasks only on a dedicated test reader: the resource query is not a device lock.
-- One active ROSpec: confirm to view its reports. Stop or close only detaches the local observer.
-- Other or unknown resource states: refuse to start, replace or delete anything. After unexpected disconnect, no automatic restart, stop or deletion is attempted. Inspect the device if cleanup is not confirmed.
+- A single existing ROSpec can prefill UI-supported fields (antennas, common session/population, shared RF override, and a supported duration). The UI does not copy filters, automatic triggers, per-antenna differences or vendor/AccessSpec settings.
+- Start always validates the UI and builds a new finite scan. Keep a single stopped ROSpec if there is verified spare capacity and its ID does not conflict. Otherwise show its exact ID and ask before deleting it. Recheck the stopped definition after confirmation, then start from the UI. Reject active or ambiguous resources and any existing AccessSpec.
+- Stop and normal window close clean up only the newly created task. There is no automatic backup, restoration, bulk delete, retry or restart. If deployment fails after deletion, report that the old task was removed and not restored.
+- Export and Import save/load only the parameters exposed in the inventory UI. Import never writes to the reader. A UI JSON file is not a backup of the full ROSpec or Reader configuration.
 
-Operations are serialized and the report stream is consumed on a worker. A lost connection or forced process termination can leave resources on the device. This sample is not a production fleet-management application.
+Use a dedicated test device to replace a task. Resource rechecks are not an exclusive device lock. Inspect the device after a lost connection.
 
 ## Automated smoke
 
@@ -45,4 +45,4 @@ Operations are serialized and the report stream is consumed on a worker. A lost 
 
 This runs a ten-second attached-TID inventory on antenna 1, requests supported vendor fields, checks the displayed grid, confirms empty resources after SDK-owned cleanup, then disconnects. It never writes device configuration or tags. The result file and process exit code distinguish success from failure. Use the virtual device CLI to test without RF hardware. Physical write and configuration-apply interactions require separate manual acceptance.
 
-The optional `--verify-resource-modes 127.0.0.1 PORT RESULT` probe runs only on an empty disposable loopback reader. It verifies confirmation cancellation, repeat reuse and disabled readback, observation-only detach, and refusal with an enabled AccessSpec or multiple ROSpecs. Close the virtual reader after the probe; its test fixtures are deliberately left intact.
+The optional `--verify-resource-modes 127.0.0.1 PORT RESULT` probe uses an empty disposable loopback reader. It checks prefill, manual profile round-trip, cancellation preserving the old ROSpec, edited values in the newly deployed wire definition, no restoration on stop, and protection of running ROSpecs and AccessSpecs.

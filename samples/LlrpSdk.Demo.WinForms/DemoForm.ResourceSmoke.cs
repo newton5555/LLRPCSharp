@@ -2,12 +2,12 @@ namespace LlrpSdk.Demo.WinForms;
 
 internal sealed partial class DemoForm
 {
-    // Explicit acceptance harness. The probe never addresses a physical reader.
+    // Test fixture only: never run destructive replacement probes against a physical reader.
     internal async Task<string> VerifyResourceModesAsync(string endpoint, int tcpPort)
     {
-        if (!string.Equals(endpoint, "127.0.0.1", StringComparison.Ordinal))
+        if (endpoint != "127.0.0.1")
         {
-            throw new ArgumentException("The resource-mode probe requires a disposable loopback reader.", nameof(endpoint));
+            throw new ArgumentException("The resource probe requires a disposable loopback reader.", nameof(endpoint));
         }
         busy = true;
         try
@@ -19,85 +19,94 @@ internal sealed partial class DemoForm
             using var timeout = Deadline(45);
             var token = timeout.Token;
             await RequireEmptyAsync(current, token);
-            duration.Value = 1;
             const uint id = LlrpReader.ManagedInventoryRoSpecId;
-            const uint secondId = id + 100;
-            var settings = InventorySettings.Create(b => b.Antennas(1).StartExplicitly().ReportEveryTag());
-            await current.RoSpecs.AddDefaultAsync(id, settings, token);
-            var initial = await ObserveCurrentAsync(current, token);
-            var initialRo = ReadRo(initial.RoSpecs.Single());
-            byte[] expected = EncodeRo(current, initialRo);
-
-            async Task AssertStateAsync(RoState expectedState, int expectedCount = 1)
+            var oldSettings = InventorySettings.Create(b => b.Antennas(1).Session(2).Population(55).StartExplicitly().StopAfter(7000).ReportEveryTag());
+            await current.RoSpecs.AddDefaultAsync(id, oldSettings, token);
+            var original = await ObserveCurrentAsync(current, token);
+            var old = ReadRo(original.RoSpecs.Single());
+            var definition = EncodeRo(current, old);
+            LoadReaderInventoryDefaults(original);
+            if (sessionNumber.Value != 2 || population.Value != 55 || duration.Value != 7)
             {
-                var actual = await ObserveCurrentAsync(current, token);
-                if (actual.RoSpecs.Count != expectedCount || MatchRo(current, actual, id, expected).State != expectedState || uncertain)
-                {
-                    throw new InvalidOperationException($"Expected {expectedState} with {expectedCount} retained ROSpecs.");
-                }
+                throw new InvalidOperationException("The supported old settings were not loaded into the UI.");
             }
 
-            bool ExpectMode(ScanMode actual, uint target, ScanMode expectedMode)
+            var exported = System.Text.Json.JsonSerializer.Serialize(ReadInventoryProfile(), Json);
+            sessionNumber.Value = 0;
+            ApplyInventoryProfile(System.Text.Json.JsonSerializer.Deserialize<InventoryUiProfile>(exported, Json)!);
+            if (sessionNumber.Value != 2 || population.Value != 55)
             {
-                if (actual != expectedMode || target != id)
-                {
-                    throw new InvalidOperationException($"Unexpected scan route: {actual}, ROSpec {target}.");
-                }
-                return true;
+                throw new InvalidOperationException("The inventory UI profile did not round-trip.");
             }
+            sessionNumber.Value = 1;
+            population.Value = 77;
+            duration.Value = 1;
 
-            bool cancelled = false;
-            await ScanAsync((mode, target) =>
+            bool asked = false;
+            await ScanAsync(candidate =>
             {
-                cancelled = ExpectMode(mode, target, ScanMode.ReuseDisabled);
+                if (candidate != id) { throw new InvalidOperationException("The replacement targeted a different ROSpec."); }
+                asked = true;
                 return false;
             });
-            if (!cancelled)
+            var afterCancel = await ObserveCurrentAsync(current, token);
+            if (!asked || MatchRo(current, afterCancel, id, definition).State != RoState.Disabled)
             {
-                throw new InvalidOperationException("The consent prompt did not run.");
-            }
-            await AssertStateAsync(RoState.Disabled);
-
-            for (int i = 0; i < 2; i++)
-            {
-                await ScanAsync((mode, target) => ExpectMode(mode, target, ScanMode.ReuseDisabled));
-                if (delivered == 0) { throw new InvalidOperationException("No reports during existing-task scan."); }
-                await AssertStateAsync(RoState.Disabled);
+                throw new InvalidOperationException("Cancellation did not preserve the stopped resource.");
             }
 
+            bool provedConfiguration = false;
+            await ScanAsync(candidate => candidate == id, async (device, session) =>
+            {
+                var during = await ObserveCurrentAsync(device, token);
+                var newRo = ReadRo(during.RoSpecs.Single());
+                var actual = ProjectReaderInventory(during.RoSpecs.Single());
+                if (newRo.Id != session.RoSpecId ||
+                    EncodeRo(device, newRo).AsSpan().SequenceEqual(definition) ||
+                    actual is not { Singulation: [(1, 77)] })
+                {
+                    throw new InvalidOperationException("Deployed ROSpec did not use the edited UI parameters.");
+                }
+                provedConfiguration = true;
+            });
+            if (!provedConfiguration || delivered == 0 || uncertain)
+            {
+                throw new InvalidOperationException("The new UI-defined scan did not deliver reports or clean up.");
+            }
+            await RequireEmptyAsync(current, token); // A stopped old task is not recreated.
+
+            await current.RoSpecs.AddDefaultAsync(id, oldSettings, token);
             await current.RoSpecs.EnableAsync(id, token);
             await current.RoSpecs.StartAsync(id, token);
-            await ScanAsync((mode, target) => ExpectMode(mode, target, ScanMode.ObserveRunning));
-            if (delivered == 0) { throw new InvalidOperationException("No reports during observation."); }
-            await AssertStateAsync(RoState.Active); // Detaching did not stop the device.
+            try
+            {
+                await ScanAsync(_ => throw new InvalidOperationException("Unexpected prompt for an active ROSpec."));
+                throw new InvalidOperationException("Expected active ROSpec rejection.");
+            }
+            catch (InvalidOperationException error) when (error.Message.Contains("不会替换这些资源", StringComparison.Ordinal)) { }
+            if (MatchRo(current, await ObserveCurrentAsync(current, token), id, definition).State != RoState.Active)
+            {
+                throw new InvalidOperationException("The running task was modified.");
+            }
             await current.RoSpecs.StopAsync(id, token);
             await current.RoSpecs.DisableAsync(id, token);
 
-            var plan = await current.CompileInventoryPlanAsync(InventorySettings.Create(b => b.Antennas(1).StartExplicitly().ReportEveryTag().WithTid()), token);
-            var access = plan.AccessSpecs.Single();
-            await current.AccessSpecs.AddAsync(access, token);
-            await current.RoSpecs.EnableAsync(id, token);
-            await current.AccessSpecs.EnableAsync(LlrpReader.ManagedInventoryAttachedDataAccessSpecId, token);
-            await current.RoSpecs.DisableAsync(id, token);
+            var accessPlan = await current.CompileInventoryPlanAsync(
+                InventorySettings.Create(b => b.Antennas(1).StartExplicitly().ReportEveryTag().WithTid()), token);
+            await current.AccessSpecs.AddAsync(accessPlan.AccessSpecs.Single(), token);
             try
             {
-                await ScanAsync((_, _) => throw new InvalidOperationException("Unexpected consent for an enabled AccessSpec."));
+                await ScanAsync(_ => throw new InvalidOperationException("Unexpected prompt with AccessSpec present."));
                 throw new InvalidOperationException("Expected AccessSpec rejection.");
             }
-            catch (InvalidOperationException error) when (error.Message.Contains("通配 AccessSpec", StringComparison.Ordinal)) { }
-            await AssertStateAsync(RoState.Disabled);
-            await current.AccessSpecs.DisableAsync(LlrpReader.ManagedInventoryAttachedDataAccessSpecId, token);
-
-            await current.RoSpecs.AddDefaultAsync(secondId, settings, token);
-            try
+            catch (InvalidOperationException error) when (error.Message.Contains("不会替换这些资源", StringComparison.Ordinal)) { }
+            var withAccess = await ObserveCurrentAsync(current, token);
+            if (withAccess.AccessSpecs.Count != 1 || MatchRo(current, withAccess, id, definition).State != RoState.Disabled)
             {
-                await ScanAsync((_, _) => throw new InvalidOperationException("Unexpected consent for multiple ROSpecs."));
-                throw new InvalidOperationException("Expected multi-resource rejection.");
+                throw new InvalidOperationException("Unexpected device resources changed.");
             }
-            catch (InvalidOperationException error) when (error.Message.Contains("不自动选择或删除", StringComparison.Ordinal)) { }
-            await AssertStateAsync(RoState.Disabled, 2);
             await DisconnectAsync();
-            return "RESOURCE_MODES_OK: cancel, two reuse cycles restored Disabled, observe left Active, enabled AccessSpec rejected, multiple ROSpecs retained.";
+            return "RESOURCE_MODES_OK: UI defaults and profile round-trip; cancellation preserves old task; edited UI deployed; no restoration; active ROSpec and AccessSpec retained.";
         }
         finally
         {
