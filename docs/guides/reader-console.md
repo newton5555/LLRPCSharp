@@ -1,6 +1,6 @@
-# Reader CLI (`llrp`, V3 preview)
+# Reader CLI (`llrp`, V3)
 
-Reader Console is the Rust-based reader command-line interface for LLRPCSharp V3. The preview package supports Windows x64 only; Linux and macOS are not qualified for this CLI. The Console and its .NET Host are distributed together, not as a NuGet package.
+Reader Console is the Rust-based reader command-line interface for LLRPCSharp V3. The currently distributed Rust CLI package is Windows x64 only; Linux and macOS are not qualified for this CLI. The Console and its .NET Host are distributed together, not as a NuGet package.
 
 ## Start the console
 
@@ -32,4 +32,4 @@ Use your dedicated test reader's real address instead of the example address. In
 - Capture is bounded and off by default. Capture evictions and SDK report loss are separate counts. Frames may contain tag payloads or credentials. There is no built-in PCAPNG export.
 - Use **/language zh-CN** or **/language en-US** to save a preference; --lang overrides one launch. Command tokens and literal protocol values remain unchanged. Some raw Host or third-party text stays in its original language.
 
-See [release scope](../releases/v3.0.0-preview.1.md) and [diagnostics details](../agents/v3-tui-diagnostics.md). R420 real operation was checked; not all readers, firmwares and terminal environments are qualified.
+See [platform and device compatibility](compatibility.md) and [diagnostics details](../agents/v3-tui-diagnostics.md). R420 real operation was checked; not all readers, firmwares and terminal environments are qualified.

@@ -6,9 +6,9 @@
 ![LLRP](https://img.shields.io/badge/LLRP-1.0.1%20%7C%201.1%20%7C%202.0-2563eb?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)
 
-[V3 preview documentation](docs/README.md) · [Preview notes](docs/releases/v3.0.0-preview.1.md) · [V2 documentation site](https://newton5555.github.io/LLRPCSharp/)
+[V3 documentation](docs/README.md) · [Available preview](docs/releases/v3.0.0-preview.1.md) · [V2 documentation site](https://newton5555.github.io/LLRPCSharp/)
 
-**3.0.0-preview.1** targets .NET 10 and is a breaking preview. Keep using stable V2 for production.
+V3 targets .NET 10 and introduces breaking changes. **3.0.0-preview.1** is the available V3 release; the stable line is still V2.
 
 LLRPCSharp is a modern .NET toolkit for building applications that communicate with RFID readers over LLRP. Its main product is **LlrpSdk**, a managed reader API for connection lifecycle, capability discovery, settings, inventory, tag reports, and standard C1G2 Tag Access.
 
@@ -108,12 +108,14 @@ For device-derived defaults and a two-stage deploy/start workflow:
 
 ~~~csharp
 ReaderSettingsDefaults defaults = await reader.GetDefaultSettingsAsync();
-await reader.ApplySettingsAsync(defaults.Settings); // deploy, do not start
+InventorySettings inventorySettings = defaults.Settings.Inventory
+    ?? throw new InvalidOperationException("The reader has no default inventory profile.");
+await reader.PrepareInventoryAsync(inventorySettings); // deploy inventory only; do not start
 
 await using InventorySession inventory = await reader.StartPreparedInventoryAsync();
 ~~~
 
-Use **QuerySettingsAsync** when you need the reader's current configuration rather than an SDK-generated default profile.
+Use **QueryConfigurationAsync** for current reader configuration, or **QuerySettingsAsync** for combined configuration and inventory readback. Neither is the SDK-generated default profile.
 
 ### Impinj extension
 
@@ -147,7 +149,7 @@ Support is separated from hardware acceptance. Generated types and passing virtu
 | **Seuic** | Device-profile/defaults extension over the standard protocol path; there is no separate custom wire package. |
 | **Virtual device** | Deterministic LLRP 1.0.1/1.1/2.0 endpoint with resource lifecycle, reports, standard Tag Access, fault hooks, and standard/Impinj profiles. It is not a physical RF simulator. |
 
-See [current implementation status](docs/status.md) and the [reader interoperability record](docs/acceptance/reader-interoperability.md) for the authoritative boundary.
+See [compatibility and tested hardware](docs/guides/compatibility.md) for supported platforms, verified firmware, and untested scenarios.
 
 ## Architecture
 

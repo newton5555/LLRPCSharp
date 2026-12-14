@@ -9,7 +9,7 @@ the project.
 
 ## Use The Project
 
-For this branch, start with [V3 preview installation and migration](releases/v3.0.0-preview.1.md).
+Start with the [V3 quick start](../README.md#quick-start) or the [compatibility matrix](guides/compatibility.md). Installation examples use the available prerelease; stable V3 has not been published.
 
 - [V3 public API design review](guides/v3-public-api.md) and [declaration index](guides/v3-public-api-reference.md).
 
@@ -40,6 +40,7 @@ For this branch, start with [V3 preview installation and migration](releases/v3.
 
 ## Releases
 
+- [v3.0.0 release notes (draft)](releases/v3.0.0.md) and [stable release checklist](releases/v3.0.0-checklist.md)
 - [v3.0.0-preview.1 Release Notes](releases/v3.0.0-preview.1.md)
 - [v2.0.5 Release Notes](releases/v2.0.5.md)
 - [v2.0.4 Release Notes](releases/v2.0.4.md)

@@ -12,7 +12,9 @@ the architecture and protocol reference sections.
 
 - [SDK developer demo](sdk-demo.md): executable examples using the frozen public V3 SDK.
 
-## V3 Preview
+## V3 adoption
+
+- [Check platforms, protocols and tested reader firmware](compatibility.md)
 
 - [Release notes and package scope](../releases/v3.0.0-preview.1.md)
 - [WinForms SDK Demo](../../samples/LlrpSdk.Demo.WinForms/README.md)

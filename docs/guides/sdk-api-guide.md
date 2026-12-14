@@ -1,8 +1,8 @@
 # Reader SDK Programmer’s Guide (`LlrpSdk`)
-For the V3 preview, see [V3 public API](v3-public-api.md) and the [complete declaration index](v3-public-api-reference.md).
+For the V3 SDK, see [V3 public API](v3-public-api.md) and [declaration index](v3-public-api-reference.md).
 
 
-Install explicitly with dotnet add package LlrpSdk --version 3.0.0-preview.1. See [preview and migration notes](../releases/v3.0.0-preview.1.md) for package scope and hardware boundaries.
+Use the [README installation and bounded inventory example](../../README.md#quick-start). Check [compatibility](compatibility.md) before targeting a new reader.
 
 ### V3 resource API consolidation
 
@@ -50,7 +50,7 @@ This is a full high-level configuration write, not a sparse patch. Standard peri
 
 如需使用底层的编解码和原始消息（**LTK.NET** 的现代化替代），请直接查阅 `LlrpNet` 协议层架构说明。
 
-当前客户端验收边界：标准 LLRP 1.0.1 Reader 与 Impinj R420 的 SDK 连接、能力/设置读取、盘点和非破坏性 Tag Access 路径已通过；LLRP 1.1 是可用的 SDK 基线，真实型号/固件覆盖仍需单独验收。设备端虚拟读写器不在 `LlrpSdk` 内部实现，见 [Virtual Device SDK and CLI 指南](virtual-device-cli.md)。
+当前真机证据见[兼容性与验收说明](compatibility.md)：R420 和 FX9600 已验证相应的 LLRP 1.0.1 只读流程；LLRP 1.1 和 2.0 的虚拟设备结果不代表真机验收。设备端虚拟读写器不在 `LlrpSdk` 内部实现，见 [Virtual Device SDK and CLI 指南](virtual-device-cli.md)。
 
 ---
 
@@ -92,18 +92,18 @@ await foreach (TagReport tag in session.ReadReportsAsync())
 ReaderCapabilities caps = reader.Capabilities!;
 
 // 查看硬件支持的天线数量
-Console.WriteLine($"读写器天线数量: {caps.MaxAntennas}");
+Console.WriteLine($"读写器天线数量: {caps.MaxNumberOfAntennas}");
 
 // 查看支持的 RF 模式表 (ModeIndex -> 速率与调制模式)
 foreach (var mode in caps.RfModes)
 {
-    Console.WriteLine($"RF Mode Index {mode.ModeIndex}: {mode.Description}");
+    Console.WriteLine($"RF Mode Index {mode.ModeIdentifier}: {mode.ForwardLinkModulation}");
 }
 
 // 查看发射功率表 (TransmitPowerIndex -> 实际 dBm 功率)
-foreach (var pwr in caps.TransmitPowerTable)
+foreach (var pwr in caps.TxPowers)
 {
-    Console.WriteLine($"Power Index {pwr.Index}: {pwr.TransmitPowerDbm / 100.0} dBm");
+    Console.WriteLine($"Power Index {pwr.Index}: {pwr.TransmitPowerDbm:F2} dBm");
 }
 ```
 
@@ -158,25 +158,24 @@ LLRP 允许设备在报告选择器中关闭 `ROSpecID` 字段。SDK 托管独�
 若报告带有其他 ROSpec ID，仍会被隔离。
 
 ```csharp
-reader.TagsReported += (sender, reports) =>
+reader.TagsReported += (_, args) =>
 {
-    foreach (var tag in reports)
-    {
-        Console.WriteLine($"收到标签: {tag.EpcHex}");
-    }
+    Console.WriteLine($"收到标签: {args.Report.EpcHex}");
 };
 ```
 
 ### 4.1 盘点配置的恢复模式（应用层）
 
 `InventorySettings` 是应用持有的盘点意图（类似 Impinj 模型中由应用持久化的部分），SDK 不隐式恢复。
-恢复策略由应用层实现，配置来源有三种：
+恢复策略由应用层实现，下面按配置来源和恢复场景区分：
 
 **① 从 SDK default 基线恢复**（无本地文件时的推荐起点）：
 
 ```csharp
 ReaderSettingsDefaults defaults = await reader.GetDefaultSettingsAsync();
-await using var session = await reader.StartInventoryAsync(defaults.Settings.Inventory);
+InventorySettings settings = defaults.Settings.Inventory
+    ?? throw new InvalidOperationException("The reader has no default inventory profile.");
+await using var session = await reader.StartInventoryAsync(settings);
 ```
 
 **② 从本地持久化文件恢复**：
@@ -306,7 +305,7 @@ Console.WriteLine($"Success: {result.Operation.Success}, WordsWritten: {result.O
 ### 5.3 标签锁定与销毁(均为不可逆/危险操作,请谨慎)
 
 ```csharp
-// 锁定 User 内存为 SecuredWrite 模式(锁后不可再写,需谨慎)
+// 将 User 内存设为 SecuredWrite；这不是永久禁止写入（AlwaysNotWritable）。
 TagAccessResult lockResult = await reader.LockTagMemoryAsync(new LockTagRequest
 {
     Selection = selection,

@@ -1,6 +1,8 @@
 # 当前状态
 
-## V3.0.0-preview.1 release baseline
+## V3 release status
+
+`3.0.0-preview.1` is published from `0aebe05`; stable V3 is not released. Linux CI passed 1,008 automated tests. The R420 at firmware 6.4.1.240 passed 20 consecutive explicit reconnects and a bounded real-tag inventory with no residual ROSpec or AccessSpec. Explicit reconnect can retry once during version negotiation; automatic reconnect policy and resource replay behavior are unchanged. See the [stable release checklist](releases/v3.0.0-checklist.md) for outstanding evidence.
 
 The Rust Reader Console and its private Host are integrated into next/v3 (merge b66a648). The WinForms sample now builds each finite inventory from the displayed UI (f0b2a3a), supports manual settings JSON and never automatically restores a displaced definition. Neither change expands the frozen SDK public API.
 

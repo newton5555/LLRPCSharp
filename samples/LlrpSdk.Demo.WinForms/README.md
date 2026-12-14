@@ -2,6 +2,8 @@
 
 Windows GUI sample for manual testing with the V3 SDK. The demo uses only public SDK APIs and optional vendor registrations; it does not depend on CLI internals or change the SDK API.
 
+See [V3 compatibility](../../docs/guides/compatibility.md) before testing on hardware. This is a source sample, not a separate release download.
+
 ## Run
 
 From the repository root on Windows with the .NET 10 SDK:

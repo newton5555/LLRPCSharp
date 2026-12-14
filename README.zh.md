@@ -6,9 +6,9 @@
 ![LLRP](https://img.shields.io/badge/LLRP-1.0.1%20%7C%201.1%20%7C%202.0-2563eb?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)
 
-[V3 预览文档](docs/README.md) · [预览版说明](docs/releases/v3.0.0-preview.1.md) · [V2 文档站](https://newton5555.github.io/LLRPCSharp/)
+[V3 文档](docs/README.md) · [可用预览版](docs/releases/v3.0.0-preview.1.md) · [V2 文档站](https://newton5555.github.io/LLRPCSharp/)
 
-**3.0.0-preview.1** 面向 .NET 10，是不与 V2 兼容的试用版。生产项目请继续使用 V2 稳定版。
+V3 面向 .NET 10，包含不兼容变更。**3.0.0-preview.1** 是目前可用的 V3 版本，稳定版仍为 V2。
 
 LLRPCSharp 是一套面向现代 .NET 的 LLRP RFID 读写器开发工具。它的主产品是 **LlrpSdk**：一个管理连接生命周期、能力发现、设置、盘存、标签报告和标准 C1G2 Tag Access 的托管 Reader API。
 
@@ -105,12 +105,14 @@ await reader.ClearInventorySettingsAsync(); // Only the deployment this session 
 
 ~~~csharp
 ReaderSettingsDefaults defaults = await reader.GetDefaultSettingsAsync();
-await reader.ApplySettingsAsync(defaults.Settings); // 只部署，不启动
+InventorySettings inventorySettings = defaults.Settings.Inventory
+    ?? throw new InvalidOperationException("The reader has no default inventory profile.");
+await reader.PrepareInventoryAsync(inventorySettings); // 只部署盘点，不启动
 
 await using InventorySession inventory = await reader.StartPreparedInventoryAsync();
 ~~~
 
-需要读取设备当前真实配置时使用 **QuerySettingsAsync**；它与 SDK 生成的默认 Profile 不是同一个概念。
+只读当前设备配置用 **QueryConfigurationAsync**；要同时查询配置和盘点用 **QuerySettingsAsync**。两者都不是 SDK 生成的默认 Profile。
 
 ### Impinj 扩展
 
@@ -144,7 +146,7 @@ await using LlrpReader reader = LlrpReader
 | **Seuic** | 基于标准协议路径提供设备 Profile/默认值扩展；没有独立自定义线协议包。 |
 | **虚拟设备** | 确定性的 LLRP 1.0.1/1.1/2.0 端点，包含资源生命周期、报告、标准 Tag Access、故障钩子以及标准/Impinj Profile。它不模拟真实 RF 物理波形。 |
 
-权威边界见[当前实现状态](docs/status.md)和[读写器互操作记录](docs/acceptance/reader-interoperability.md)。
+发布平台、已验证的固件和未验证场景见[兼容性与真机验收](docs/guides/compatibility.md)。
 
 ## 架构
 

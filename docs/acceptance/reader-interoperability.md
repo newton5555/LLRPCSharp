@@ -1,6 +1,8 @@
 # 最终互操作验收标准
 
-## 3.0.0-preview.1 local release verification
+## 3.0.0-preview.1 release verification
+
+- 2026-12-14, published source `0aebe05`: Impinj R420 firmware 6.4.1.240, LLRP 1.0.1, passed 20 consecutive explicit reconnects and a bounded LiveSmoke inventory with a real tag on antenna 1. Post-inventory readback showed zero ROSpecs and zero AccessSpecs. No configuration or tag writes. [Linux CI](https://github.com/newton5555/LLRPCSharp/actions/runs/49222203750) passed 1,008 non-hardware tests, including 100 back-to-back explicit reconnects against a single-client virtual LLRP 2.0 reader; that is not LLRP 2.0 hardware acceptance.
 
 - 2026-12-14: SDK source baseline f0b2a3a, Windows, Impinj Speedway R420 firmware 6.4.1.240, negotiated LLRP 1.0.1. The repository LiveSmoke --inventory command returned exit 0 and received a physical tag report on antenna 1. The starting ROSpec list was empty. Stop and cleanup of the locally owned deployment completed. A separate readback confirmed zero ROSpecs and zero AccessSpecs afterward. No clear-managed, configuration writes, or tag writes were requested. This is bounded reader acceptance, not coverage of all vendors and protocols.
 
