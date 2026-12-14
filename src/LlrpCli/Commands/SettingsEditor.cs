@@ -696,22 +696,5 @@ internal sealed class SettingsEditor(IAnsiConsole console, LlrpReader reader, Se
     private static string FormatAntennaIds(IReadOnlyList<ushort> antennaIds) =>
         antennaIds.Count == 1 && antennaIds[0] == 0 ? "all" : string.Join(',', antennaIds);
 
-    internal static IReadOnlyList<ushort> ParseAntennaIds(string value)
-    {
-        if (value.Equals("all", StringComparison.OrdinalIgnoreCase))
-        {
-            return [0];
-        }
-        string[] parts = value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Length == 0 || !parts.All(static item => ushort.TryParse(item, out _)))
-        {
-            throw new CliUsageException("Antenna IDs must be all or a comma-separated list of UInt16 values.");
-        }
-        ushort[] parsed = parts.Select(static item => ushort.Parse(item)).Distinct().ToArray();
-        if (parsed.Contains((ushort)0))
-        {
-            throw new CliUsageException("Antenna ID 0 selects all antennas; use all instead of combining it with explicit IDs.");
-        }
-        return parsed;
-    }
+    internal static IReadOnlyList<ushort> ParseAntennaIds(string value) => InventoryPatch.ParseAntennaIds(value);
 }

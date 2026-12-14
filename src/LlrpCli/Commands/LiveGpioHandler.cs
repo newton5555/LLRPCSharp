@@ -16,7 +16,7 @@ internal sealed class LiveGpioHandler(IAnsiConsole console, LiveSessionContext s
         string action = tokens.Length > 1 ? tokens[1].ToLowerInvariant() : "";
         if (tokens.Length == 2 && (action == "list" || input && action == "status"))
         {
-            var snapshot = await reader.QueryConfigurationAsync(cancellationToken);
+            var snapshot = await GpioWorkflow.ReadAsync(reader, cancellationToken);
             var table = new Table().Border(TableBorder.Rounded);
             table.AddColumn("Port");
             if (input)
@@ -53,7 +53,7 @@ internal sealed class LiveGpioHandler(IAnsiConsole console, LiveSessionContext s
             && tokens[3].ToLowerInvariant() is "on" or "off"
             && tokens[4].Equals("--yes", StringComparison.OrdinalIgnoreCase))
         {
-            await reader.SetGpoAsync(port, tokens[3].Equals("on", StringComparison.OrdinalIgnoreCase), cancellationToken);
+            await GpioWorkflow.SetPortAsync(reader, port, tokens[3].Equals("on", StringComparison.OrdinalIgnoreCase), cancellationToken);
             console.MarkupLine("[green]GPO write acknowledged by reader.[/]");
             return DeviceCommandResult.Ok(new { port, state = tokens[3].Equals("on", StringComparison.OrdinalIgnoreCase), acknowledged = true });
         }

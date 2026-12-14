@@ -75,7 +75,7 @@ public sealed class CapsCommand : AsyncCommand<CapsCommandSettings>
                 .WithConnectTimeout(TimeSpan.FromSeconds(5))
                 .Build();
             await reader.ConnectAsync(cancellationToken).ConfigureAwait(false);
-            ReaderCapabilities capabilities = await reader.RefreshCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
+            ReaderCapabilitiesSnapshot capabilities = await ReaderCapabilitiesSnapshot.RefreshAsync(reader, cancellationToken).ConfigureAwait(false);
             if (output == "json")
             {
                 var result = new
@@ -90,7 +90,7 @@ public sealed class CapsCommand : AsyncCommand<CapsCommandSettings>
                     rxSensitivities = capabilities.RxSensitivities,
                     rfModes = capabilities.RfModes,
                     resourceLimits = capabilities.ResourceLimits,
-                    additionalParameterCount = capabilities.AdditionalParameters.Count,
+                    additionalParameterCount = capabilities.AdditionalParameterCount,
                 };
                 await reader.DisconnectAsync(cancellationToken);
                 await reader.DisposeAsync();

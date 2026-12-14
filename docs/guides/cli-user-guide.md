@@ -1,5 +1,7 @@
 # CLI 命令行工具指南 (`LlrpCli`)
 
+> **V3 Rust TUI scope (feature/v3-tui, 2026-12-12):** 下文 Live Shell 的 `monitor frames`、`monitor live` 和 `inventory start --monitor ...` 示例属于旧 C# CLI，不代表 Rust TUI 的 SDK 模式支持同样命令。Rust TUI 的 `/dashboard` 可查看盘点统计及标签样本，`/diagnostics` 打开独立诊断浏览窗口，但真实 Host 尚未接入报文采集；正常盘点时事件流可能为空。SIM 的 `monitor frames` / `diagnose` 为模拟行为。详见 [Diagnostics 待办](../agents/v3-tui-diagnostics.md)。
+
 `LlrpCli` 是基于 `LlrpSdk` 构建的命令行工具，提供两种使用模式：
 1. **交互式 Live Shell 终端**：用于现场设备连接、调试、配置编辑与盘点测试；
 2. **单次自动化命令**：用于 Agent 脚本与自动化运维调度，默认输出 JSON 格式标签数据。

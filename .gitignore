@@ -41,3 +41,7 @@ Thumbs.db
 /tmp/pdfs/itemtest-review
 /.reasonix
 scratch/
+
+# Python bytecode caches from tools/*.py test helpers.
+__pycache__/
+*.pyc

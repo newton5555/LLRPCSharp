@@ -20,13 +20,13 @@ internal sealed class LiveConfigurationHandler(IAnsiConsole console, LiveSession
         {
             case "get":
                 var select = ConfigurationPatch.ParseGet(tokens[2..]);
-                var observed = await reader.QueryConfigurationAsync(cancellationToken);
+                var observed = await ReaderConfigurationWorkflow.ReadAsync(reader, cancellationToken);
                 var data = select(observed.Configuration);
                 console.WriteLine(System.Text.Json.JsonSerializer.Serialize(data, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web) { WriteIndented = true }));
                 return DeviceCommandResult.Ok(data);
             case "set":
                 var patch = ConfigurationPatch.ParseSet(tokens[2..]);
-                var before = await reader.QueryConfigurationAsync(cancellationToken);
+                var before = await ReaderConfigurationWorkflow.ReadAsync(reader, cancellationToken);
                 var merged = patch(before.Configuration);
                 var check = await reader.ValidateConfigurationAsync(merged, cancellationToken);
                 SettingsRenderer.RenderValidation(console, check);
@@ -38,7 +38,7 @@ internal sealed class LiveConfigurationHandler(IAnsiConsole console, LiveSession
                 console.MarkupLine("[green]Configuration write acknowledged; other supported readback fields retained. Inventory resources were not redeployed.[/]");
                 return DeviceCommandResult.Ok(new { applied = true, diagnostics = check.Diagnostics });
             case "show" when tokens.Length == 2 || tokens.Length == 3 && tokens[2].Equals("--json", StringComparison.OrdinalIgnoreCase):
-                var snapshot = await reader.QueryConfigurationAsync(cancellationToken);
+                var snapshot = await ReaderConfigurationWorkflow.ReadAsync(reader, cancellationToken);
                 var settings = new ReaderSettings { Configuration = snapshot.Configuration };
                 // The canonical serializer preserves vendor configuration contributors.
                 SettingsRenderer.RenderJson(console, reader, settings);
@@ -47,7 +47,7 @@ internal sealed class LiveConfigurationHandler(IAnsiConsole console, LiveSession
                     return DeviceCommandResult.Ok(document.RootElement.Clone());
                 }
             case "edit" when tokens.Length == 2:
-                var source = await reader.QueryConfigurationAsync(cancellationToken);
+                var source = await ReaderConfigurationWorkflow.ReadAsync(reader, cancellationToken);
                 var result = await new SettingsEditor(console, reader, SettingsEditorScope.Configuration)
                     .EditAsync(new ReaderSettings { Configuration = source.Configuration }, cancellationToken);
                 if (result.Action == EditorResultAction.SaveToFile)
@@ -66,8 +66,7 @@ internal sealed class LiveConfigurationHandler(IAnsiConsole console, LiveSession
                 }
                 return DeviceCommandResult.Ok();
             case "save" when tokens.Length == 3:
-                var current = await reader.QueryConfigurationAsync(cancellationToken);
-                ManagedSettingsWorkflow.Save(reader, tokens[2], new ReaderSettings { Configuration = current.Configuration });
+                await ReaderConfigurationWorkflow.SaveAsync(reader, tokens[2], cancellationToken);
                 console.MarkupLine($"[green]Configuration saved to {Markup.Escape(tokens[2])}.[/]");
                 return DeviceCommandResult.Ok(new { file = tokens[2] });
             case "validate" when tokens.Length == 3:
@@ -90,13 +89,6 @@ internal sealed class LiveConfigurationHandler(IAnsiConsole console, LiveSession
         }
     }
 
-    internal static ReaderConfiguration LoadConfiguration(LlrpReader reader, string path)
-    {
-        var settings = ManagedSettingsWorkflow.Load(reader, path);
-        if (settings.Inventory is not null)
-        {
-            throw new CliUsageException("Use a configuration-only settings file (Inventory must be null). Use 'settings apply' for a complete configuration and inventory scheme.");
-        }
-        return settings.Configuration;
-    }
+    internal static ReaderConfiguration LoadConfiguration(LlrpReader reader, string path) =>
+        ReaderConfigurationWorkflow.Load(reader, path);
 }

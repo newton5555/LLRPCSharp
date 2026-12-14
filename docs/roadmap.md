@@ -40,6 +40,10 @@
 
 这些文件不再作为待执行清单，不应与本节之后的开放工作混读。
 
+## V3 TUI 当前未完成事项（feature/v3-tui）
+
+- [ ] [真实设备 Diagnostics 采集接入](agents/v3-tui-diagnostics.md)：复用 SDK FrameObserver，完善 Host IPC、显式采集控制、有界缓冲、报文详情和诊断丢弃统计；完成虚拟设备与 Impinj/Zebra 真机验收。Q30 UI 与 SIM 事件浏览已实现，不代表真实采集完成。旧 C# CLI WP7 归档结论不变。
+
 ## 近期
 
 1. 完成 LLRP 1.0.1 目标设备的最终实机验收，并补充失败场景记录。

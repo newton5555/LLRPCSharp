@@ -1,5 +1,266 @@
 # 当前状态
 
+## V3 TUI acceptance candidate (2026-12-13)
+
+Ordinary embedded-access previews share a bilingual AccessSpec, ROSpec, risk and operation table with the review dialog. Strong authorization retains its verbatim transcript. The GPIO output list supplies connection-scoped port candidates to gpo set. Scoped clear previews share the resource/action table between the transcript, details and confirmation review. Startup help and launcher errors use the selected language before Host resolution. SDK and simulation help use bilingual tables. Simulation command IDs localize nine command descriptions and operation feedback. Simulated frame detail renders the supplied data as offset hex and preserves the native transcript. SDK help detail includes a parameter table with original option names, localized meanings, units and literal choices. Completion, F4 draft questions and advanced inventory results share the same resource keys. The SDK Host catalog replay checks 81 operation descriptions and 254 parameter declarations against the actual hello message.
+
+Diagnostics distinguishes invalid headers, undecodable bodies, projection failures and successful decoding without fields. Capture counters follow the current UI language even after capture stops. Diagnostics filters use captured metadata and borrow retained text. The l key temporarily groups observations by session, stream and nonzero message ID. Esc returns to the prior filter. Truncated and length-mismatched frames remain available as hex without requesting parameter decode.
+
+Result details sort by Reads descending, resource ID or EPC ascending, then fall back to the first numeric column when none of these keys exist. Missing numeric values follow measured values. Sorting preserves the active section and leaves the reported order intact in the original. The /tags picker and Dashboard use the same contiguous case-insensitive EPC filter. F5 moves from the sample to all tracked tags with the same query when supported. Dashboard tag detail supports arrow, page, Home/End and wheel navigation while keeping the selected EPC. Command, tag and shortcut search share a display-cell measured query field with a separate result counter.
+
+Chinese operation results distinguish acknowledged writes, matching readback, unavailable or mismatched readback, uncertain tag operations and inspection acknowledgements. The empty tag review omits placeholder target fields.
+
+The private Host result envelope provides optional messageId values for session preconditions, busy requests and empty inventory clears. Connect and reconnect results include the negotiated protocolVersion. The Chinese console retains original errors alongside localized guidance. Older hosts and unknown IDs fall back to the original text.
+
+Chinese structured results now localize protocol headers, configuration groups, radio settings, plan lifecycle and resource session messages. Group ordering uses stable keys. Authorization previews retain the original Host warnings alongside localized guidance. Unknown outcomes fall back to the original text.
+
+[Windows Terminal, clipboard, reader and regression evidence](images/tui-q30/tracked-acceptance.md). The current win-x64 self-contained build (llrp.exe SHA-256 prefix 906A40E19908) passed package startup/shutdown and the earlier complete debug run passed all 15 interaction scripts. The Chinese loss warning no longer crashes the status line. Windows Terminal verified live and stopped views at the 10,000 EPC tracking limit, including filtering, language switching and all four clipboard formats. The packaged Host capacity test passed on virtual 1.0.1, 1.1 and 2.0 readers. Windows native clipboard copying now avoids an injected BOM for EPC, CSV, Markdown and plain-text copies. Verified exact clipboard text for a 124-character EPC and all four table formats. Both Rust configurations passed 440 tests each. Packaged ConPTY passed live loopback report capture, decode, clear and continued inventory. R420 read-only link navigation, filter restoration and language switching with retained observations passed. The non-hardware .NET rerun passed 1,005 tests. Catalog replay covered 88 responses in both languages at four widths. R420 read-only backpressure checks passed with 64 retained pairs, 12 capacity evictions and zero other drops. Streaming physical inventory capture and Zebra qualification remain outstanding. No complete localization claim for Host prose or third-party error text.
+
+## V3 TUI structured frame details (2026-12-13)
+
+Selected complete frames support local parameter inspection using the existing version-aware codec, capped at 128 fields. Loopback 1.0.1, 1.1 and 2.0 checks covered reader notifications, tag report parameters and malformed bytes. Additional Chinese UI coverage includes typed status codes, parameter kinds, inventory headings, field changes, and table feedback. Dashboard regression covers 10,000-row export and filtered selection across sizes.
+
+## V3 TUI language switching (2026-12-12)
+
+Use /language to toggle or /language zh-CN and /language en-US to persist a choice. Precedence: --lang, LLRP_TUI_LANG, saved preference, English. LLRP_TUI_CONFIG_DIR isolates the preference file. Canonical SDK commands, options, protocol names, raw details and authorization phrases stay intact. Localized SDK catalog descriptions, control labels, Dashboard, review choices, common results and capture controls are in place. Earlier history retains its original language. Some Host prose, technical details and secondary prompts remain English. ConPTY verifies runtime switch, Chinese search, saved setting and launch override.
+
+## V3 TUI wire diagnostics (2026-12-12)
+
+[Capture controls, bounds, known gaps](agents/v3-tui-diagnostics.md). SDK observer and typed IPC available. Default Rust tests 425 passed. Three virtual protocol versions passed wire and tracked-view checks. Hardware load qualification remains separate.
+
+## V3 TUI tracked inventory (2026-12-12)
+
+Rust controller input, focus, command dispatch, Host events and rendering now have separate modules. SDK Dashboard Tags fetches all tracked EPCs (up to 10,000) on demand using atomic revisioned pages, with local sort, filter, copy and draft selection. Stop retains rows until a new inventory or disconnect. Inline telemetry and the /tags picker still use the top 32 sample. Untracked reads are not reconstructable. Test-TuiTagView.py verified 238 tracked, 129 changed, stopped snapshot equality and disconnect reset on loopback. Rust default 423 passed and SDK ConPTY passed.
+
+## V3 TUI local UI verification (2026-12-12)
+
+[Implementation 7fcb402 and 81-path acceptance matrix](images/tui-q30/acceptance.md). Both Rust configurations passed 421 tests each. Separate catalog replay covered 83 loopback responses, including 12 preview paths. All 13 PTY scripts passed. Windows table copy supports Unicode text and rich HTML for TSV and HTML. A live R420 check and separate 1,024-tag loopback stress run are recorded with their build identifiers. Hardware qualification and real Diagnostics remain separate.
+
+## V3 TUI resource review and Dashboard (2026-12-12)
+
+Fullscreen scoped takeover reviews show the Host warning and a resource grid, distinguish removal from related resources, and default to Cancel. The approval gate still requires contiguous review after resize. Dashboard Overview scrolls and reports loss counters. Tags supports sortable headers, EPC-based row selection, Enter or double-click for local details, and TSV, CSV, HTML source or Markdown export of the filtered retained sample. The sample is bounded and may exclude tracked tags. Rows beginning with a table border are rejected locally at prompt submission.
+
+[Windows Terminal reader checks](images/tui-q30/result-audit.md#resource-review-and-live-tags)
+
+## V3 TUI inline tables and tips (2026-12-12)
+
+Fullscreen command output now draws bounded table grids. Up to five records use row rules when the transcript has at least 18 lines. Taller tables keep a header rule and outer border. At narrow widths the renderer can switch to stacked fields. On supported mouse terminals the action row below each table copies all retained rows as TSV, CSV, HTML source or Markdown. At less than 30 usable cells the action row is hidden. Keyboard access remains available via F4, c on a table and 1–4. The tip row follows reader state without a timeout. A disconnected SDK session shows connection syntax. After connection it suggests commands until the next dispatch. Inventory transitions, pending intent and available trees supply contextual actions. Ordinary connected results leave the row empty. Editing, history, active commands and reviews take precedence. Copy feedback clears on the next keyboard input.
+
+[Windows Terminal captures and checks](images/tui-q30/result-audit.md#inline-table-follow-up)
+
+## V3 TUI command audit (2026-12-12)
+
+The [command matrix and visual checks](images/tui-q30/result-audit.md) cover the 81 canonical catalog paths by source review and a subset by execution. Rust now groups configuration and inventory data, renders frame headers and Plan properties, and supports section navigation, tree connectors and whole-table clipboard formats. F4 opens the latest retained result and Esc returns to the prompt. Popup footers show contextual actions. An idle GET_REPORT timed out on 192.168.40.87. No SDK, Host or Diagnostics integration changes.
+
+## V3 TUI result presentation (2026-12-12)
+
+In fullscreen mode, F4 at an empty prompt opens the latest retained structured result. Use Tab and Enter for a historical block, r to switch between original and formatted rows, and F3 for fullscreen detail. Table detail uses the same cell layout as the transcript. Generic tables preview 12 records with a count. The former 18-line block cutoff is gone. Capabilities summarize RF groups, inventory get compares basic settings and counts advanced parameters, and inventory status keeps session properties above detailed intents.
+
+The transcript renders configuration changes in columns, validation diagnostics by field, completed tag operations by OpSpec, and tag reads in eight-byte lines with hexadecimal offsets. Confirmation flows, Host and SDK are unchanged. The original output remains subject to existing retention and redaction limits.
+
+Windows Terminal, 1113 × 627 client area, loopback virtual LLRP 1.0.1 reader — [capabilities](images/tui-q30/result-caps.png), [F4 detail](images/tui-q30/result-detail.png), [inventory get](images/tui-q30/result-inventory.png), [advanced parameters](images/tui-q30/result-advanced.png), [running status](images/tui-q30/result-status.png), [original output](images/tui-q30/result-original.png). Both Rust configurations passed 405 tests each and the SDK loopback PTY flow passed. Switch to English input if the IME consumes r. Remaining work includes localized headings, column metadata independent of labels, structured configuration snapshots and field-level inventory grouping. No physical-reader acceptance or new Grok comparison claimed.
+
+## V3 TUI — open real Diagnostics integration issue (2026-12-12)
+
+Source review at `6f63954`: the independent Diagnostics browser exists, but real SDK Host frame capture and controls are not wired. SIM frame/diagnose events and ordinary inventory telemetry are distinct. Empty events during physical inventory are consistent with the current implementation. See [open issue and acceptance gates](agents/v3-tui-diagnostics.md). No hardware acceptance or new runtime test claimed.
+
+## V3 TUI explorer launch (2026-12-12)
+
+Direct Explorer launch in Windows Terminal selects Unicode for interactive stdout even when TERM, TERM_PROGRAM and WT_SESSION are absent. LLRP_TUI_ASCII still forces ASCII. The welcome mark uses three concentric wavefronts in Unicode dot characters and a separate ASCII drawing. Publish-InlineTui.ps1 stages and validates the package before replacing artifacts/llrp-tui/win-x64. Both Rust configurations passed 400 tests each. [Current welcome capture](images/tui-q30/welcome.png).
+
+## V3 TUI — Q30 local rendering checkpoint (2026-12-12)
+
+Fast-forwarded feature/v3-tui to fa93a40. Verified implementation HEAD 18b0dc483805dcd167b894aa904855a61ad90326 after 33523ac, 3e12059 and b8b6720. This pass supersedes earlier presentation checkpoints. Fullscreen history uses command bands and typed cell tables. Dashboard overlays the console. Diagnostics retains a separate event stream and passive updates preserve focus. SDK and Host business sources unchanged.
+
+Host and both Rust builds passed, 399 tests per feature configuration, all 13 ConPTY scripts including self-contained packaging, 7 IPC checks and 9 loopback checks. [Layout](agents/v3-tui-q30.md) · [8 Windows Terminal captures, commands and differences](images/tui-q30/README.md) · [Verification output](images/tui-q30/verification.txt). Local candidate under artifacts/llrp-tui/q30-18b0dc4. No hardware acceptance, release or visual freeze.
+
+## V3 TUI formal development: Q27 final automated acceptance (2026-12-11)
+
+Production console wording, invisible selection protection, long EPC display and confirmation-length boundary; visible picker text snapshot. CLI 201/201, Rust 324/324 both, nine protocol-version loopbacks, IPC and all eight SDK/SIM/focus/cancel/palette/search/block/theme PTY suites passed. Physical reader, visual screenshot and package acceptance pending. SDK frozen; no commit/release.
+
+## V3 TUI formal development: Q27 responsive console polish (2026-12-11)
+
+Shared viewport/row budget, optional telemetry, compact status with loss priority, theme warning confirmation. Rust 323/323 both, SIM/SDK/modal/cancellation ConPTY passed. Visual/physical acceptance and final regression/package pending. SDK unchanged; no commit/release.
+
+## V3 TUI formal development: Q27 live tag sample picker (2026-12-11)
+
+Bounded 32 EPC telemetry sample, 5-row inline display, /tags read and /tags write snapshot picker prepares draft only. Explicit sample/last sample status and connection reset. Host build clean, Rust 321/321 both, SDK ConPTY and nine loopbacks passed. Visual polish/final verification next. SDK unchanged; no commit/release.
+
+## V3 TUI formal development: Q27 parameter tree browser (2026-12-11)
+
+Typed /tree snapshot, existing block viewer folding/navigation/search/path copy. Rust 320/320 both, SDK ConPTY tree opening and return to command input passed. Loaded nodes only, explicit fresh tree query; live tag monitoring and visual polish next. SDK unchanged; no commit/release.
+
+## V3 TUI formal development: Q27 reusable result layout (2026-12-11)
+
+Typed resource/tag/report tables and configuration differences; width-aware key/value fallback; common field tree renderer. Rust 319/319 both, SDK ConPTY including actual tag table header, diff and scope checks passed. Interactive tree browsing and live monitor improvements remain. SDK unchanged; no commit/release.
+
+## V3 TUI formal development: Q27 inline confirmation first slice (2026-12-11)
+
+Typed inline confirmation helper, /confirm prepares draft only, manual strong phrase, failed typed result detail retained. Rust 317/317 both, SDK ConPTY virtual GPO confirmation/readback passed. Tables, trees, diffs and realtime UI remain. SDK unchanged; no commit/release.
+
+## V3 TUI formal development: Q26 simplified execution (2026-12-10)
+
+User approved superseding queue design with one explicit in-flight command and editable unsent draft. Removed queue panel/commands and auto-dispatch; busy Enter retains draft, cancel preserves it, connection change requests review. Rust 314/314 both, SDK and cancellation ConPTY passed. Modal test adjusted for help focus; final IPC/modal check pending. SDK unchanged; no commit/release.
+
+## V3 TUI formal development: Q26 queue first slice (2026-12-10)
+
+User deferred vendor-specific completion. Queue pause/retain/review/resume and local connection generation; cancel retains waiting commands; command connection/risk hints added. Rust 320 both and ConPTY/Cancel passed first slice, hint regression pending checkpoint. Host-authoritative generation and recovery flows remain. SDK unchanged; no commit/release.
+
+## V3 TUI formal development: Q25 conditional metadata and cursor-aware completion (2026-12-10)
+
+Expanded tag/configuration/draft/Plan/protocol metadata and dynamic RF/vendor/tree candidates; conditional field choices and token-local cursor completion; CLI 201, Rust 318 both, nine loopbacks and actual SDK ConPTY parameter selection passed. Active vendor inventory, availability and remaining completion polish pending. SDK unchanged, no commit/release.
+
+## V3 TUI formal development: Q25 first metadata/completion slice (2026-12-10)
+
+Host structured parameter metadata and Rust metadata-driven static/cached value completion, 81 commands. Nine loopbacks, Rust 317/317 both, existing ConPTY passed; C# baseline 201 from Q24. Further parameter coverage, availability, freshness interaction and terminal-specific completion tests remain. SDK unchanged; no commit/release.
+
+## V3 TUI formal development: Q24 risk policy closure (2026-12-10)
+
+Embedded access and raw risk gates, shared confirmation metadata and dedicated strongly confirmed bulk delete; 81 operations. CLI 201/201, Rust 315/315 both, nine three-version loopbacks including bulk and embedded previews, ConPTY/IPC/cancel passed. Q25 metadata/completion next. Physical acceptance and final cards pending. SDK unchanged; no commit or release.
+
+## V3 TUI formal development: Q24 scoped clearing (2026-12-10)
+
+Plan/inventory clear preview/confirmation for deployed graphs; direct local-only clearing and authority release. 200 CLI, 315 Rust per configuration, nine loopbacks and SDK ConPTY passed. Remaining Q24 embedded access/raw risk and policy metadata. SDK unchanged; no commit or release.
+
+## V3 TUI formal development: Q24 expert deletion and routine control (2026-12-10)
+
+Routine explicit-ID controls direct, individual deletion via shared confirmation bound to fresh observed target/linked resources. CLI 200/200, nine loopbacks passed; Rust/ConPTY regression checkpoint pending. Plan/inventory clear and embedded access/raw risk review remain. SDK unchanged; no commit or release.
+
+## V3 TUI formal development: Q24 confirmation service first slice (2026-12-10)
+
+Shared one-use time-limited confirmation ledger for configuration/GPIO/tag/protocol; strong target-specific authorization for Kill/permanent lock including sequences. CLI 197/197, Rust 314/314 both configurations, nine loopbacks and SDK ConPTY passed. Resource and Plan confirmation migration/raw risk refinement still pending. SDK unchanged; no commit or release.
+
+## V3 TUI formal development: Q23 protocol command-layer closure (2026-12-10)
+
+Four typed standard query shortcuts; strict raw query classification, explicit LLRPStatus, lifecycle/bulk destructive raw restrictions and active inventory preservation. 80 commands, CLI 194/194, nine loopbacks passed; final terminal regression pending checkpoint. PCAPNG deferred by user. Q24 confirmation next; final UI and physical acceptance remain. SDK unchanged, no commit or release.
+
+## V3 TUI formal development: Q23 online protocol first slice (2026-12-10)
+
+User deferred PCAPNG migration; original CLI unchanged, offline hex string tools only. Added typed request and exact raw transact/send, confirmation and resource review. 80 operations, CLI 189/189 and nine loopback suites passed; terminal regression pending checkpoint. Further online risk and response coverage remain. No SDK change, commit, push or package refresh.
+
+## V3 TUI formal development: Q23 offline protocol (2026-12-10)
+
+Q18-Q22 committed cb44c3d locally. Q23 six offline command paths, shared codec and message tree, exact original bytes, explicit typed edit. 77 operations. CLI 189, Rust 312 per configuration, nine loopbacks and SDK ConPTY passed. PCAP and online protocol operations remain. No SDK change, push or package refresh.
+
+## V3 TUI formal development: Q22 Tag Access command-layer closure (2026-12-10)
+
+All planned Tag Access command paths, explicit target, typed preview/result, one-use confirmation, partial/uncertain mutation review, 71 operations. Final regression 185 CLI, 311 Rust per configuration, nine loopback suites, ConPTY, IPC/cancel passed. Q22 shared command layer complete; final UI, general confirmation/queue/history handling and hardware acceptance remain. Q23 next. SDK unchanged; no commit or release.
+
+## V3 TUI formal development: Q22 tag reads (2026-12-10)
+
+Shared tag selector/options/SDK read workflow, observed EPC candidates and typed read/TID result, 64 operations. CLI 181/181, Host build and all three loopbacks passed; Rust/ConPTY regression pending at checkpoint. Next tag mutation preview/confirmation and sequence. No SDK change, commit or package refresh.
+
+## V3 TUI formal development: Q21 expert command-layer closure (2026-12-10)
+
+Expert mutation review gate, synchronized observation and explicit acknowledgment, shared capacity validation. 61 catalog operations; 178 CLI and all three loopback suites passed, full terminal regression pending checkpoint. Principal Q21 business layer complete; Q22 next. No SDK change, physical acceptance, commit or release.
+
+## V3 TUI formal development: Q21 independent resource definitions (2026-12-10)
+
+Shared Plan/standalone parameter tree, observed read-only tree, connection-bound local ROSpec/AccessSpec drafts, compiler/copy/compound edit/import/export/explicit add/clear. 60 operations. CLI 173/173, Host build, three-version loopbacks passed; latest full terminal regression pending at checkpoint. Expert fault/authority verification and helper review next. No SDK change, commit or package refresh.
+
+## V3 TUI formal development: Q21 expert execution sessions (2026-12-10)
+
+Control run, observation attach/detach, targeted stop, single report consumer and explicit session mode/ID. 56 operations. 172 CLI, Host build, three-version loopback passed; detach leaves running resource unchanged even across disconnect. Full terminal regression pending at checkpoint. Next resource tree and file-based local creation. No SDK change, commit or package refresh.
+
+## V3 TUI formal development: Q21 direct expert operations (2026-12-10)
+
+Shared expert resource parser and SDK workflow, 12 direct ROSpec/AccessSpec commands, 53 total. Typed bounded lists, explicit nonzero IDs and --yes; direct start not a managed report session. CLI 171, Rust 306 each configuration, all three loopbacks with expert lifecycle and SDK ConPTY passed. Next run/attach/detach mode and tree/file creation. No SDK change, commit or package refresh.
+
+## V3 TUI formal development: Q20 Plan command layer closure (2026-12-10)
+
+Plan graph capacity/cardinality and antenna checks, bounded expanded edit complexity, explicit review_required after unconfirmed transition, no repeat start or edit until release/disconnect. 41 operations. Full regression 171 CLI, 306 Rust each, all three version loopbacks, SDK ConPTY, IPC/cancellation passed (40352 exit 0). Q20 shared command layer complete; actual hardware, failed stop/clear fault coverage and final UI/confirmation work remain. Next Q21 expert resources. SDK unchanged; no commit or release.
+
+## V3 TUI formal development: Q20 structural Plan edits (2026-12-10)
+
+Atomic local plan edit transactions, typed existing-field replacement, optional unset, collection insert/remove/move, parameter copy or exact registry hex. 41 operations. 169 CLI tests, Host build, all three loopback suites and SDK ConPTY passed; Rust unchanged since full 306-per-configuration regression. Graph semantic limits, intermediate edit complexity and uncertain authority tests remain. No SDK changes, commit or package refresh.
+
+## V3 TUI formal development: Q20 typed Plan tree (2026-12-10)
+
+Bounded version-specific generated parameter tree, scalar integer/boolean/named-enum and existing list-item immutable edits, full candidate validation and codec snapshot. 40 catalog operations. CLI 168/168, Host build passed; full terminal/IPC regression pending at checkpoint. Collection structure, optional/compound edits and uncertain deployment verification remain. SDK unchanged; no commit or release.
+
+## V3 TUI formal development: Q20 Plan file roundtrip (2026-12-10)
+
+Versioned JSON exact parameter-byte file, local structural checks, bounded import, explicit replacement/overwrite, safe failed-import preservation. 38 catalog operations. Latest CLI 167/167, Host build, all three loopback suites and SDK ConPTY passed. Prior complete lifecycle regression incl 305 Rust each configuration and IPC/cancel passed. Plan tree projection/edit and uncertain deployment tests remain. No SDK changes or package refresh.
+
+## V3 TUI formal development: Q20 Plan lifecycle (2026-12-10)
+
+Connection-bound local Plan, explicit replacement, compile/show/start/stop/retain/release/clear, shared legacy lifecycle wrappers and one Host report consumer, 35 catalog ops. Existing SDK retained graph restart without redeployment; no automatic cross-connection restore. Three protocol versions passed independent lifecycle plus foreign resource refusal; wire tests and CLI 166/166 passed. Full terminal regression final result pending at this checkpoint. Versioned import/export, tree edits and local validation next. No SDK changes, commit/push or package refresh.
+
+## V3 TUI formal development: Q18 vendor and metadata closure (2026-12-10)
+
+Typed Impinj/Zebra configuration fields, active-extension scoping, read-only facts, exact preview/confirm, metadata from cached capabilities, unknown choices explicit; numeric HopTable arrays. Shared post-ack readback classifier with mismatch/unavailable unit tests; lost-ack wire tests verify no retries. Vendor slice full regression 163 CLI, 304 Rust each, loopback/ConPTY/IPC/cancellation passed. Latest metadata slice 165 CLI, Host build, all three loopbacks passed. Impinj virtual debounce verified, Zebra preview only. Formal editor and real hardware acceptance pending. Next Q20 Plan. No SDK change, commit/push or package refresh.
+
+## V3 TUI formal development: Q18 configuration and GPIO (2026-12-10)
+
+Shared ConfigurationPatch and ReaderConfigurationWorkflow, six configuration operations (show/get/set/save/validate/apply), temporary preview/confirm with fresh read and drift check, validation and readback verification. GpioWorkflow adds three operations (gpi list alias gpi status, gpo list, gpo set), targeted SDK write, unknown status explicit, same state no-op, confirmation binds target/connection/arguments/readback, no blind retry. Legacy grammar/JSON retained; no inventory redeployment or long-lived configuration draft. 29 operations. CLI 159/159, Rust 303 per feature configuration, all three version loopback, SDK ConPTY, NDJSON, cancellation and diff check passed (37124 exit 0). No physical mutation or independent signoff. Prior 26-operation self-contained candidate packaged/tested, not promoted because old preview running; user wants no intermediate package refreshes. Next vendor configuration metadata and fault tests. No SDK change or commit/push.
+
+## V3 TUI formal development: Q19 simplification decision (2026-12-10)
+
+User rejected the standalone Gen2 tag password UI/IPC as unnecessary for an RFID engineering tool. Reverted the dedicated panel, command/history special cases, separate IPC envelope and credential-only Core method/tests. Retained prior Q19 advanced inventory options and structured diagnostics. Target design: standard Gen2 access word fields should be ordinary eight-hex-digit parameters, consistent with SDK/legacy settings. Ordinary field implementation remains outstanding (remote edit was blocked); current SDK file load/save behavior and previous inventory projections remain unchanged. Do not reintroduce a special credential subsystem. Continue shared business migration (Q18) before investing in final editor UI.
+
+## V3 TUI formal development: UTC, advanced Impinj controls and start diagnostics (2026-12-10)
+
+On feature/v3-tui at 00a6bb4 (ahead 3), continued uncommitted Q19 work. Registry now has 64 advanced options. Periodic UTC start accepts explicit ISO-8601 offset/Z and microsecond precision, normalizes to UTC, supports none; SDK clock capability validation remains authoritative. InventoryImpinjParameters adds typed search/filter verification/endpoint/ramp-up enum controls, fixed/reduced frequency, low-duty cycle, truncated reply, Gen2X inventory/selection and optimized-read flag/rows. The CLI Core adds an explicit private reference to the existing Impinj enum assembly because the frozen SDK public typed options expose those enums. No raw protocol messages, no SDK change. Complex options remain local validated patches, retain unrelated fields and never automatically enable unverified overrides. Existing optimized-read credentials are retained, new rows use zero, snapshots omit secrets; nonzero credential entry and explicit override workflow remain pending. Complex option descriptors use interim structured string syntax rather than final form widgets. StartWithValidationAsync returns the session and exact successful validation; Host start/restart return typed current/applied intent with diagnostics, and Rust keeps the success heading and all warnings. Restart pre-stop validation/ownership and single report consumer remain unchanged.
+
+Verified: red start test failed before typed response; three-version loopback validates successful start/restart data and UTC normalization/clearing. New C# UTC test rejects ambiguous precision/offset and a reader lacking UTC capability; extended Impinj virtual test covers accepted controls, fail-closed Gen2X and optimized reads, synthetic credential retention/redaction and default clearing. Rust warning projection fixture. CLI 157/157, Rust 303/303 per feature configuration, Host/debug TUI build, three-version loopback, SDK ConPTY, direct NDJSON, cancellation ConPTY, diff check passed (24068 exit 0). No physical frequency/UTC/vendor behavior or actual warning-producing SDK scenario asserted; warning rendering tested by fixture. Remaining Q19: masked credential transport/editor, final editor/metadata review, independent review and acceptance. No commit/push.
+
+## V3 TUI formal development: antenna RF and ordered Select filters (2026-12-10)
+
+On feature/v3-tui at 00a6bb4 (ahead 3), continued uncommitted Q19 work. InventoryCollectionParameters adds local antenna RF row set/remove/clear (keep/none/index values), ordered Select filter add/set/remove/move/clear (1-based positions), explicit mask hex/bit length and state-unaware/state-aware actions. InventoryAdvancedParameters adds five options for collections and state-aware singulation. Snapshots now expose structured antenna rows, ordered filter rows, singulation and reader-derived collection metadata (RF index candidates, advertised filter limit, state-aware and UTC capabilities). Rust renders typed rows without interpreting SDK validation. Syntax is an interim CLI grammar, not final interactive editor. Changes validate atomically before local intent replacement; no remote writes occur until prepare/start. Legacy grammar and frozen SDK remain unchanged. RF candidates are bounded hints, not completeness guarantees. UTC editing, complex Impinj controls, password input, start/restart success diagnostics, and formal editor remain pending.
+
+Verified: initial red loopback failed on unknown RF option; green three-version loopback checks row preservation, invalid RF trio rejection, filter ordering, bit length, state-aware dependency and protocol restrictions. Virtual 2.0 does not advertise state-aware support, so expected SET-INV-018 is retained. New C# test confirms keep/none semantics, ordered filter save/load, no wire mutations from local edits, disabled ROSpec preparation without ENABLE/START/SET_READER_CONFIG. Rust typed row fixture. CLI 156/156, Rust 302/302 per configuration, Host build, debug TUI, three-version loopback, SDK ConPTY, direct NDJSON, cancellation ConPTY and diff check passed (47084 exit 0). Physical RF/filter behavior and full solution/package/independent review remain pending. No commit/push.
+
+## V3 TUI formal development: vendor parameters and reader-derived metadata (2026-12-10)
+
+On feature/v3-tui at 00a6bb4 (ahead 3), continued uncommitted Q19 work. InventoryAdvancedParameters now has 46 advanced options (28 standard, 18 vendor). The active SDK extension gates vendor option parsing and snapshot metadata: Impinj 11 scalar report selectors plus nullable tag population estimation (default/off/on), Zebra all six report selectors. Impinj verification flags/reasons come from the existing SDK capability catalog; SDK validation remains authoritative and no unverified-feature override is enabled automatically. Zebra verification remains unknown (not assumed true). Copy-on-write typed extension updates preserve other fields and keys; no raw extension payload/password is serialized in the Host snapshot. Complex Impinj optimized-read and control options, including search mode, remain pending; direct protocol enum dependency was deliberately not added to Core. Static help still describes the whole supported grammar, while current/applied parameter metadata is connection-specific.
+
+InventoryBasicParameters adds typed basic parameter hints for seven existing options, including bounded advertised antenna/mode candidate lists and selected RF mode Tari ranges/step. Missing capability data is marked unknown, rather than guessed. Choices are hints, not exhaustive validation rules, and the SDK's default mode/Tari behavior is unchanged. Rust renders advertised antennas, modes and Tari range and labels unverified Impinj choices. Final dynamic completion/editor still pending.
+
+Verified: initial red loopback tests failed before implementation, then three protocol loopbacks passed for inactive vendor rejection and dynamic metadata. Two new C# virtual vendor identity cases (Impinj R420 profile, Zebra identity) verify active extension isolation, typed field preservation, unverified population rejection, local no-wire edits, save/load round trip. Additional C# test checks unknown capabilities; Rust fixture checks verification and capability rendering. CLI 155/155, Rust 301/301 each feature configuration, Host/debug TUI build, three-version loopback, SDK ConPTY, direct NDJSON, cancellation ConPTY and diff check passed (process 35016 exit 0). No physical vendor validation or vendor wire deployment acceptance in this slice. Existing Rust warnings remain. No commit/push, SDK frozen.
+
+## V3 TUI formal development: standard advanced inventory parameters (2026-12-10)
+
+On feature/v3-tui at 00a6bb4 (ahead 3), continued uncommitted Q19 work. InventoryAdvancedParameters in Core defines 28 advanced interactive options, their parsing, display values, types, choices, units and conditional applicability. Covers standard start/stop trigger kinds and relative periodic/GPI/duration settings, AttachedData enable/bank/pointer/count, report trigger and all 12 standard report selectors. Type discriminators are applied before dependent fields regardless of command argument order. Legacy InventoryPatch remains unchanged for legacy CLI and expert commands; new TUI parser delegates basic options to it. SDK validation remains authoritative. Snapshot does not expose the access password; imported password is preserved by edits. Password entry and UTC start-time editing remain pending; imported UTC values retain existing SDK behavior. Rust displays applicable fields generically; this is metadata foundation, not the final editor or capability-aware completion. Vendor extensions, basic parameter metadata, antenna RF, filters, state-aware singulation, and successful start/restart warning projection remain pending.
+
+Verified red loopback rejected advanced arguments on the prior implementation; green loopbacks for 1.0.1/1.1/2.0 check order independence, metadata, invalid applicability/period rejection and unchanged intent. New C# wire-level test verifies local edits send no messages, credential omission, disabled prepared ROSpec and attached AccessSpec without start/enable/config writes. CLI 152/152, Rust 300/300 in each feature configuration, Host/debug TUI build, three-version loopback, SDK ConPTY, direct NDJSON, cancellation ConPTY and diff check passed (process 6328 exit 0). Rust lifetime warnings remain. No physical trigger timing or vendor device acceptance, independent review or full solution/package acceptance. No commit/push of this slice. SDK unchanged.
+
+## V3 TUI formal development: structured settings diagnostics (2026-12-10)
+
+Ordinary inventory command migration was committed as 00a6bb4 on feature/v3-tui (19 files; maintainer-authorized local commit, not pushed). Subsequent uncommitted Q19 work adds SettingsDiagnosticSnapshot in Core and typed NDJSON diagnostics. Successful inventory set, load, reset, validate and prepare results retain SDK warnings; SettingsValidationException failures preserve every SDK diagnostic (code, severity, path, message) and the original failed result code. Rust renders all errors instead of the first exception message. The old CLI and SDK contracts are unchanged. Successful start/restart warning projection remains to be addressed.
+
+Verified: red loopback test failed on missing diagnostics before implementation. Host build zero warnings/errors, all three protocol loopbacks verify multi-error diagnostics and unchanged local/applied intent on rejection. CLI 151/151, Rust 299/299 for each feature configuration, rebuilt debug TUI, extended SDK ConPTY (both SET-INV-009 and SET-INV-033 displayed), direct NDJSON, cancellation ConPTY and diff check passed (process 22060 exit 0). Existing Rust lifetime warnings and prototype queue semantics remain. Next: advanced inventory parameter metadata, triggers, attached report data and vendor extensions; editor workflow, then Q18 configuration/GPIO. Independent review and physical acceptance remain pending.
+
+## V3 TUI formal development: Q19 restart, status and reports (2026-12-10)
+
+The catalog now exposes 20 operations on feature/v3-tui. Restart checks the confirmed ordinary graph and active session authority, validates local intent before stopping, releases the prior report task before starting again, and uses current intent without silently replacing foreign resources or Plans. Inventory status distinguishes local intent, applied claim, SDK runtime and observation freshness; cached status issues no wire request, while --refresh observes resources. Inventory reports uses a correlated SDK GET_REPORT transaction, not another stream consumer; it reports total and a bounded sample of up to 100 rows, separate from live counters. InventoryReportSnapshot also supplies the legacy CLI table without altering grammar or output columns.
+
+Verified: 151/151 CLI (including five interactive intent tests); Rust 297/297 with default and no-default features; three-version loopback, debug build, extended SDK ConPTY, direct NDJSON and cancellation ConPTY all passed (process 21760 exit 0). Host focused build zero warnings/errors; existing Rust lifetime warnings remain. Wire-level tests check unchanged restart reuse, no cached status requests and retained caller-authored Plan rejection. Foreign restart rejection is covered in all three loopbacks. Nonempty GET_REPORT rendering tested using a Rust fixture; real-reader buffered report behavior remains unverified. No SDK changes, commit or push. Next: richer parameter metadata and editing, structured diagnostics, trigger/attached report/vendor fields; independent review, fault injection and Q26 generation work remain open.
+
+## V3 TUI formal development: Q19 continuation (2026-12-10)
+
+In the existing feature/v3-tui worktree at 7b69cd6, reviewed the uncommitted slices 3?5 and extended ordinary inventory with reset, clear --yes, load and save (17 registered Host operations). ManagedSettingsWorkflow moved unchanged into Core; existing CLI uses the same serializer. Reset/load validate before replacing local intent; save exports inventory-only Settings without deployment. Clear uses the SDK managed-resource API and preserves local intent as pending; failed clear does not release the Host report consumer. No SDK changes or takeover added. Current Rust presentation remains textual.
+
+New wire-level tests verify reuse of the identical prepared ROSpec without ADD/DELETE, changed-intent redeployment without SET_READER_CONFIG, reset/clear retention, and Settings file round-trip/invalid input isolation. Focused tests 3/3, full CLI 149/149, Host build zero warnings/errors, and loopback LLRP 1.0.1/1.1/2.0 passed (including quoted file paths). Current Rust regression: 295/295 default and 295/295 no-default features; debug build, SDK ConPTY, direct NDJSON, cancellation ConPTY and diff check passed (process 45036 exit 0). Existing nucleo-matcher warnings remain; queue cancellation still follows prototype discard behavior. Independent reviewer, fault injection, caller-authored Plan-specific tests, full solution/package/physical acceptance remain outstanding. No commit or push. See handoff continuation for next actions.
+
+## V3 TUI formal development: command registry, capabilities and inventory intent (2026-12-10)
+
+On feature/v3-tui at 7b69cd6, implemented uncommitted slices 3–5: InteractiveCommandCatalog (13 operations), ReaderCapabilitiesSnapshot shared with legacy CLI and typed Host/Rust results, and connection-scoped InventoryIntentSession with shared InventoryPatch and validation. Inventory get/set/validate/prepare/start/stop support local next-run intent, explicit PreserveForeign deployment, confirmed ordinary deployment reuse attempt, and pending-edit reconnect refusal. Explicit disconnect resets the local intent. Legacy grammar/one-shot JSON preserved; no SDK source change. Rust presentation is structured text, not the final editor.
+
+Verified focused regression: CLI 146/146; LLRP 1.0.1/1.1/2.0 loopback; Rust default and no-default features each 295/295; debug build, SDK ConPTY (including new inventory commands), NDJSON protocol, cancellation ConPTY and git diff --check passed (processes 1904/3564 exit 0). Rust lifetime-style warnings remain. Full solution/release/hardware acceptance and independent review not performed for this checkpoint. No commit or push. See [V3 TUI handoff](agents/v3-tui-handoff.md) for exact resume instructions and remaining work.
+
+
+## V3 TUI formal development: shared reader lifecycle (2026-12-10)
+
+On feature/v3-tui after e7d4f5b, extracted ReaderConnectionSession into LlrpCli.Core and wired both C# interactive hosts. The SDK Host supports same-options connect no-op, idle replacement and fresh reconnect, refuses active-inventory replacement, and releases local state on disconnect even if remote cleanup fails. Legacy CLI behavior and one-shot arguments/JSON remain unchanged. SDK untouched.
+
+Red/green: expanded loopback connection suite initially failed repeated connect, then passed for LLRP 1.0.1/1.1/2.0, covering connection identity, fresh reconnect, active inventory refusal, stop then policy replacement and offline reconnect. Host build zero warnings/errors, CLI 146/146, direct NDJSON simulation/SDK and existing Rust debug binary SDK inventory/cancellation ConPTY suites passed. Distinct physical endpoint replacement, Host fault injection, confirmation cards, queue generation invalidation, independent review, full solution and new Rust/package builds remain unverified.
+
+## V3 TUI formal development: phase-one connection and status slice (2026-12-10)
+
+On feature/v3-tui at 33f8aa7 (local next/v3 a76393a merged), recorded accepted ADR 0010 Q16–Q27 and domain-level capability matrix in docs/architecture/cli-command-system.md. Added nonpackable LlrpCli.Core, sharing the existing connection tokenizer/parser, version/vendor policy and reader builder between CLI and Host; Spectre rendering stays in the CLI. ReaderStatusSnapshot now supplies legacy one-shot status JSON, Live Shell status and an additive private NDJSON v2 reader snapshot. No new SDK public API. The Host still uses its prototype lifecycle and the Rust renderer still consumes its old summary fields; Q17 switch/reconnect, canonical command registry, Q26 failure-pause and complete business parity remain open.
+
+Red/green: the new tools/Test-InlineTuiConnection.py initially rejected valid --llrp/--vendor connection arguments on the original Host. Final Host build zero warnings/errors; all 146 CLI tests passed, zero failures/skips; actual loopback connections for 1.0.1/1.1/2.0 verified negotiated version, explicit vendor none, duplicate option rejection, typed status and disconnect; direct NDJSON v2 simulation/SDK suites passed. Existing debug Rust binary passed SDK ConPTY inventory and cancellation suites against the rebuilt Host. Cancellation suite still expects prototype queue discard, not the accepted future pause behavior. No Rust source change, full solution regression, package rebuild, physical reader operation or independent review in this slice. No commit/push; V3 main worktree untouched.
+
 ## V3 SDK freeze and CLI integration boundary (2026-12-10)
 
 The SDK implementation baseline is commit 2b9c6245880894b86e54d15a1844fb48b93b3645 on next/v3. Freeze the public API, SDK core, protocol layer, vendor extensions and virtual reader. Only separately reviewed, evidence-backed defect fixes may change this baseline; CLI interaction changes are not a reason to expand the public API. The 874-declaration source comparison, 950 nonhardware tests and the recorded physical read-only results establish the current candidate evidence, not final production certification.
@@ -450,3 +711,28 @@ Impinj R420 `192.168.40.87` 12/12 通过(证据见
 ## V3 architecture reorganization (next/v3)
 
 Development preview, not the v2 release contract. InventoryPlan compilation and scoped caller-authored deployment, internal ResourceCoordinator, independent ObserveResourcesAsync, wire-based Typed/Raw resource-effect classification, and confirmed AppliedInventory identity are implemented. See [runtime evidence](agents/v3-runtime-evidence.md). SDK 134, Interop 53 and CLI 37 passed on Windows Release. Full state/lifetime unification, hardware acceptance and release remain open.
+
+### Experimental Rust TUI (feature/v3-tui)
+
+Separate feature branch; not yet integrated into the V3 CLI. Q29 starts in
+a Grok-style fullscreen main view with centered dialogs, and retains the
+inline fallback. The C# NDJSON Host and frozen SDK contracts remain unchanged
+by the Q29 presentation work. The first cloud review slice addresses terminal
+fallback, persistent unknown-outcome warnings, shared dialog close clicks and
+ordinary fullscreen review visibility. The follow-up fidelity slice aligns the main frame, fullscreen composer,
+welcome geometry and modal widths with the stored reference frames and
+pinned upstream layout. The next slices add grouped Commands, searchable
+collapsible Keyboard Shortcuts with detail view, fullscreen completion count,
+a concise idle dock, contextual output modal hints and compact live EPC table.
+Source changes and new tests await
+compilation and Windows regression; Q28's recorded passing counts do not
+validate Q29. See [TUI handoff](agents/v3-tui-handoff.md), [ADR 0010](adr/0010-v3-tui-product-boundary.md)
+and the [retired Q29 captures](images/tui-q29/README.md).
+
+Q30 presentation candidate: main transcript reflows retained typed results; Dashboard combines the existing bounded live tag sample with read-only Overview and Diagnostics tabs. F2 opens Dashboard, F5 remains a compatibility alias to Tags, /dashboard is a local command; unsupported alternate screen falls back to compact sample. No Host/SDK changes. Compile, Windows terminal and hardware acceptance remain pending.
+Welcome is now brand-only with no F6–F8 actions; global help curates primary shortcuts and leaves internal navigation to the relevant panels. No visual or compiled acceptance yet.
+Q30 follow-up: direct PageUp/PageDown history when the fullscreen prompt is empty, End follows newest output, and scrolled viewport shows position. Dashboard allows passive frame observation and /dashboard completion; no automatic device requests. Updated SIM/SDK/monitor PTY expectations for the tabbed layout; tests not executed.
+Q30.1 candidate: typed capability/configuration/GPIO/status tables, new LLRP wordmark, separate Diagnostics view and bounded frame stream. Windows compile, screenshots, full interaction and hardware validation remain open.
+Q30.1 follow-up: width allocation and multiline cell wrapping keep tables readable before falling back to records; diagnostics can observe an active SIM diagnostic. Source-only regression changes.
+
+Q30.2 visual polish candidate: stronger contrast, spacing, overview metrics, live tag header rules, stable read-only diagnostic line browser, grouped Commands, F1 expanded by default. Based on 74631d3 evidence, not a new verified render. Windows build, full regressions, and fresh captures pending.

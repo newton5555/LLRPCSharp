@@ -1,0 +1,25 @@
+[package]
+name = "xai-ratatui-textarea"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+crossterm = { version = "=0.28.1", features = ["event-stream", "bracketed-paste"] }
+ratatui = { version = "=0.29.0", features = ["crossterm", "unstable-widget-ref"] }
+ratatui-core = "0.1"
+textwrap = "0.16"
+tracing = { version = "0.1", optional = true }
+tui-scrollbar = "0.2"
+unicode-segmentation = "1.12"
+unicode-width = "0.2"
+
+[dev-dependencies]
+itertools = "0.14"
+pretty_assertions = "1"
+rand = "0.9"
+
+[features]
+default = []
+debug-logs = ["dep:tracing"]

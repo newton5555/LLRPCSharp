@@ -34,8 +34,8 @@ internal sealed class LiveInventoryHandler(
                 var patch = InventoryPatch.Parse(tokens[2..]);
                 if (!EnsureConnected()) { return; }
                 var draftReader = session.Reader!;
-                var nextDraft = patch(await ResolveDraftSourceAsync(draftReader, cancellationToken));
-                var draftValidation = await draftReader.ValidateInventoryAsync(nextDraft, cancellationToken);
+                var (nextDraft, draftValidation) = await InventoryIntentSession.PatchAsync(
+                    draftReader, await ResolveDraftSourceAsync(draftReader, cancellationToken), patch, cancellationToken);
                 SettingsRenderer.RenderValidation(console, draftValidation);
                 if (!draftValidation.IsValid) { return; }
                 session.InventoryDraft = nextDraft;
@@ -211,9 +211,9 @@ internal sealed class LiveInventoryHandler(
                 var reports = await session.Reader!.RequestTagReportsAsync(cancellationToken);
                 var table = new Table().Border(TableBorder.Rounded);
                 table.AddColumns("EPC", "TID", "Antenna", "RSSI", "Seen");
-                foreach (var report in reports)
+                foreach (var report in reports.Select(InventoryReportSnapshot.Capture))
                 {
-                    table.AddRow(report.EpcHex, report.TidHex, report.AntennaId?.ToString() ?? "-", report.PeakRssi?.ToString() ?? "-", report.SeenCount?.ToString() ?? "-");
+                    table.AddRow(report.Epc, report.Tid, report.Antenna?.ToString() ?? "-", report.Rssi?.ToString() ?? "-", report.Seen?.ToString() ?? "-");
                 }
                 console.Write(table);
                 console.MarkupLine($"[grey]{reports.Count} report(s) returned.[/]");
@@ -267,10 +267,8 @@ internal sealed class LiveInventoryHandler(
         }
     }
 
-    private async Task<InventorySettings> ResolveDraftSourceAsync(LlrpReader reader, CancellationToken cancellationToken) =>
-        session.InventoryDraft ?? reader.AppliedInventory?.SourceSettings ?? reader.DesiredSettings?.Inventory
-            ?? (await reader.GetDefaultSettingsAsync(cancellationToken)).Settings.Inventory
-            ?? throw new CliUsageException("No Inventory intent available.");
+    private Task<InventorySettings> ResolveDraftSourceAsync(LlrpReader reader, CancellationToken cancellationToken) =>
+        InventoryIntentSession.ResolveAsync(reader, session.InventoryDraft, cancellationToken);
 
     private bool EnsureConnected()
     {
