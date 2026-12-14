@@ -55,6 +55,7 @@ public sealed class DeveloperDemoTests
                 Assert.Contains(V101.DELETE_ACCESSSPEC.MessageType, received);
             }
             Assert.DoesNotContain(V101.SET_READER_CONFIG.MessageType, received);
+            await WaitForReaderSlotAsync();
             await using var inspector = LlrpReader.CreateBuilder("127.0.0.1").WithPort(host.BoundPort).Build();
             await inspector.ConnectAsync(timeout.Token);
             var resources = await inspector.ObserveResourcesAsync(timeout.Token);
@@ -84,8 +85,19 @@ public sealed class DeveloperDemoTests
         Assert.Contains(V101.SET_READER_CONFIG.MessageType, received);
         Assert.DoesNotContain(V101.ADD_ROSPEC.MessageType, received);
 
+        async Task WaitForReaderSlotAsync()
+        {
+            // The host admits one client. A disposed client socket does not mean
+            // the server has finished processing the disconnect.
+            while (host.ConnectedClientCount != 0)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(10), timeout.Token);
+            }
+        }
+
         async Task<string> Invoke(string scenario, params string[] extra)
         {
+            await WaitForReaderSlotAsync();
             using var output = new StringWriter();
             using var error = new StringWriter();
             int code = await DemoApplication.RunAsync([scenario, "127.0.0.1", host.BoundPort.ToString(), ..extra], output, error, timeout.Token);

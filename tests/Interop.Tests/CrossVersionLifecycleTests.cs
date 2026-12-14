@@ -165,7 +165,9 @@ public sealed class CrossVersionLifecycleTests
         {
             Server = new LlrpDeviceServerOptions
             {
-                Port = 0, ProtocolVersion = version,
+                // This test checks inventory authority/no replay, not single-client
+                // admission timing while the server is still retiring the old TCP session.
+                Port = 0, ProtocolVersion = version, MaximumClientConnections = 2,
                 DropResponseForMessageTypes = disconnect ? new HashSet<ushort>() : new HashSet<ushort> { messageType },
                 CloseConnectionAfterRequestMessageTypes = disconnect ? new HashSet<ushort> { messageType } : new HashSet<ushort>(),
             },

@@ -1171,7 +1171,9 @@ public sealed class VirtualDeviceSdkInteropTests
     [Fact]
     public async Task ManagedInventoryAndReadAccess_CompleteAgainstVirtualDevice()
     {
-        await using var host = CreateHost();
+        // Arrival order is not an SDK contract when several EPCs are inventoried.
+        var target = VirtualInventoryDataSources.Default.Tags.Single(tag => Convert.ToHexString(tag.ElectronicProductCode.Span) == "E28011710000020D056E9BEE");
+        await using var host = CreateHost(deviceOptions: new VirtualDeviceOptions { Tags = [target] });
         await host.StartAsync();
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
