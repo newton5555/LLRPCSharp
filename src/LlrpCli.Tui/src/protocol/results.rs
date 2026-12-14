@@ -43,7 +43,11 @@ impl ResultData {
                     vec![msg!(Inventory).into(),local_state(&inventory).to_owned()],
                     vec![msg!(Observe).into(),if *frames{msg!(On)}else{msg!(Off)}.into()],
                 ]);
-                b.preserve_original(self.status_text());
+                // The inline transcript renders the native text before typed detail rows.
+                let inline=if !*simulated&& !*connected&&crate::locale::chinese(){
+                    msg!(SdkInactive).into()
+                }else{self.status_text()};
+                b.preserve_original(inline);
             },
             Self::Capabilities{capabilities:c}=>{
                 b.styled(Role::Heading,msg!(ReaderCaps));

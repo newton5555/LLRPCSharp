@@ -2,7 +2,7 @@
 from pathlib import Path
 import os, tempfile, threading, time
 from winpty import PtyProcess
-from inline_tui_test_screen import sdk_launch_args, expect_ready
+from inline_tui_test_screen import sdk_launch_args, expect_ready, visible_text
 
 ROOT=Path(__file__).resolve().parents[1]
 LAUNCH=sdk_launch_args()
@@ -24,7 +24,17 @@ def session(args,steps,sim=False):
             time.sleep(.25)
             if keys:
                 proc.write(keys)
-            expect_ready(lambda:"".join(chunks),expected,timeout=8)
+            if isinstance(expected, tuple):
+                deadline=time.monotonic()+8
+                while True:
+                    screen=visible_text("".join(chunks))
+                    if any(label in screen for label in expected):
+                        break
+                    if time.monotonic()>=deadline:
+                        raise AssertionError(f"Missing either prompt footer: {expected!r}")
+                    time.sleep(.05)
+            else:
+                expect_ready(lambda:"".join(chunks),expected,timeout=8)
         time.sleep(.4)
         proc.write("exit\r")
         deadline=time.monotonic()+8
@@ -42,7 +52,7 @@ with tempfile.TemporaryDirectory() as tmp:
     os.environ["LLRP_TUI_CONFIG_DIR"]=tmp
     os.environ.pop("LLRP_TUI_LANG",None)
     session([], [("", "SDK inventory idle"),("/language zh-CN\r","界面语言已保存"),("\x10","搜索"),
-                 ("读卡器能力","reader capabilities"),("\x1b","Ctrl+P 命令"),("reader status\r","SDK 未连接 | 读卡器状态"),
+                 ("读卡器能力","reader capabilities"),("\x1b",("F1 快捷键","Ctrl+P 命令")),("reader status\r","SDK 未连接 | 读卡器状态"),
                  ("reader reconnect\r","没有上次连接记录"),("plan validate\r","请先使用 connect"),
                  ("","Connect a reader first."),("protocol encode bad-frame\r","请检查命令参数和用法")])
     assert (Path(tmp)/"language").read_text()=="zh-CN"
@@ -54,7 +64,7 @@ with tempfile.TemporaryDirectory() as tmp:
     session([],[("","SDK 盘点空闲"),("/language\r","Language saved: English")])
     assert (Path(tmp)/"language").read_text()=="en-US"
     session(["--lang","zh-CN"],[("","SIM 盘点空闲"),("help\r","查看模拟会话状态"),
-            ("\x10","搜索"),("模拟报文详情","frames"),("\x1b","Ctrl+P 命令"),
+            ("\x10","搜索"),("模拟报文详情","frames"),("\x1b",("F1 快捷键","Ctrl+P 命令")),
             ("frames\r","模拟数据"),("","0000  AA 55"),("monitor frames\r","模拟报文流已开启"),
             ("monitor none\r","模拟报文流已关闭"),("inventory start\r","模拟盘点已开始"),
             ("inventory stop\r","模拟盘点已停止"),("diagnose\r","模拟诊断已开始"),

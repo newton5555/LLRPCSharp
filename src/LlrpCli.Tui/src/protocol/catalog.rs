@@ -43,6 +43,10 @@ pub(crate) fn catalog_result(key:&str,raw:&str,version:Option<&str>,endpoint:&st
             block.text(format!("已连接读卡器 {} | LLRP {version}",endpoint));
         },
         "inventory.clear.empty"=>block.text("本会话没有持有的盘点部署，未删除任何资源。可使用 inventory start 检查默认资源冲突。"),
+        "reader.status" if raw == "SDK disconnected"=>{
+            block.text(msg!(SdkInactive));
+            return Some(block);
+        },
         "reader.disconnect"=>block.text("SDK 已断开连接"),
         "inventory.stop"=>block.text("已停止盘点"),
         "exit"=>block.text("SDK 会话已关闭"),

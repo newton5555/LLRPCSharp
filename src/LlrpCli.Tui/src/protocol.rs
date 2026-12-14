@@ -459,6 +459,14 @@ mod tests{
         let event:HostEvent=serde_json::from_slice(line).unwrap();
         match event{HostEvent::Result{code:ResultCode::Ok,data:Some(data),..}=>assert_eq!(data.status_text(),"SIMULATED host; inventory=True; frames=False"),_=>panic!("unexpected event")}
     }
+    #[test]fn offline_sdk_status_localizes_the_inline_transcript(){
+        let data=ResultData::Status{simulated:false,connected:false,endpoint:String::new(),inventory:"Idle".into(),frames:false};
+        crate::locale::initialize(Some(crate::locale::Language::Chinese));
+        assert_eq!(data.display_text(120),msg!(SdkInactive));
+        assert_eq!(data.status_text(),"SDK disconnected");
+        crate::locale::initialize(Some(crate::locale::Language::English));
+        assert_eq!(data.display_text(120),"SDK disconnected");
+    }
     #[test]fn expert_mutation_accepts_host_camel_case_fields(){
         let line=br#"{"type":"result","id":1,"code":"ok","text":"ignored","data":{"kind":"expert_mutation","resource":"ROSpec","action":"add","id":14150,"roSpecId":null,"managedOrReserved":true,"observedState":"Stale","message":"ROSpec 14150: add acknowledged"}}"#;
         let HostEvent::Result{data:Some(data),..}=serde_json::from_slice(line).unwrap() else{panic!("expected expert mutation");};

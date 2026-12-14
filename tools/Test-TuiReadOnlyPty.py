@@ -91,10 +91,12 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("address",type=ipaddress.IPv4Address)
     parser.add_argument("--port",type=int,default=5084)
+    parser.add_argument("--package",type=Path,help="Explicit win-x64 package directory")
     args=parser.parse_args()
     if not 1<=args.port<=65535:
         parser.error("Port must be 1 through 65535")
-    exe=Path(__file__).resolve().parents[1]/"artifacts/llrp-tui/win-x64/llrp.exe"
+    package=args.package or Path(__file__).resolve().parents[1]/"artifacts/llrp-tui/win-x64"
+    exe=package.resolve()/"llrp.exe"
     print("llrp.exe",hashlib.sha256(exe.read_bytes()).hexdigest(),flush=True)
     with tempfile.TemporaryDirectory() as tmp:
         check(exe,args.address,args.port,tmp)
