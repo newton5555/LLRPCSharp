@@ -40,9 +40,10 @@
 
 这些文件不再作为待执行清单，不应与本节之后的开放工作混读。
 
-## V3 TUI 当前未完成事项（feature/v3-tui）
+## V3 Reader Console 后续验收
 
-- [ ] [真实设备 Diagnostics 采集接入](agents/v3-tui-diagnostics.md)：复用 SDK FrameObserver，完善 Host IPC、显式采集控制、有界缓冲、报文详情和诊断丢弃统计；完成虚拟设备与 Impinj/Zebra 真机验收。Q30 UI 与 SIM 事件浏览已实现，不代表真实采集完成。旧 C# CLI WP7 归档结论不变。
+- 已合入 next/v3：[真实 Diagnostics 采集](agents/v3-tui-diagnostics.md)、有界队列、报文查阅与过滤；R420 已验证实时标签和采集，虚拟设备覆盖三个协议版本。
+- 待办：Zebra 的 TUI 端到端、代表性负载下的长时间采集、断线场景、未认证平台。其他平台仍有经典 C# CLI。
 
 ## 近期
 

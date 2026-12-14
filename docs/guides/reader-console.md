@@ -1,0 +1,35 @@
+# Rust Reader Console (V3 preview)
+
+The Windows x64 Reader Console is the interactive Rust UI for LLRPCSharp V3. It does not replace the classic [C# CLI](cli-user-guide.md), which remains the scripting and cross-platform command-line tool. The Console and its bundled .NET Host are distributed together, not as a NuGet package.
+
+## Start the console
+
+Download the **LlrpTui-v3.0.0-preview.1-win-x64.zip** asset from the [V3 preview release](https://github.com/newton5555/LLRPCSharp/releases/tag/v3.0.0-preview.1). Extract the whole archive; keep the host directory next to llrp.exe. The self-contained package does not require a separate .NET installation.
+
+~~~powershell
+.\llrp.exe --sim
+.\llrp.exe --sdk --lang zh-CN
+~~~
+
+SIM is useful for testing navigation and reports without touching a reader. SDK mode is disconnected at startup. In SDK mode:
+
+~~~text
+reader connect 192.0.2.10 5084
+reader status
+rospec list
+inventory start
+inventory stop
+reader disconnect
+~~~
+
+Use your dedicated test reader's real address instead of the example address. Inventory start can offer a review if the default ROSpec/AccessSpec IDs conflict. Cancel if the task is not yours or the proposed removal is not intended. To inspect an existing running ROSpec use the corresponding attach operation, which observes without stopping the reader task. Explicit reconnect opens a fresh connection; it does not restart inventory or replay writes.
+
+## Inventory and diagnostics
+
+- **F2** opens Dashboard. **Tab** opens Tags there, with a filtered view of tracked EPCs (up to 10,000). The inline sample and /tags picker are smaller. Copy formats include TSV, CSV, HTML and Markdown when available. Untracked EPCs cannot be reconstructed from the view.
+- **Ctrl+P** lists commands and **F1** shows keyboard shortcuts. **F4** opens recent results or prepares a field draft. A draft does not send a request until submitted.
+- **/diagnostics** opens the real SDK-mode wire viewer. Press **c** to start/stop local capture. Esc leaves the view but does not stop capture. Use **/** for filters (for example, rx type=61 or id=5), Enter for header/hex, **t** for decoded fields, **l** for matching request/response candidates and **x** to clear retained data.
+- Capture is bounded and off by default. Capture evictions and SDK report loss are separate counts. Frames may contain tag payloads or credentials. There is no built-in PCAPNG export.
+- Use **/language zh-CN** or **/language en-US** to save a preference; --lang overrides one launch. Command tokens and literal protocol values remain unchanged. Some raw Host or third-party text stays in its original language.
+
+See [release scope](../releases/v3.0.0-preview.1.md) and [diagnostics details](../agents/v3-tui-diagnostics.md). R420 real operation was checked; not all readers, firmwares and terminal environments are qualified.

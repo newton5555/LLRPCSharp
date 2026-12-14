@@ -6,7 +6,9 @@
 ![LLRP](https://img.shields.io/badge/LLRP-1.0.1%20%7C%201.1%20%7C%202.0-2563eb?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)
 
-[📚 查看完整 SDK 文档站](https://newton5555.github.io/LLRPCSharp/)
+[V3 预览文档](docs/README.md) · [预览版说明](docs/releases/v3.0.0-preview.1.md) · [V2 文档站](https://newton5555.github.io/LLRPCSharp/)
+
+**3.0.0-preview.1** 面向 .NET 10，是不与 V2 兼容的试用版。生产项目请继续使用 V2 稳定版。
 
 LLRPCSharp 是一套面向现代 .NET 的 LLRP RFID 读写器开发工具。它的主产品是 **LlrpSdk**：一个管理连接生命周期、能力发现、设置、盘存、标签报告和标准 C1G2 Tag Access 的托管 Reader API。
 
@@ -19,7 +21,9 @@ LLRPCSharp 是一套面向现代 .NET 的 LLRP RFID 读写器开发工具。它�
 | 构建控制真实 LLRP 读写器的应用 | **LlrpSdk** |
 | 启用强类型 Impinj 或 Zebra 能力 | **LlrpSdk.Extensions.Impinj** 或 **LlrpSdk.Extensions.Zebra** |
 | 发送精确报文、检查帧或直接使用生成协议类型 | **LlrpNet.Core** 和 **LlrpNet.Protocol** |
-| 在终端操作或诊断读写器 | **LlrpCli** |
+| 自动化或经典终端命令 | [C# LlrpCli](docs/guides/cli-user-guide.md) |
+| Windows 交互式终端、盘点仪表板、报文诊断 | [Rust Reader Console](docs/guides/reader-console.md) |
+| 从源码了解 GUI 设置、寻卡流程 | [WinForms Demo](samples/LlrpSdk.Demo.WinForms/README.md) |
 | 为测试或 UI 开发托管一个确定性的 Reader 端点 | **LlrpDevice.Virtual.Hosting** |
 | 以独立进程运行该虚拟端点 | **LlrpVirtualDevice.Cli** |
 
@@ -44,7 +48,7 @@ LLRP 1.0.1、1.1 和 2.0 的差异被收敛在协议适配器之后。普通业�
 LLRPCSharp 提供两个资源所有权模型：
 
 1. **托管控制面**——使用 SDK 领域模型完成设置、托管盘存、报告和 Tag Access；SDK 固定管理保留
-   ROSpec 14150、AttachedData AccessSpec 14151 及临时 Tag Access 资源。
+   ROSpec 14150、AttachedData AccessSpec 14151 及临时 Tag Access 资源。编号相同不代表当前连接拥有这些资源。
 2. **专家协议控制面**——通过与 **reader.Protocol** 平级的 **reader.RoSpecs** 和 **reader.AccessSpecs**
    直接操作协议资源；这些便利 API 不代替调用方负责生命周期。
 
@@ -63,7 +67,7 @@ API 可直接重新协调保留资源。默认 `PreserveForeign` 保留外部资
 安装核心包：
 
 ~~~powershell
-dotnet add package LlrpSdk
+dotnet add package LlrpSdk --version 3.0.0-preview.1
 ~~~
 
 连接、启动盘存、读取一条报告并停止：
@@ -79,7 +83,9 @@ await reader.ConnectAsync();
 
 InventorySettings settings = new InventorySettingsBuilder()
     .Antennas(1)
-    .ReportEvery(1)
+    .StartExplicitly()
+    .StopAfter(5_000)
+    .ReportEveryTag()
     .Build();
 
 await using InventorySession inventory =
@@ -93,6 +99,7 @@ await foreach (TagReport report in inventory.ReadReportsAsync())
 }
 
 await reader.StopInventoryAsync();
+await reader.ClearInventorySettingsAsync(); // Only the deployment this session owns.
 ~~~
 
 如果需要根据设备能力生成默认值，并采用“部署后再启动”的两段式流程：
@@ -109,7 +116,7 @@ await using InventorySession inventory = await reader.StartPreparedInventoryAsyn
 ### Impinj 扩展
 
 ~~~powershell
-dotnet add package LlrpSdk.Extensions.Impinj
+dotnet add package LlrpSdk.Extensions.Impinj --version 3.0.0-preview.1
 ~~~
 
 ~~~csharp

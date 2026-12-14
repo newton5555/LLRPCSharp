@@ -4,6 +4,7 @@ param(
     [string]$OutputDirectory = '',
     [string]$RuntimeFrameworkVersion = '',
     [switch]$FrameworkDependent,
+    [switch]$UseEnvironmentRust,
     [switch]$Offline
 )
 $ErrorActionPreference = 'Stop'
@@ -18,9 +19,11 @@ $parent = Split-Path $OutputDirectory -Parent
 New-Item -ItemType Directory -Path $parent -Force | Out-Null
 $stage = Join-Path $parent ('.staging-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $stage | Out-Null
-$env:RUSTUP_HOME = Join-Path $RustRoot 'rustup'
-$env:CARGO_HOME = Join-Path $RustRoot 'cargo'
-$env:PATH = (Join-Path $env:CARGO_HOME 'bin') + ';' + $env:PATH
+if (-not $UseEnvironmentRust) {
+    $env:RUSTUP_HOME = Join-Path $RustRoot 'rustup'
+    $env:CARGO_HOME = Join-Path $RustRoot 'cargo'
+    $env:PATH = (Join-Path $env:CARGO_HOME 'bin') + ';' + $env:PATH
+}
 if (-not $VisualStudio) {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     if (Test-Path $vswhere) {

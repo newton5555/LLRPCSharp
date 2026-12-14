@@ -1,5 +1,12 @@
 # 当前状态
 
+## V3.0.0-preview.1 release baseline
+
+The Rust Reader Console and its private Host are integrated into next/v3 (merge b66a648). The WinForms sample now builds each finite inventory from the displayed UI (f0b2a3a), supports manual settings JSON and never automatically restores a displaced definition. Neither change expands the frozen SDK public API.
+
+See the [release notes](releases/v3.0.0-preview.1.md) for the package/platform matrix and [interoperability evidence](acceptance/reader-interoperability.md) for the tested hardware boundary. Earlier development notes below are historical snapshots, not current blockers or promises of cross-device support.
+
+
 ## V3 TUI acceptance candidate (2026-12-13)
 
 Ordinary embedded-access previews share a bilingual AccessSpec, ROSpec, risk and operation table with the review dialog. Strong authorization retains its verbatim transcript. The GPIO output list supplies connection-scoped port candidates to gpo set. Scoped clear previews share the resource/action table between the transcript, details and confirmation review. Startup help and launcher errors use the selected language before Host resolution. SDK and simulation help use bilingual tables. Simulation command IDs localize nine command descriptions and operation feedback. Simulated frame detail renders the supplied data as offset hex and preserves the native transcript. SDK help detail includes a parameter table with original option names, localized meanings, units and literal choices. Completion, F4 draft questions and advanced inventory results share the same resource keys. The SDK Host catalog replay checks 81 operation descriptions and 254 parameter declarations against the actual hello message.

@@ -1,5 +1,10 @@
 # 最终互操作验收标准
 
+## 3.0.0-preview.1 local release verification
+
+- 2026-12-14: SDK source baseline f0b2a3a, Windows, Impinj Speedway R420 firmware 6.4.1.240, negotiated LLRP 1.0.1. The repository LiveSmoke --inventory command returned exit 0 and received a physical tag report on antenna 1. The starting ROSpec list was empty. Stop and cleanup of the locally owned deployment completed. A separate readback confirmed zero ROSpecs and zero AccessSpecs afterward. No clear-managed, configuration writes, or tag writes were requested. This is bounded reader acceptance, not coverage of all vendors and protocols.
+
+
 本文件定义发布前的最终设备验收门槛。构建和单元测试通过不能替代这些验收；每项都需要保存 SDK 帧日志、设备固件版本和测试结果。
 
 基础连接/扩展/配置验收应优先使用 SDK 直接调用工具，而不是 CLI：

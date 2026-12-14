@@ -6,7 +6,9 @@
 ![LLRP](https://img.shields.io/badge/LLRP-1.0.1%20%7C%201.1%20%7C%202.0-2563eb?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)
 
-[📚 Read the full SDK documentation site](https://newton5555.github.io/LLRPCSharp/)
+[V3 preview documentation](docs/README.md) · [Preview notes](docs/releases/v3.0.0-preview.1.md) · [V2 documentation site](https://newton5555.github.io/LLRPCSharp/)
+
+**3.0.0-preview.1** targets .NET 10 and is a breaking preview. Keep using stable V2 for production.
 
 LLRPCSharp is a modern .NET toolkit for building applications that communicate with RFID readers over LLRP. Its main product is **LlrpSdk**, a managed reader API for connection lifecycle, capability discovery, settings, inventory, tag reports, and standard C1G2 Tag Access.
 
@@ -19,7 +21,9 @@ The repository also contains the lower-level protocol stack, optional vendor ext
 | Build an application that controls a physical LLRP reader | **LlrpSdk** |
 | Enable typed Impinj or Zebra features | **LlrpSdk.Extensions.Impinj** or **LlrpSdk.Extensions.Zebra** |
 | Send exact messages, inspect frames, or work with generated protocol types | **LlrpNet.Core** and **LlrpNet.Protocol** |
-| Operate or diagnose a reader from a terminal | **LlrpCli** |
+| Script a reader or use the classic command-line interface | [C# LlrpCli](docs/guides/cli-user-guide.md) |
+| Use an interactive Windows console, inventory dashboard, or frame diagnostics | [Rust Reader Console](docs/guides/reader-console.md) |
+| Try a graphical SDK example from source | [WinForms Demo](samples/LlrpSdk.Demo.WinForms/README.md) |
 | Host a deterministic reader endpoint for tests or UI development | **LlrpDevice.Virtual.Hosting** |
 | Run that virtual endpoint as a standalone process | **LlrpVirtualDevice.Cli** |
 
@@ -44,7 +48,7 @@ LLRP 1.0.1, 1.1, and 2.0 differences are contained behind protocol adapters. Ord
 LLRPCSharp exposes two ownership models:
 
 1. **Managed control plane** — settings, managed inventory, reports, and Tag Access using SDK domain models. The
-   SDK owns reserved ROSpec 14150, AttachedData AccessSpec 14151, and temporary Tag Access resources.
+   SDK uses reserved ROSpec 14150, AttachedData AccessSpec 14151, and temporary Tag Access resources. An ID alone does not establish ownership; the current session needs a confirmed claim.
 2. **Expert protocol control plane** — explicit ROSpec/AccessSpec operations through **reader.RoSpecs** and
    **reader.AccessSpecs**, alongside typed or exact-frame transactions through **reader.Protocol**. These are
    direct protocol conveniences; callers own their lifecycle.
@@ -66,7 +70,7 @@ Requirements:
 Install the core package:
 
 ~~~powershell
-dotnet add package LlrpSdk
+dotnet add package LlrpSdk --version 3.0.0-preview.1
 ~~~
 
 Connect, start inventory, read one report, and stop:
@@ -82,7 +86,9 @@ await reader.ConnectAsync();
 
 InventorySettings settings = new InventorySettingsBuilder()
     .Antennas(1)
-    .ReportEvery(1)
+    .StartExplicitly()
+    .StopAfter(5_000)
+    .ReportEveryTag()
     .Build();
 
 await using InventorySession inventory =
@@ -96,6 +102,7 @@ await foreach (TagReport report in inventory.ReadReportsAsync())
 }
 
 await reader.StopInventoryAsync();
+await reader.ClearInventorySettingsAsync(); // Only the deployment this session owns.
 ~~~
 
 For device-derived defaults and a two-stage deploy/start workflow:
@@ -112,7 +119,7 @@ Use **QuerySettingsAsync** when you need the reader's current configuration rath
 ### Impinj extension
 
 ~~~powershell
-dotnet add package LlrpSdk.Extensions.Impinj
+dotnet add package LlrpSdk.Extensions.Impinj --version 3.0.0-preview.1
 ~~~
 
 ~~~csharp

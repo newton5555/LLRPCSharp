@@ -1,6 +1,6 @@
 # Documentation Index
 
-The detailed [SDK documentation site](https://newton5555.github.io/LLRPCSharp/)
+The stable V2 [SDK documentation site](https://newton5555.github.io/LLRPCSharp/)
 is deployed automatically from docs-site/ on pushes to master.
 
 The root [README](../README.md) is the short project introduction. This
@@ -9,12 +9,16 @@ the project.
 
 ## Use The Project
 
+For this branch, start with [V3 preview installation and migration](releases/v3.0.0-preview.1.md).
+
 - [V3 public API design review](guides/v3-public-api.md) and [declaration index](guides/v3-public-api-reference.md).
 
 - [SDK API Guide](guides/sdk-api-guide.md): managed `LlrpReader`, settings,
   inventory, and tag reports.
 - [CLI User Guide](guides/cli-user-guide.md): Live Shell workflow, one-shot
   inventory, settings, and tag operations.
+- [Rust Reader Console](guides/reader-console.md): Windows terminal, live inventory, and diagnostics.
+- [WinForms SDK Demo](../samples/LlrpSdk.Demo.WinForms/README.md): source sample, inventory profiles and safe replacement.
 - [Current Status](status.md): what is implemented and what is not.
 
 ## Develop The Project
@@ -38,6 +42,7 @@ the project.
 
 ## Releases
 
+- [v3.0.0-preview.1 Release Notes](releases/v3.0.0-preview.1.md)
 - [v2.0.5 Release Notes](releases/v2.0.5.md)
 - [v2.0.4 Release Notes](releases/v2.0.4.md)
 - [v2.0.3 Release Notes](releases/v2.0.3.md)

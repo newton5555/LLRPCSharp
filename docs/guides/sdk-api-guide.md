@@ -1,6 +1,8 @@
 # Reader SDK Programmer’s Guide (`LlrpSdk`)
-For the next/v3 design review, see [V3 public API](v3-public-api.md) and the [complete declaration index](v3-public-api-reference.md).
+For the V3 preview, see [V3 public API](v3-public-api.md) and the [complete declaration index](v3-public-api-reference.md).
 
+
+Install explicitly with dotnet add package LlrpSdk --version 3.0.0-preview.1. See [preview and migration notes](../releases/v3.0.0-preview.1.md) for package scope and hardware boundaries.
 
 ### V3 resource API consolidation
 

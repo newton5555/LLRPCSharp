@@ -1,5 +1,8 @@
 # SDK developer demo
 
+For the V3 preview, the [WinForms Demo](../../samples/LlrpSdk.Demo.WinForms/README.md) is a separate Windows source sample. It starts from the UI parameters, can optionally prefill from an existing ROSpec, and confirms the exact stopped task before any necessary replacement. Its manual JSON files save UI parameters, not the full device configuration. The console SDK examples below remain independent of WinForms and the [Rust Reader Console](reader-console.md).
+
+
 The executable in [samples/LlrpSdk.Demo](../../samples/LlrpSdk.Demo) demonstrates the frozen V3 public client SDK. It is intentionally not another CLI shell, GUI, device simulator, or hardware acceptance tool. It references only the public SDK and vendor packages.
 
 Run from the repository root:

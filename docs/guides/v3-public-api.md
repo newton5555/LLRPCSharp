@@ -1,6 +1,6 @@
 # LLRPCSharp V3 public API — final design review
 
-Status: final design-review baseline on next/v3, based on dafe066 plus the current development changes. Freeze new public API design by default; any signature or semantic change requires explicit maintainer review. This is not a released NuGet contract or physical-device acceptance. See the [complete source-derived declaration index](v3-public-api-reference.md) for all 165 hand-authored public type declarations across LlrpSdk and its four extension packages, including exact parameter defaults, return types, records, enums, builders and vendor-specific APIs.
+Status: final design-review baseline on next/v3, based on dafe066 plus the current development changes. Freeze new public API design by default; any signature or semantic change requires explicit maintainer review. This is the V3 preview design baseline, not a physical-device acceptance report. The [release notes](../releases/v3.0.0-preview.1.md) list the published package scope. See the [complete source-derived declaration index](v3-public-api-reference.md) for all 165 hand-authored public type declarations across the SDK and extension source projects, including exact parameter defaults, return types, records, enums, builders and vendor-specific APIs.
 
 ## One reader, three usage levels
 

@@ -12,3 +12,9 @@ the architecture and protocol reference sections.
   LLRP device through the device-side CLI or public SDK facade when writing tests.
 
 - [SDK developer demo](sdk-demo.md): executable examples using the frozen public V3 SDK.
+
+## V3 Preview
+
+- [Release notes and package scope](../releases/v3.0.0-preview.1.md)
+- [Rust Reader Console](reader-console.md)
+- [WinForms SDK Demo](../../samples/LlrpSdk.Demo.WinForms/README.md)
