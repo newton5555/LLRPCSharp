@@ -26,14 +26,17 @@ internal static class Program
                 }
             }));
         }
-        else if (args.Length == 4 && args[0] == "--verify-read-only")
+        else if (args.Length == 4 && args[0] is "--verify-read-only" or "--verify-resource-modes")
         {
             form.Shown += async (_, _) =>
             {
                 string result;
                 try
                 {
-                    result = await form.VerifyReadOnlyAsync(args[1], int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture));
+                    int port = int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture);
+                    result = args[0] == "--verify-resource-modes"
+                        ? await form.VerifyResourceModesAsync(args[1], port)
+                        : await form.VerifyReadOnlyAsync(args[1], port);
                 }
                 catch (Exception ex)
                 {

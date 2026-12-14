@@ -21,7 +21,7 @@ internal sealed partial class DemoForm : Form
     private readonly CheckBox serializedTid = new() { Text = "Impinj Serialized TID", AutoSize = true, Margin = new Padding(6, 7, 8, 4) };
     private readonly CheckBox highRssi = new() { Text = "Impinj 高精度 RSSI", AutoSize = true, Margin = new Padding(6, 7, 8, 4) };
     private readonly CheckBox overridePower = new() { Text = "覆盖本次盘点 RF", AutoSize = true, Margin = new Padding(6, 7, 8, 4) };
-    private readonly Label takeoverNotice = LabelOf("仅用于专用测试设备 · 开始盘点将替换全部 ROSpec / AccessSpec");
+    private readonly Label takeoverNotice = LabelOf("盘点不会删除设备已有任务；复用或查看前会确认。");
     private readonly NumericUpDown power = Number(0, 65535, 1);
     private readonly NumericUpDown hop = Number(0, 65535, 1);
     private readonly NumericUpDown channel = Number(0, 65535, 1);

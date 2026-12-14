@@ -1,3 +1,6 @@
+using P101 = LlrpNet.Protocol.Parameters.V1_0_1;
+using P11 = LlrpNet.Protocol.Parameters.V1_1;
+using P20 = LlrpNet.Protocol.Parameters.V2_0;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
@@ -13,7 +16,7 @@ internal sealed partial class DemoForm : Form
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
     private LlrpReader? reader;
     private string? configurationConnection;
-    private bool busy, closing, allowClose, scanning, uncertain;
+    private bool busy, closing, closeRequested, allowClose, scanning, uncertain;
     private CancellationTokenSource? scanCancellation;
     private InventorySession? activeSession;
     private readonly Stopwatch elapsed = new();
@@ -34,8 +37,12 @@ internal sealed partial class DemoForm : Form
         BuildUi();
         connect.Click += async (_, _) => await ExecuteAsync(ConnectAsync);
         disconnect.Click += async (_, _) => await ExecuteAsync(DisconnectAsync);
-        start.Click += async (_, _) => await ExecuteAsync(ScanAsync);
-        stop.Click += (_, _) => { scanCancellation?.Cancel(); state.Text = "正在停止并清理…"; };
+        start.Click += async (_, _) => await ExecuteAsync(() => ScanAsync());
+        stop.Click += (_, _) =>
+        {
+            scanCancellation?.Cancel();
+            state.Text = activeSession?.Mode == InventorySessionMode.ObservationOnly ? "正在退出查看…" : "正在停止并验证设备状态…";
+        };
         clear.Click += (_, _) => ClearTable();
         query.Click += async (_, _) => await ExecuteAsync(QueryAsync);
         validate.Click += async (_, _) => await ExecuteAsync(ValidateAsync);
@@ -67,7 +74,14 @@ internal sealed partial class DemoForm : Form
             Log("错误: " + ex.Message);
             state.Text = ex.Message;
         }
-        finally { busy = false; UpdateControls(); }
+        finally
+        {
+            busy = false; UpdateControls();
+            if (closeRequested && !IsDisposed)
+            {
+                BeginInvoke(new Action(Close));
+            }
+        }
     }
     private LlrpReader Connected() => reader is { IsConnected: true } current
         ? current : throw new InvalidOperationException("请先连接 Reader。");
@@ -84,13 +98,14 @@ internal sealed partial class DemoForm : Form
     private void UpdateControls()
     {
         bool connected = reader?.IsConnected == true;
-        bool idle = !busy && !closing;
+        bool idle = !busy && !closing && !closeRequested;
         bool safe = connected && idle && !uncertain;
         connect.Enabled = idle && reader is null;
         disconnect.Enabled = idle && reader is not null;
         host.Enabled = port.Enabled = protocol.Enabled = vendor.Enabled = idle && reader is null;
         start.Enabled = safe;
         stop.Enabled = scanning && scanCancellation?.IsCancellationRequested == false;
+        stop.Text = activeSession?.Mode == InventorySessionMode.ObservationOnly ? "结束查看" : "停止";
         clear.Enabled = idle;
         query.Enabled = observe.Enabled = connected && idle;
         validate.Enabled = apply.Enabled = safe && configurationConnection == reader?.ConnectionId;
@@ -218,17 +233,15 @@ internal sealed partial class DemoForm : Form
             throw new InvalidOperationException($"设备存在资源 (ROSpec={resources.RoSpecs.Count}, AccessSpec={resources.AccessSpecs.Count})。Demo 不接管或删除其他资源。");
         }
     }
-    private async Task ScanAsync()
+    private InventorySettings BuildInventorySettings(LlrpReader current, uint milliseconds)
     {
-        var current = Connected();
         var selected = antennas.CheckedItems.Cast<AntennaChoice>().Select(a => a.Id).ToArray();
         if (selected.Length == 0)
         {
             throw new InvalidOperationException("请选择实际连接的天线。");
         }
 
-        uint milliseconds = checked((uint)duration.Value * 1000);
-        var settings = InventorySettings.Create(b =>
+        return InventorySettings.Create(b =>
         {
             b.Antennas(selected).Session((byte)sessionNumber.Value).Population((ushort)population.Value)
                 .StartExplicitly().StopAfter(milliseconds).ReportEveryTag();
@@ -255,22 +268,85 @@ internal sealed partial class DemoForm : Form
                 b.Zebra(z => z.IncludePhase(phase.Checked));
             }
         });
+    }
+
+    private async Task ScanAsync(Func<ScanMode, uint, bool>? confirm = null)
+    {
+        var current = Connected();
+        uint milliseconds = checked((uint)duration.Value * 1000);
+        ScanMode mode = ScanMode.Managed;
+        ExistingRo? existing = null;
+        byte[]? definition = null;
+        InventorySettings? settings = null;
+        using (var inspect = Deadline())
+        {
+            var snapshot = await ObserveCurrentAsync(current, inspect.Token);
+            if (snapshot.RoSpecs.Count == 0 && snapshot.AccessSpecs.Count == 0)
+            {
+                settings = BuildInventorySettings(current, milliseconds);
+                (await current.ValidateInventoryAsync(settings, inspect.Token)).ThrowIfInvalid();
+            }
+            else
+            {
+                var options = snapshot.RoSpecs.Select(ReadRo).ToArray();
+                if (options.Length != 1)
+                {
+                    string summary = string.Join("、", options.Take(12).Select(ro => $"{ro.Id} ({ro.State})"));
+                    throw new InvalidOperationException($"设备有 ROSpec {options.Length} / AccessSpec {snapshot.AccessSpecs.Count}，不自动选择或删除。{summary}");
+                }
+                existing = options[0];
+                mode = existing.State switch
+                {
+                    RoState.Active => ScanMode.ObserveRunning,
+                    RoState.Disabled when existing.Manual && !HasEnabledAccess(snapshot, existing.Id) => ScanMode.ReuseDisabled,
+                    _ => throw new InvalidOperationException($"ROSpec {existing.Id} ({existing.State}) 不适合复用。仅允许手动触发的停用任务，且不得有启用的关联或通配 AccessSpec。"),
+                };
+                definition = EncodeRo(current, existing);
+            }
+        }
+        if (existing is not null && !(confirm ?? ConfirmExistingScan)(mode, existing.Id))
+        {
+            return;
+        }
         using var setup = Deadline();
-        (await current.ValidateInventoryAsync(settings, setup.Token)).ThrowIfInvalid();
+        if (existing is not null)
+        {
+            var fresh = await ObserveCurrentAsync(current, setup.Token);
+            var checkedRo = MatchRo(current, fresh, existing.Id, definition!);
+            if (fresh.RoSpecs.Count != 1 || checkedRo.State != existing.State ||
+                mode == ScanMode.ReuseDisabled && HasEnabledAccess(fresh, existing.Id))
+            {
+                throw new InvalidOperationException("确认期间设备资源已变化，未启动或接管。");
+            }
+        }
+        else
+        {
+            await RequireEmptyAsync(current, setup.Token);
+        }
+        if (closeRequested)
+        {
+            return;
+        }
         ClearTable();
         using var cancel = new CancellationTokenSource();
         scanCancellation = cancel;
         scanning = true; UpdateControls();
-        bool started = false;
+        InventorySession? inventory = null;
+        bool attemptedStart = false;
         try
         {
-            // Dedicated test reader: replace stale resources through the public SDK.
-            activeSession = await current.StartInventoryAsync(settings, ResourceTakeoverPolicy.ReplaceAll, setup.Token);
-            started = true;
-            var inventory = activeSession;
+            attemptedStart = mode != ScanMode.ObserveRunning;
+            inventory = mode switch
+            {
+                ScanMode.Managed => await current.StartInventoryAsync(settings!, setup.Token),
+                ScanMode.ReuseDisabled => await current.StartExistingRoSpecAsync(existing!.Id, setup.Token),
+                _ => await current.AttachInventoryAsync(existing!.Id, setup.Token),
+            };
+            activeSession = inventory;
             elapsed.Restart();
             cancel.CancelAfter(TimeSpan.FromMilliseconds(milliseconds + 1000));
-            state.Text = $"盘点中 · ROSpec {inventory.RoSpecId}";
+            state.Text = mode == ScanMode.ObserveRunning ? $"正在查看设备盘点 · ROSpec {inventory.RoSpecId}"
+                : $"盘点中 · ROSpec {inventory.RoSpecId}";
             Log(state.Text);
             await Task.Run(async () =>
             {
@@ -320,24 +396,56 @@ internal sealed partial class DemoForm : Form
             activeSession = null;
             try
             {
-                if (!current.IsConnected || current.ResourceMode == ReaderResourceMode.StateUnknown)
+                using var cleanup = Deadline();
+                if (mode == ScanMode.ObserveRunning)
                 {
-                    throw new InvalidOperationException("连接或 SDK 资源归属未确认，请查询设备资源。");
-                }
-
-                if (started)
-                {
-                    using var cleanup = Deadline();
-                    // Clear only the deployment acknowledged by this SDK session.
-                    if (current.AppliedInventory is not { IsCallerAuthored: false })
+                    if (inventory is not null)
                     {
-                        throw new InvalidOperationException("SDK 已失去本次盘点资源的归属确认。");
+                        await inventory.StopAsync(cleanup.Token); // Detach only.
+                        state.Text = "已退出查看，未停止设备上的盘点。";
+                        Log(state.Text);
                     }
-
-                    await current.ClearInventorySettingsAsync(cleanup.Token);
-                    var remaining = await current.ObserveResourcesAsync(cleanup.Token);
-                    state.Text = $"盘点已结束；本次资源已清理（设备剩余 ROSpec {remaining.RoSpecs.Count} / AccessSpec {remaining.AccessSpecs.Count}）。";
+                }
+                else if (inventory is not null)
+                {
+                    if (!current.IsConnected || current.ResourceMode == ReaderResourceMode.StateUnknown)
+                    {
+                        throw new InvalidOperationException("连接中断或 SDK 未确认资源状态，无法验证远端已停止。");
+                    }
+                    if (mode == ScanMode.ReuseDisabled)
+                    {
+                        await inventory.StopAsync(cleanup.Token);
+                        await RestoreDisabledAsync(current, inventory.RoSpecId, definition!, cleanup.Token);
+                        state.Text = $"已停止，ROSpec {inventory.RoSpecId} 恢复停用，定义保留。";
+                    }
+                    else
+                    {
+                        if (current.AppliedInventory is not { IsCallerAuthored: false } owned ||
+                            owned.RoSpecId != inventory.RoSpecId ||
+                            !owned.AccessSpecIds.SequenceEqual(inventory.AccessSpecIds))
+                        {
+                            throw new InvalidOperationException("SDK 已失去本次资源的所有权确认，不执行删除。");
+                        }
+                        await current.ClearInventorySettingsAsync(cleanup.Token);
+                        var remaining = await ObserveCurrentAsync(current, cleanup.Token);
+                        if (current.AppliedInventory is not null || remaining.RoSpecs.Select(ReadRo).Any(ro => ro.Id == owned.RoSpecId) ||
+                            remaining.AccessSpecs.Any(item => item switch
+                            {
+                                P101.AccessSpec a => owned.AccessSpecIds.Contains(a.AccessSpecID),
+                                P11.AccessSpec a => owned.AccessSpecIds.Contains(a.AccessSpecID),
+                                P20.AccessSpec a => owned.AccessSpecIds.Contains(a.AccessSpecID),
+                                _ => true,
+                            }))
+                        {
+                            throw new InvalidOperationException("未确认本次资源已清理。");
+                        }
+                        state.Text = $"盘点已结束；本次资源已清理（设备剩余 ROSpec {remaining.RoSpecs.Count} / AccessSpec {remaining.AccessSpecs.Count}）。";
+                    }
                     Log(state.Text);
+                }
+                else if (attemptedStart)
+                {
+                    throw new InvalidOperationException("未取得盘点会话，不自动停止或删除，请查询设备状态。");
                 }
             }
             catch (Exception cleanupError)
@@ -627,8 +735,9 @@ internal sealed partial class DemoForm : Form
 
         if (busy)
         {
+            closeRequested = true;
             scanCancellation?.Cancel();
-            state.Text = "操作正在结束或清理，请完成后再次关闭窗口。";
+            state.Text = "正在停止或等待当前操作，完成后断开并关闭窗口。";
             return;
         }
         closing = true; UpdateControls();
