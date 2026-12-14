@@ -22,7 +22,7 @@ inventory stop
 reader disconnect
 ~~~
 
-Use your dedicated test reader's real address instead of the example address. Inventory start can offer a review if the default ROSpec/AccessSpec IDs conflict. Cancel if the task is not yours or the proposed removal is not intended. To inspect an existing running ROSpec use the corresponding attach operation, which observes without stopping the reader task. Explicit reconnect opens a fresh connection; it does not restart inventory or replay writes.
+Use your dedicated test reader's real address instead of the example address. Inventory start can offer a review if the default ROSpec/AccessSpec IDs conflict. Cancel if the task is not yours or the proposed removal is not intended. To inspect an existing running ROSpec use the corresponding attach operation, which observes without stopping the reader task. Explicit reconnect opens a fresh connection. If the peer drops the connection during version negotiation, it can try once more. It does not restart inventory or replay writes.
 
 ## Inventory and diagnostics
 

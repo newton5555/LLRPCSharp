@@ -874,20 +874,8 @@ public sealed class LlrpReader : IAsyncDisposable
                 operationsHeld = true;
                 // Old operation failure handlers have finished. Discard their final local state.
                 ResetConnectionResourceState();
-                _connection.DeviceInitiatedClose = false;
-                SelectProtocolAdapter(LlrpProtocolVersion.Version101);
-                await _session.ConnectAsync(cancellationToken).ConfigureAwait(false);
-                ThrowIfDisposed();
-                if (!_session.IsConnected)
-                {
-                    throw new LlrpReaderConnectionException(
-                        ConnectionId,
-                        $"LLRP reader session {ConnectionId} did not remain connected after reconnecting.");
-                }
-
-                StartPump();
-                AddTransition(transitions, ReaderConnectionState.Negotiating);
-                await LlrpVersionNegotiator.NegotiateAsync(this, cancellationToken).ConfigureAwait(false);
+                await OpenReconnectSessionAsync(transitions, cancelAutomaticReconnect, cancellationToken)
+                    .ConfigureAwait(false);
                 AddTransition(transitions, ReaderConnectionState.Initializing);
                 await InitializeReaderAsync(cancellationToken).ConfigureAwait(false);
                 await ObserveResourcesOnReconnectAsync(cancellationToken).ConfigureAwait(false);
@@ -944,6 +932,48 @@ public sealed class LlrpReader : IAsyncDisposable
             if (reportedError is not null)
             {
                 PublishError(reportedError);
+            }
+        }
+    }
+
+    private async Task OpenReconnectSessionAsync(
+        ICollection<StateTransition> transitions,
+        bool allowNegotiationRetry,
+        CancellationToken cancellationToken)
+    {
+        // An immediate reconnect can arrive before a single-client reader releases the old slot.
+        // Retry only a dropped connection during negotiation, before any extension or resource operation.
+        for (int attempt = 0; ; attempt++)
+        {
+            _connection.DeviceInitiatedClose = false;
+            SelectProtocolAdapter(LlrpProtocolVersion.Version101);
+            await _session.ConnectAsync(cancellationToken).ConfigureAwait(false);
+            ThrowIfDisposed();
+            StartPump();
+            AddTransition(transitions, ReaderConnectionState.Negotiating);
+            try
+            {
+                if (!_session.IsConnected)
+                {
+                    var termination = await _session.ConnectionCompletion.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    throw termination.Error ?? new LlrpReaderConnectionException(
+                        ConnectionId, $"LLRP reader session {ConnectionId} did not remain connected after reconnecting.");
+                }
+                await LlrpVersionNegotiator.NegotiateAsync(this, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            catch (LlrpSessionDisconnectedException exception) when (
+                allowNegotiationRetry && attempt == 0 &&
+                !cancellationToken.IsCancellationRequested && !_connection.DeviceInitiatedClose &&
+                exception.InnerException is IOException or System.Net.Sockets.SocketException)
+            {
+                _logger.LogDebug(exception,
+                    "Reader {ConnectionId} disconnected during explicit reconnect negotiation; trying one fresh connection.",
+                    ConnectionId);
+                await StopPumpAsync().ConfigureAwait(false);
+                await _session.DisconnectAsync(cancellationToken).ConfigureAwait(false);
+                await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken).ConfigureAwait(false);
+                ThrowIfDisposed();
             }
         }
     }

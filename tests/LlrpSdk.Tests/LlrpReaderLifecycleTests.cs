@@ -4,6 +4,7 @@ using LlrpNet.Core.Protocol;
 using LlrpNet.Core.Session;
 using LlrpSdk.Tests.Support;
 using V101Messages = LlrpNet.Protocol.Messages.V1_0_1;
+using V11Messages = LlrpNet.Protocol.Messages.V1_1;
 using V101Parameters = LlrpNet.Protocol.Parameters.V1_0_1;
 
 namespace LlrpSdk.Tests;
@@ -91,6 +92,47 @@ public sealed class LlrpReaderLifecycleTests
         Assert.True(reader.IsConnected);
         Assert.Equal(2, transport.ConnectCallCount);
         Assert.Contains(ReaderConnectionState.Reconnecting, transitions);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExplicitReconnect_DroppedNegotiationIsRetriedAtMostOnce(bool rejectRetry)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var transport = new ScriptedLlrpTransport();
+        await using var reader = CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+
+        transport.SupportedVersionResponseFactory = messageId =>
+        {
+            if (transport.ConnectCallCount == 2 || rejectRetry)
+            {
+                transport.EnqueueFailure(new EndOfStreamException("The peer rejected the replacement connection."));
+                return null;
+            }
+
+            return LlrpTestFrames.UnsupportedVersionResponse(messageId);
+        };
+
+        if (rejectRetry)
+        {
+            await Assert.ThrowsAsync<LlrpSessionDisconnectedException>(() => reader.ReconnectAsync(timeout.Token));
+            Assert.Equal(ReaderConnectionState.Faulted, reader.ConnectionState);
+        }
+        else
+        {
+            await reader.ReconnectAsync(timeout.Token);
+            Assert.Equal(ReaderConnectionState.Ready, reader.ConnectionState);
+            Assert.Equal(LlrpProtocolVersion.Version101, reader.NegotiatedVersion);
+        }
+
+        Assert.Equal(3, transport.ConnectCallCount);
+        var messages = transport.SentFrames.Select(frame => LlrpMessageHeader.Decode(frame).MessageType).ToArray();
+        Assert.Equal(3, messages.Count(type => type == V11Messages.GET_SUPPORTED_VERSION.MessageType));
+        Assert.DoesNotContain(V101Messages.ADD_ROSPEC.MessageType, messages);
+        Assert.DoesNotContain(V101Messages.ADD_ACCESSSPEC.MessageType, messages);
+        Assert.DoesNotContain(V101Messages.SET_READER_CONFIG.MessageType, messages);
     }
 
     [Theory]

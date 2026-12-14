@@ -95,6 +95,39 @@ public sealed class VendorExtensionInteropTests
     }
 
     [Fact]
+    public async Task ExplicitReconnect_RemainsReadyAcrossSingleClientTcpHandoffs()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await using var host = new VirtualLlrpDeviceHost(new VirtualLlrpDeviceHostOptions
+        {
+            Server = new LlrpDeviceServerOptions
+            {
+                Port = 0, ProtocolVersion = LlrpProtocolVersion.Version20,
+                MaximumClientConnections = 1,
+                ConnectionLimitPolicy = LlrpDeviceConnectionLimitPolicy.RejectAdditional,
+            },
+            Device = new VirtualDeviceOptions
+            {
+                Identity = VirtualDeviceOptions.CreateDefaultIdentity() with
+                { ManufacturerId = 161, ModelId = 96008, FirmwareVersion = "3.32.37.0" },
+            },
+        });
+        await host.StartAsync(timeout.Token);
+        await using var reader = Reader(host.BoundPort);
+        await reader.ConnectAsync(timeout.Token);
+        for (int attempt = 0; attempt < 100; attempt++)
+        {
+            await reader.ReconnectAsync(timeout.Token);
+            Assert.Equal(ReaderConnectionState.Ready, reader.ConnectionState);
+            Assert.Equal(LlrpProtocolVersion.Version20, reader.NegotiatedVersion);
+        }
+
+        var resources = await reader.ObserveResourcesAsync(timeout.Token);
+        Assert.Empty(resources.RoSpecs);
+        Assert.Empty(resources.AccessSpecs);
+    }
+
+    [Fact]
     public async Task ImpinjTypedEnableRejection_DoesNotPublishReady()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
