@@ -6,8 +6,7 @@ the architecture and protocol reference sections.
 
 - [Reader SDK Programmer’s Guide](sdk-api-guide.md): use the managed
   `LlrpReader` client from a .NET application.
-- [Reader CLI User’s Guide](cli-user-guide.md): operate a reader with the Live Shell or
-  an agent-friendly one-shot command.
+- [Reader CLI Guide](reader-console.md): operate a reader, monitor inventory, and inspect wire traffic with `llrp`.
 - [Virtual Device CLI and SDK tool](virtual-device-cli.md): host one virtual
   LLRP device through the device-side CLI or public SDK facade when writing tests.
 
@@ -16,5 +15,4 @@ the architecture and protocol reference sections.
 ## V3 Preview
 
 - [Release notes and package scope](../releases/v3.0.0-preview.1.md)
-- [Rust Reader Console](reader-console.md)
 - [WinForms SDK Demo](../../samples/LlrpSdk.Demo.WinForms/README.md)

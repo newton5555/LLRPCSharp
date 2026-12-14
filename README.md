@@ -21,8 +21,7 @@ The repository also contains the lower-level protocol stack, optional vendor ext
 | Build an application that controls a physical LLRP reader | **LlrpSdk** |
 | Enable typed Impinj or Zebra features | **LlrpSdk.Extensions.Impinj** or **LlrpSdk.Extensions.Zebra** |
 | Send exact messages, inspect frames, or work with generated protocol types | **LlrpNet.Core** and **LlrpNet.Protocol** |
-| Script a reader or use the classic command-line interface | [C# LlrpCli](docs/guides/cli-user-guide.md) |
-| Use an interactive Windows console, inventory dashboard, or frame diagnostics | [Rust Reader Console](docs/guides/reader-console.md) |
+| Operate a reader from a terminal, monitor inventory, or inspect frames | [Reader CLI (`llrp`, Windows x64 preview)](docs/guides/reader-console.md) |
 | Try a graphical SDK example from source | [WinForms Demo](samples/LlrpSdk.Demo.WinForms/README.md) |
 | Host a deterministic reader endpoint for tests or UI development | **LlrpDevice.Virtual.Hosting** |
 | Run that virtual endpoint as a standalone process | **LlrpVirtualDevice.Cli** |
@@ -181,13 +180,7 @@ Generated protocol files are committed build assets, but their source of truth i
 
 ## Command-line tools
 
-Run the client CLI:
-
-~~~powershell
-dotnet run --project src/LlrpCli/LlrpCli.csproj -- --help
-~~~
-
-LlrpCli provides an interactive live shell, one-shot inventory and Tag Access commands, settings workflows, and offline encode/decode/inspect tools.
+The V3 reader CLI is the Rust-based [`llrp` Reader Console](docs/guides/reader-console.md). The preview package supports Windows x64 and includes its .NET Host.
 
 Run a virtual reader in interactive live mode:
 
@@ -195,7 +188,7 @@ Run a virtual reader in interactive live mode:
 dotnet run --project src/LlrpVirtualDevice.Cli/LlrpVirtualDevice.Cli.csproj -- live --config src/LlrpDevice.Virtual/config/virtual-device.example.json
 ~~~
 
-The virtual-device CLI hosts a reader endpoint. It does not generate client requests; connect with LlrpSdk, LlrpCli, or another LLRP client to drive it.
+The virtual-device CLI hosts a reader endpoint. It does not generate client requests; connect with the Reader Console, LlrpSdk, or another LLRP client to drive it.
 
 ## Repository map
 
@@ -207,7 +200,8 @@ src/
   LlrpSdk.Extensions.Impinj/       Impinj SDK extension
   LlrpSdk.Extensions.Zebra/        Zebra SDK extension
   LlrpSdk.Extensions.Seuic/        Seuic profile/defaults extension
-  LlrpCli/                         client CLI
+  LlrpCli.Tui/                     Rust reader CLI
+  LlrpCli.Host/                    private .NET host for the reader CLI
 
   LlrpDevice.Abstractions/         version-neutral device contract
   LlrpDevice.Server/               generic device-side LLRP server
@@ -244,7 +238,6 @@ Hardware tests may skip when no configured reader is reachable. A release accept
 - [SDK API guide](docs/guides/sdk-api-guide.md)
 - [V3 public API design review](docs/guides/v3-public-api.md) and [declaration index](docs/guides/v3-public-api-reference.md) (development branch, not released)
 
-- [Client CLI guide](docs/guides/cli-user-guide.md)
 - [Virtual Device SDK and CLI](docs/guides/virtual-device-cli.md)
 - [Architecture overview](docs/architecture/overview.md)
 - [Protocol extension guide](docs/architecture/protocol-extension-guide.md)

@@ -15,9 +15,7 @@ For this branch, start with [V3 preview installation and migration](releases/v3.
 
 - [SDK API Guide](guides/sdk-api-guide.md): managed `LlrpReader`, settings,
   inventory, and tag reports.
-- [CLI User Guide](guides/cli-user-guide.md): Live Shell workflow, one-shot
-  inventory, settings, and tag operations.
-- [Rust Reader Console](guides/reader-console.md): Windows terminal, live inventory, and diagnostics.
+- [Reader CLI (`llrp`)](guides/reader-console.md): Windows x64 preview, live inventory, and diagnostics.
 - [WinForms SDK Demo](../samples/LlrpSdk.Demo.WinForms/README.md): source sample, inventory profiles and safe replacement.
 - [Current Status](status.md): what is implemented and what is not.
 

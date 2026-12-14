@@ -1,6 +1,6 @@
-# Rust Reader Console (V3 preview)
+# Reader CLI (`llrp`, V3 preview)
 
-The Windows x64 Reader Console is the interactive Rust UI for LLRPCSharp V3. It does not replace the classic [C# CLI](cli-user-guide.md), which remains the scripting and cross-platform command-line tool. The Console and its bundled .NET Host are distributed together, not as a NuGet package.
+Reader Console is the Rust-based reader command-line interface for LLRPCSharp V3. The preview package supports Windows x64 only; Linux and macOS are not qualified for this CLI. The Console and its .NET Host are distributed together, not as a NuGet package.
 
 ## Start the console
 

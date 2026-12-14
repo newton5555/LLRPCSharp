@@ -43,7 +43,7 @@
 ## V3 Reader Console 后续验收
 
 - 已合入 next/v3：[真实 Diagnostics 采集](agents/v3-tui-diagnostics.md)、有界队列、报文查阅与过滤；R420 已验证实时标签和采集，虚拟设备覆盖三个协议版本。
-- 待办：Zebra 的 TUI 端到端、代表性负载下的长时间采集、断线场景、未认证平台。其他平台仍有经典 C# CLI。
+- 待办：Zebra 的 TUI 端到端、代表性负载下的长时间采集、断线场景、以及读写器 CLI 在 Linux 和 macOS 上的打包与验收。
 
 ## 近期
 

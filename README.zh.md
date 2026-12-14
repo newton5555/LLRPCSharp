@@ -21,8 +21,7 @@ LLRPCSharp 是一套面向现代 .NET 的 LLRP RFID 读写器开发工具。它�
 | 构建控制真实 LLRP 读写器的应用 | **LlrpSdk** |
 | 启用强类型 Impinj 或 Zebra 能力 | **LlrpSdk.Extensions.Impinj** 或 **LlrpSdk.Extensions.Zebra** |
 | 发送精确报文、检查帧或直接使用生成协议类型 | **LlrpNet.Core** 和 **LlrpNet.Protocol** |
-| 自动化或经典终端命令 | [C# LlrpCli](docs/guides/cli-user-guide.md) |
-| Windows 交互式终端、盘点仪表板、报文诊断 | [Rust Reader Console](docs/guides/reader-console.md) |
+| 用终端操作读写器、查看盘点结果或诊断报文 | [读写器 CLI（`llrp`，Windows x64 预览）](docs/guides/reader-console.md) |
 | 从源码了解 GUI 设置、寻卡流程 | [WinForms Demo](samples/LlrpSdk.Demo.WinForms/README.md) |
 | 为测试或 UI 开发托管一个确定性的 Reader 端点 | **LlrpDevice.Virtual.Hosting** |
 | 以独立进程运行该虚拟端点 | **LlrpVirtualDevice.Cli** |
@@ -178,13 +177,7 @@ await using LlrpReader reader = LlrpReader
 
 ## 命令行工具
 
-运行客户端 CLI：
-
-~~~powershell
-dotnet run --project src/LlrpCli/LlrpCli.csproj -- --help
-~~~
-
-LlrpCli 提供交互式 Live Shell、一次性盘存和 Tag Access、设置工作流，以及离线 Encode/Decode/Inspect 工具。
+V3 的读写器 CLI 是 Rust 实现的 [`llrp` Reader Console](docs/guides/reader-console.md)。预览包支持 Windows x64，已内置 .NET Host。
 
 以交互 Live 模式运行虚拟 Reader：
 
@@ -192,7 +185,7 @@ LlrpCli 提供交互式 Live Shell、一次性盘存和 Tag Access、设置工�
 dotnet run --project src/LlrpVirtualDevice.Cli/LlrpVirtualDevice.Cli.csproj -- live --config src/LlrpDevice.Virtual/config/virtual-device.example.json
 ~~~
 
-虚拟设备 CLI 负责托管 Reader 端点，不会自己生成客户端请求。应使用 LlrpSdk、LlrpCli 或其他 LLRP 客户端连接并驱动它。
+虚拟设备 CLI 负责托管 Reader 端点，不会自己生成客户端请求。应使用 Reader Console、LlrpSdk 或其他 LLRP 客户端连接并驱动它。
 
 ## 仓库结构
 
@@ -204,7 +197,8 @@ src/
   LlrpSdk.Extensions.Impinj/       Impinj SDK 扩展
   LlrpSdk.Extensions.Zebra/        Zebra SDK 扩展
   LlrpSdk.Extensions.Seuic/        Seuic Profile/默认值扩展
-  LlrpCli/                         客户端 CLI
+  LlrpCli.Tui/                     Rust 读写器 CLI
+  LlrpCli.Host/                    读写器 CLI 的内部 .NET Host
 
   LlrpDevice.Abstractions/         版本中立设备合同
   LlrpDevice.Server/               通用设备端 LLRP Server
@@ -241,7 +235,6 @@ dotnet test tests/LlrpSdk.Hardware.Tests/LlrpSdk.Hardware.Tests.csproj
 - [SDK API 指南](docs/guides/sdk-api-guide.md)
 - [V3 公共 API 设计审查](docs/guides/v3-public-api.md)及[完整声明索引](docs/guides/v3-public-api-reference.md)（开发分支，非已发布版本）
 
-- [客户端 CLI 指南](docs/guides/cli-user-guide.md)
 - [Virtual Device SDK 与 CLI](docs/guides/virtual-device-cli.md)
 - [架构总览](docs/architecture/overview.zh.md)
 - [协议扩展指南](docs/architecture/protocol-extension-guide.zh.md)
