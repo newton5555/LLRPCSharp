@@ -30,4 +30,4 @@ python -m http.server 8765 --directory docs-site
 
 ## 发布注意
 
-`v3/` 作为独立子树发布，不要覆盖 `docs-site/` 根的 V2 页面；稳定版发布前保留草稿定位，并把 `next/v3` 文档链接与预览下载链接换成正式版本。
+当前 `index.html` 已按 `3.0.0` 稳定快照钉到 `dotnet add package LlrpSdk --version 3.0.0`、`blob/v3.0.0/...` 文档链接与 `releases/tag/v3.0.0` / `LlrpTui-v3.0.0-win-x64.zip` 下载链接；在 `v3.0.0` tag 与 NuGet 包真正发布前不要对外发布本页面。`v3/` 作为独立子树发布，不要覆盖 `docs-site/` 根的 V2 页面。

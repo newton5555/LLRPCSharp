@@ -16,5 +16,5 @@ the architecture and protocol reference sections.
 
 - [Check platforms, protocols and tested reader firmware](compatibility.md)
 
-- [Release notes and package scope](../releases/v3.0.0-preview.1.md)
+- [Release notes and package scope](../releases/v3.0.0.md)
 - [WinForms SDK Demo](../../samples/LlrpSdk.Demo.WinForms/README.md)

@@ -6,9 +6,9 @@
 ![LLRP](https://img.shields.io/badge/LLRP-1.0.1%20%7C%201.1%20%7C%202.0-2563eb?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)
 
-[V3 documentation](docs/README.md) · [Available preview](docs/releases/v3.0.0-preview.1.md) · [V2 documentation site](https://newton5555.github.io/LLRPCSharp/)
+[V3 documentation](docs/README.md) · [V3 release notes](docs/releases/v3.0.0.md) · [V2 documentation site](https://newton5555.github.io/LLRPCSharp/)
 
-V3 targets .NET 10 and introduces breaking changes. **3.0.0-preview.1** is the available V3 release; the stable line is still V2.
+V3 targets .NET 10 and introduces breaking changes. **3.0.0** is the current V3 release.
 
 LLRPCSharp is a modern .NET toolkit for building applications that communicate with RFID readers over LLRP. Its main product is **LlrpSdk**, a managed reader API for connection lifecycle, capability discovery, settings, inventory, tag reports, and standard C1G2 Tag Access.
 
@@ -21,7 +21,7 @@ The repository also contains the lower-level protocol stack, optional vendor ext
 | Build an application that controls a physical LLRP reader | **LlrpSdk** |
 | Enable typed Impinj or Zebra features | **LlrpSdk.Extensions.Impinj** or **LlrpSdk.Extensions.Zebra** |
 | Send exact messages, inspect frames, or work with generated protocol types | **LlrpNet.Core** and **LlrpNet.Protocol** |
-| Operate a reader from a terminal, monitor inventory, or inspect frames | [Reader CLI (`llrp`, Windows x64 preview)](docs/guides/reader-console.md) |
+| Operate a reader from a terminal, monitor inventory, or inspect frames | [Reader CLI (`llrp`, Windows x64)](docs/guides/reader-console.md) |
 | Try a graphical SDK example from source | [WinForms Demo](samples/LlrpSdk.Demo.WinForms/README.md) |
 | Host a deterministic reader endpoint for tests or UI development | **LlrpDevice.Virtual.Hosting** |
 | Run that virtual endpoint as a standalone process | **LlrpVirtualDevice.Cli** |
@@ -69,7 +69,7 @@ Requirements:
 Install the core package:
 
 ~~~powershell
-dotnet add package LlrpSdk --version 3.0.0-preview.1
+dotnet add package LlrpSdk --version 3.0.0
 ~~~
 
 Connect, start inventory, read one report, and stop:
@@ -120,7 +120,7 @@ Use **QueryConfigurationAsync** for current reader configuration, or **QuerySett
 ### Impinj extension
 
 ~~~powershell
-dotnet add package LlrpSdk.Extensions.Impinj --version 3.0.0-preview.1
+dotnet add package LlrpSdk.Extensions.Impinj --version 3.0.0
 ~~~
 
 ~~~csharp
@@ -182,7 +182,7 @@ Generated protocol files are committed build assets, but their source of truth i
 
 ## Command-line tools
 
-The V3 reader CLI is the Rust-based [`llrp` Reader Console](docs/guides/reader-console.md). The preview package supports Windows x64 and includes its .NET Host.
+The V3 reader CLI is the Rust-based [`llrp` Reader Console](docs/guides/reader-console.md). The package supports Windows x64 and includes its .NET Host.
 
 Run a virtual reader in interactive live mode:
 

@@ -4,7 +4,7 @@ Reader Console is the Rust-based reader command-line interface for LLRPCSharp V3
 
 ## Start the console
 
-Download the **LlrpTui-v3.0.0-preview.1-win-x64.zip** asset from the [V3 preview release](https://github.com/newton5555/LLRPCSharp/releases/tag/v3.0.0-preview.1). Extract the whole archive; keep the host directory next to llrp.exe. The self-contained package does not require a separate .NET installation.
+Download the **LlrpTui-v3.0.0-win-x64.zip** asset from the [V3 release](https://github.com/newton5555/LLRPCSharp/releases/tag/v3.0.0). Extract the whole archive; keep the host directory next to llrp.exe. The self-contained package does not require a separate .NET installation.
 
 ~~~powershell
 .\llrp.exe --sim

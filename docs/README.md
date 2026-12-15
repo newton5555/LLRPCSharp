@@ -9,13 +9,13 @@ the project.
 
 ## Use The Project
 
-Start with the [V3 quick start](../README.md#quick-start) or the [compatibility matrix](guides/compatibility.md). Installation examples use the available prerelease; stable V3 has not been published.
+Start with the [V3 quick start](../README.md#quick-start) or the [compatibility matrix](guides/compatibility.md). Installation examples use the current V3 release.
 
 - [V3 public API design review](guides/v3-public-api.md) and [declaration index](guides/v3-public-api-reference.md).
 
 - [SDK API Guide](guides/sdk-api-guide.md): managed `LlrpReader`, settings,
   inventory, and tag reports.
-- [Reader CLI (`llrp`)](guides/reader-console.md): Windows x64 preview, live inventory, and diagnostics.
+- [Reader CLI (`llrp`)](guides/reader-console.md): Windows x64, live inventory, and diagnostics.
 - [WinForms SDK Demo](../samples/LlrpSdk.Demo.WinForms/README.md): source sample, inventory profiles and safe replacement.
 - [Current Status](status.md): what is implemented and what is not.
 
@@ -40,7 +40,7 @@ Start with the [V3 quick start](../README.md#quick-start) or the [compatibility 
 
 ## Releases
 
-- [v3.0.0 release notes (draft)](releases/v3.0.0.md) and [stable release checklist](releases/v3.0.0-checklist.md)
+- [v3.0.0 release notes](releases/v3.0.0.md) and [stable release checklist](releases/v3.0.0-checklist.md)
 - [v3.0.0-preview.1 Release Notes](releases/v3.0.0-preview.1.md)
 - [v2.0.5 Release Notes](releases/v2.0.5.md)
 - [v2.0.4 Release Notes](releases/v2.0.4.md)

@@ -6,9 +6,9 @@
 ![LLRP](https://img.shields.io/badge/LLRP-1.0.1%20%7C%201.1%20%7C%202.0-2563eb?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)
 
-[V3 文档](docs/README.md) · [可用预览版](docs/releases/v3.0.0-preview.1.md) · [V2 文档站](https://newton5555.github.io/LLRPCSharp/)
+[V3 文档](docs/README.md) · [V3 发布说明](docs/releases/v3.0.0.md) · [V2 文档站](https://newton5555.github.io/LLRPCSharp/)
 
-V3 面向 .NET 10，包含不兼容变更。**3.0.0-preview.1** 是目前可用的 V3 版本，稳定版仍为 V2。
+V3 面向 .NET 10，包含不兼容变更。**3.0.0** 是当前 V3 正式版本。
 
 LLRPCSharp 是一套面向现代 .NET 的 LLRP RFID 读写器开发工具。它的主产品是 **LlrpSdk**：一个管理连接生命周期、能力发现、设置、盘存、标签报告和标准 C1G2 Tag Access 的托管 Reader API。
 
@@ -21,7 +21,7 @@ LLRPCSharp 是一套面向现代 .NET 的 LLRP RFID 读写器开发工具。它�
 | 构建控制真实 LLRP 读写器的应用 | **LlrpSdk** |
 | 启用强类型 Impinj 或 Zebra 能力 | **LlrpSdk.Extensions.Impinj** 或 **LlrpSdk.Extensions.Zebra** |
 | 发送精确报文、检查帧或直接使用生成协议类型 | **LlrpNet.Core** 和 **LlrpNet.Protocol** |
-| 用终端操作读写器、查看盘点结果或诊断报文 | [读写器 CLI（`llrp`，Windows x64 预览）](docs/guides/reader-console.md) |
+| 用终端操作读写器、查看盘点结果或诊断报文 | [读写器 CLI（`llrp`，Windows x64）](docs/guides/reader-console.md) |
 | 从源码了解 GUI 设置、寻卡流程 | [WinForms Demo](samples/LlrpSdk.Demo.WinForms/README.md) |
 | 为测试或 UI 开发托管一个确定性的 Reader 端点 | **LlrpDevice.Virtual.Hosting** |
 | 以独立进程运行该虚拟端点 | **LlrpVirtualDevice.Cli** |
@@ -66,7 +66,7 @@ API 可直接重新协调保留资源。默认 `PreserveForeign` 保留外部资
 安装核心包：
 
 ~~~powershell
-dotnet add package LlrpSdk --version 3.0.0-preview.1
+dotnet add package LlrpSdk --version 3.0.0
 ~~~
 
 连接、启动盘存、读取一条报告并停止：
@@ -117,7 +117,7 @@ await using InventorySession inventory = await reader.StartPreparedInventoryAsyn
 ### Impinj 扩展
 
 ~~~powershell
-dotnet add package LlrpSdk.Extensions.Impinj --version 3.0.0-preview.1
+dotnet add package LlrpSdk.Extensions.Impinj --version 3.0.0
 ~~~
 
 ~~~csharp
@@ -179,7 +179,7 @@ await using LlrpReader reader = LlrpReader
 
 ## 命令行工具
 
-V3 的读写器 CLI 是 Rust 实现的 [`llrp` Reader Console](docs/guides/reader-console.md)。预览包支持 Windows x64，已内置 .NET Host。
+V3 的读写器 CLI 是 Rust 实现的 [`llrp` Reader Console](docs/guides/reader-console.md)。该包支持 Windows x64，已内置 .NET Host。
 
 以交互 Live 模式运行虚拟 Reader：
 
