@@ -1,17 +1,33 @@
-# LLRPCSharp Docs Site (Static Bundle)
+# LLRPCSharp V3 站点（静态草稿）
 
-无外部 CDN 依赖的纯静态站点文件，可直接覆盖到仓库的 `docs-site/v3/`（或作为主站首页覆盖 `docs-site/`）。
+无外部 CDN 依赖的纯静态站点，可直接覆盖到仓库的 `docs-site/v3/`。本地预览：
+
+```powershell
+python -m http.server 8765 --directory docs-site
+```
+
+打开 `http://127.0.0.1:8765/v3/`（英文模式加 `?lang=en`，或访问 `en/index.html`）。
 
 ## 目录说明
 
-- `index.html`：站点主页面（含中英文切换、SDK / CLI 双 Tab 与 C# 示例）
-- `styles.css`：已编译压缩的本地样式表（无 Tailwind CDN / Google Fonts 外部请求）
-- `app.js`：交互与语法高亮脚本
-- `assets/`：图片素材目录
+- `index.html`：主页面（中英切换、SDK / CLI Tab、快速上手、兼容性与 LTK.NET 替代、文档与 FAQ）
+- `styles.css`：本地样式表（已编译 Tailwind 工具类 + 末尾的页面新增组件样式）
+- `app.js`：交互、语法高亮、中英词条（`i18n` 字典）与代码 Tab 的示例输出
+- `assets/hero-showcase.png`：首屏主视觉（当前取自 `docs/images/tui-q30/result-status.png`）
+- `assets/cli-dashboard.png`：CLI 区截图（当前取自 `docs/images/tui-q30/dashboard-tags.png`）
+- `en/index.html`：跳转到 `index.html?lang=en`
 
-## 替换占位图片（建议 1280 × 800）
+## 替换图片
 
-1. 将主视觉截图放到 `assets/hero-showcase.png`，替换 `index.html` 中主视觉占位框内的占位容器为：
-   `<img src="./assets/hero-showcase.png" alt="LLRPCSharp Showcase" class="w-full h-full object-cover rounded-xl">`
-2. 将 Rust CLI 截图放到 `assets/cli-dashboard.png`，替换 `index.html` 中 CLI 占位框内的占位容器为：
-   `<img src="./assets/cli-dashboard.png" alt="llrp.exe Dashboard" class="w-full h-full object-cover rounded-xl">`
+直接覆盖同名文件即可（建议 16:10、1280 × 800 左右）：
+
+- `assets/hero-showcase.png`：SDK 盘点 / 状态界面
+- `assets/cli-dashboard.png`：llrp.exe F2 Dashboard 或 `/diagnostics` 界面
+
+## 修改文案
+
+中英文案都在 `app.js` 的 `i18n` 对象里，`index.html` 通过 `data-i18n` / `data-i18n-alt` / `data-i18n-aria` 取词。新增 Tailwind 工具类需重新编译 `styles.css`，或把新组件样式追加到 `styles.css` 末尾。
+
+## 发布注意
+
+`v3/` 作为独立子树发布，不要覆盖 `docs-site/` 根的 V2 页面；稳定版发布前保留草稿定位，并把 `next/v3` 文档链接与预览下载链接换成正式版本。

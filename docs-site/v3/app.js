@@ -1,6 +1,11 @@
 (function () {
+      const query = new URLSearchParams(window.location.search);
+      let savedLang = null;
+      try { savedLang = window.localStorage.getItem('llrpDocsLang'); } catch (e) {}
+      const requestedLang = (query.get('lang') || savedLang || 'zh').toLowerCase();
+
       const state = {
-        lang: 'zh',
+        lang: requestedLang.startsWith('en') ? 'en' : 'zh',
         mainTab: 'sdk',
         sdkCode: 'inventory'
       };
@@ -96,54 +101,156 @@ await reader.ConnectAsync();`
 
       const i18n = {
         zh: {
-          'nav.docs': '文档', 'nav.releases': '下载',
+          'meta.description': 'LLRPCSharp：面向 .NET 10 的 RFID LLRP SDK 与现场调试终端，支持 LLRP 1.0.1 / 1.1 / 2.0。',
+          'nav.docs': '文档', 'nav.releases': '下载', 'nav.aria': '主导航',
           'hero.title': 'LLRPCSharp <span class="text-slate-500 font-medium">/</span> <span class="text-cyan-300">.NET RFID 通信库</span>',
-          'hero.desc': '用 C# 连接读写器、盘点、改配置、读写标签，附带开箱即用的现场调试终端。',
-          'hero.ctaStart': '快速开始', 'hero.ctaDl': '下载发布包',
-          'ph.heroTitle': '主视觉图片占位', 'ph.heroDesc': '可替换为实机盘点界面、WinForms 截图或架构示意图',
-          'ph.cliTitle': 'Rust CLI 界面截图占位', 'ph.cliDesc': '建议放 F2 盘点仪表盘（跟踪至多 10,000 EPC）或 /diagnostics 报文解码界面的高清截图',
-          'tabs.sdk': 'LlrpSdk（.NET SDK）', 'tabs.cli': 'llrp.exe（读写器 CLI）',
+          'hero.desc': '用 C# 连接读写器、盘点、改配置、读写标签；覆盖 LLRP 1.0.1 / 1.1 / 2.0，附带可离线演练的 Rust 现场终端和虚拟读写器。',
+          'hero.badgeDevices': 'R420 / FX9600 实测',
+          'hero.ctaStart': '快速开始', 'hero.ctaDl': '下载发布包', 'hero.ctaCli': '无硬件？试 CLI',
+          'hero.alt': 'LLRPCSharp SDK 盘点状态界面',
+          'qs.title': '5 分钟跑通第一次盘点',
+          'qs.desc': '三步拿到第一张标签报告；没有硬件也可以先用模拟模式体验完整终端。',
+          'qs.s1': '安装 SDK', 'qs.p1': '.NET 10 项目直接引用，没有额外原生依赖。',
+          'qs.s2': '连接并开始盘点', 'qs.p2': '用 InventorySettings 描述天线、时长和上报方式，SDK 负责生成并托管 ROSpec / AccessSpec。',
+          'qs.s2link': '查看完整 C# 代码',
+          'qs.s3': '读取标签报告', 'qs.p3': 'TagReport 带 EPC、天线、RSSI、时间戳等字段，可直接接入业务。',
+          'qs.simDesc': '没有读写器也能试：模拟模式内置虚拟标签，F2 打开 Dashboard，/diagnostics 查看抓包与帧解码。',
+          'qs.simBtn': '看 CLI 界面',
+          'tabs.sdk': 'LlrpSdk（.NET SDK）', 'tabs.cli': 'llrp.exe（读写器 CLI）', 'tabs.aria': '产品切换',
           'sdk.desc': '面向现代 .NET 的托管 RFID 读写器 API，封装连接生命周期、能力发现、配置意图、流式盘存与标准 C1G2 标签访问。',
           'sdk.cap1': '连接 / Keepalive', 'sdk.cap2': '流式盘存', 'sdk.cap3': 'C1G2 读写/锁/灭活', 'sdk.cap4': 'GPI / 天线事件',
-          'sdk.f1': 'LlrpReader 统一封装连接、Keepalive、流式盘存与 C1G2 标签操作；LLRP 1.0.1 / 1.1 / 2.0 差异收敛在适配器后，业务不碰版本生成类型。',
-          'sdk.f2': '托管模式默认保留外部任务（PreserveForeign）且重连不重放写操作；专家模式可通过 RoSpecs、AccessSpecs 与 Protocol 直发协议。',
-          'sdk.f3': '可选安装 Impinj / Zebra 扩展包，仅在设备身份匹配时自动激活并注入强类型设置与报告字段，核心 SDK 保持无厂商耦合。',
-          'sdk.f4': '底层由 LlrpNet.Core 与 LlrpNet.Protocol 驱动，提供 TCP 分帧、事务超时、原始帧观测与完整编解码，可替代传统 LTK.NET。',
+          'sdk.f1t': '多版本统一 API',
+          'sdk.f1': 'LlrpReader 统一封装连接、Keepalive、流式盘存与 C1G2 标签操作；LLRP 1.0.1（42 消息 / 111 参数）到 1.1 / 2.0 的差异收敛在适配器后。',
+          'sdk.f2t': '托管资源安全',
+          'sdk.f2': '托管模式（默认 PreserveForeign）保留外部任务，重连不重放写操作；专家模式可通过 RoSpecs、AccessSpecs 与 Protocol 直发协议。',
+          'sdk.f3t': '厂商扩展可选装',
+          'sdk.f3': 'Impinj（10.58 全量：4 消息 / 104 参数 / 49 枚举）与 Zebra 扩展包按设备身份自动激活，注入强类型设置与报告字段；核心 SDK 保持无厂商耦合。',
+          'sdk.f4t': 'LTK.NET 的现代替代',
+          'sdk.f4': '1.0.1 消息/参数/枚举与官方 LTKNET 同名同数，客户端事务、事件与自定义扩展钩子一一对应；另加 1.1 / 2.0、高层 SDK 与 Rust 终端。',
           'sdk.btnGuide': 'SDK 完整指南', 'sdk.btnApi': 'API 声明',
           'sdk.tInv': '盘点', 'sdk.tCfg': '改配置', 'sdk.tTag': '读标签', 'sdk.tExt': '厂商扩展',
+          'sdk.outLabel': '运行结果',
+          'out.inventory': 'EPC=E28011710000020D056E9D0E  Antenna=1  RSSI=-52 dBm\nReads=1  FirstSeen=04:36:12 UTC',
+          'out.config': 'Applied: Keepalive = Periodic (5000 ms) · GPO 1 = High',
+          'out.tag': 'TID=E28011710000020D056E9D0E...  User[0..2]=3008',
+          'out.vendor': 'Connected · LLRP 1.0.1 · Impinj extension active',
           'cli.title': 'Rust 读写器终端（llrp.exe）',
           'cli.desc': '开箱即用的现场调试终端，内置 .NET Host 无需额外安装环境。解压后保留同级 <code>host/</code> 目录，支持先用 <code>--sim</code> 模拟演练再连真机。',
           'cli.k1': '盘点仪表盘（跟踪至多 10,000 EPC）', 'cli.k2': 'SDK 模式抓包、过滤与帧解码', 'cli.k3': '双语交互界面',
           'cli.btnDl': '下载 Windows x64 ZIP', 'cli.btnGuide': 'CLI 使用手册',
+          'cli.alt': 'llrp.exe F2 Dashboard 标签列表（模拟模式）',
+          'compat.title': '兼容性与 LTK.NET 替代',
+          'compat.desc': '协议面按 LLRP 规范逐项生成，1.0.1 与官方 LTK.NET 同名同数；真机结论只适用于记录过的型号、固件与操作。',
+          'compat.th1': '能力', 'compat.th2': '覆盖情况',
+          'compat.r1': '42 消息 / 111 参数 / 42 枚举 / 14 choice，与官方 LTKNET 逐一对应；Impinj R420、Zebra FX9600 真机只读实测',
+          'compat.r2': 'GET/SET_SUPPORTED_VERSION 协商与虚拟端点互操作；不宣称真机认证',
+          'compat.r3': '10.58 定义全量：4 消息 / 104 参数 / 49 枚举，UseImpinj() 自动激活',
+          'compat.r4': '4 消息 / 74 参数，UseZebra() 按设备身份激活',
+          'compat.r5k': '自定义扩展',
+          'compat.r5': '直接导入 LTK XML 定义生成代码；Codec Registry 注册自定义消息/参数',
+          'compat.mTitle': '为什么可以替代 LTK.NET',
+          'compat.m1': '1.0.1 协议面与官方 LTKNET 逐项同名同数（42 消息 / 111 参数 / 42 枚举 / 14 choice）',
+          'compat.m2': 'LLRPClient 的事务、事件、原始帧与自定义消息/参数钩子都有对应实现',
+          'compat.m3': '多出 1.1 / 2.0、托管式高层 SDK、Rust 现场终端与虚拟读写器',
+          'compat.m4': 'MIT 许可，.NET 10；SDK、CLI 与虚拟设备同仓开源',
+          'compat.note': '真机证据仅针对上表记录过的型号、固件和操作；正式候选仍须完成真机验收。',
+          'compat.linkCompat': '兼容性矩阵', 'compat.linkAcceptance': '真机验收记录',
+          'docs.title': '文档与资源',
+          'docs.desc': '按任务找到对应的指南、示例与验收记录。',
+          'docs.sdkTitle': 'SDK 完整指南', 'docs.sdkDesc': '连接、配置、盘点与标签操作的中文教程与示例。',
+          'docs.apiTitle': 'V3 公开 API 声明', 'docs.apiDesc': 'V3 公开类型与成员的完整声明索引。',
+          'docs.cliTitle': 'CLI 使用手册', 'docs.cliDesc': 'llrp.exe 的连接、命令、Dashboard 与诊断用法。',
           'more.vTitle': '虚拟读写器', 'more.vDesc': '无硬件联调与自动化测试，支持进程内托管与命令行启动。',
           'more.dDesc': 'Windows 桌面参考源码，演示参数盘点与任务冲突保护。',
-          'more.cTitle': '兼容性与实机记录', 'more.cDesc': 'Impinj R420、Zebra FX9600 只读实机证据，以及 LLRP 1.1 / 2.0 虚拟验证范围。',
+          'more.cTitle': '兼容性矩阵', 'more.cDesc': '支持版本、协议能力与真机验收范围。',
+          'faq.title': '常见问题',
+          'faq.q1': '没有硬件能先试吗？',
+          'faq.a1': '能。运行 <code>.\\llrp.exe --sim</code> 打开内置模拟读写器，用 F2 Dashboard 看盘点、<code>/diagnostics</code> 看帧解码；SDK 测试可直接用虚拟读写器 LlrpDevice.Virtual。',
+          'faq.q2': '支持哪些读写器和协议版本？',
+          'faq.a2': 'LLRP 1.0.1 / 1.1 / 2.0。1.0.1 在 Impinj R420 与 Zebra FX9600 上有只读真机证据；1.1 / 2.0 目前经虚拟端点互操作验证。',
+          'faq.q3': '和 LTK.NET 是什么关系？',
+          'faq.a3': '可替代官方 LTK.NET：1.0.1 消息/参数/枚举同名同数，Impinj 10.58 扩展全量生成，客户端事务、事件与自定义扩展钩子都有对应；另加 1.1 / 2.0、高层 SDK 和现场终端。',
+          'faq.q4': '能做哪些标签操作？',
+          'faq.a4': '标准 C1G2 读 / 写（EPC 与存储器）/ 锁 / 灭活 / 块擦除，以及批量序列；同时支持配置查询/应用与 ROSpec / AccessSpec 托管。',
+          'faq.q5': '许可证是什么？',
+          'faq.a5': 'MIT。SDK、CLI 与虚拟设备同仓开源。',
           'footer.docs': '文档源码', 'footer.releases': '发布页', 'common.copy': '复制',
           'meta.sdk': 'NuGet · LlrpSdk', 'meta.cli': 'Windows x64 · host/ bundled'
         },
         en: {
-          'nav.docs': 'Docs', 'nav.releases': 'Downloads',
+          'meta.description': 'LLRPCSharp: a .NET 10 RFID LLRP SDK and field console for LLRP 1.0.1 / 1.1 / 2.0.',
+          'nav.docs': 'Docs', 'nav.releases': 'Downloads', 'nav.aria': 'Main navigation',
           'hero.title': 'LLRPCSharp <span class="text-slate-500 font-medium">/</span> <span class="text-cyan-300">.NET RFID Library</span>',
-          'hero.desc': 'Connect, configure, run inventory, and access RFID tags from C#, paired with a self-contained field console.',
-          'hero.ctaStart': 'Quick Start', 'hero.ctaDl': 'Releases',
-          'ph.heroTitle': 'Hero Visual Placeholder', 'ph.heroDesc': 'Suggested: live inventory screenshot, WinForms UI, or architecture graphic',
-          'ph.cliTitle': 'Rust CLI Screenshot Placeholder', 'ph.cliDesc': 'Suggested: F2 live dashboard or /diagnostics decoded frame view',
-          'tabs.sdk': 'LlrpSdk (.NET SDK)', 'tabs.cli': 'llrp.exe (Reader CLI)',
+          'hero.desc': 'Connect, configure, run inventory, and access tags from C# across LLRP 1.0.1 / 1.1 / 2.0 — with a self-contained Rust field console and virtual readers you can run without hardware.',
+          'hero.badgeDevices': 'R420 / FX9600 tested',
+          'hero.ctaStart': 'Quick Start', 'hero.ctaDl': 'Releases', 'hero.ctaCli': 'Try CLI without hardware',
+          'hero.alt': 'LLRPCSharp SDK inventory status screen',
+          'qs.title': 'Run your first inventory in 5 minutes',
+          'qs.desc': 'Three steps to your first tag report — and a full simulated console you can try without hardware.',
+          'qs.s1': 'Install the SDK', 'qs.p1': 'Reference it from any .NET 10 project; no native dependencies.',
+          'qs.s2': 'Connect and start inventory', 'qs.p2': 'Describe antennas, duration and report mode with InventorySettings; the SDK builds and owns the ROSpec / AccessSpec.',
+          'qs.s2link': 'See the full C# example',
+          'qs.s3': 'Read tag reports', 'qs.p3': 'TagReport carries EPC, antenna, RSSI and timestamps, ready for your application.',
+          'qs.simDesc': 'No reader? Simulation mode ships virtual tags. Press F2 for the Dashboard, or open /diagnostics for captures and frame decoding.',
+          'qs.simBtn': 'View the CLI',
+          'tabs.sdk': 'LlrpSdk (.NET SDK)', 'tabs.cli': 'llrp.exe (Reader CLI)', 'tabs.aria': 'Product switch',
           'sdk.desc': 'Managed .NET RFID reader API covering connection lifecycle, capabilities, configuration intent, streamed inventory, and standard C1G2 Tag Access.',
           'sdk.cap1': 'Session / Keepalive', 'sdk.cap2': 'Streamed Inventory', 'sdk.cap3': 'C1G2 Read/Write/Lock/Kill', 'sdk.cap4': 'GPI / Antenna Events',
-          'sdk.f1': 'LlrpReader handles sessions, keepalive, streamed inventory, and C1G2 Tag Access behind version-neutral models for LLRP 1.0.1 / 1.1 / 2.0.',
-          'sdk.f2': 'Managed plane preserves foreign tasks (PreserveForeign) and never replays writes on reconnect; expert plane exposes RoSpecs, AccessSpecs, and Protocol.',
-          'sdk.f3': 'Optional Impinj and Zebra packages activate only on matching reader identity, adding typed settings and report fields without coupling the core SDK.',
-          'sdk.f4': 'Powered by LlrpNet.Core and LlrpNet.Protocol for TCP framing, transactions, frame inspection, and generated wire codecs as a modern LTK.NET replacement.',
+          'sdk.f1t': 'Multi-version API',
+          'sdk.f1': 'LlrpReader wraps sessions, keepalive, streamed inventory and C1G2 Tag Access; LLRP 1.0.1 (42 messages / 111 parameters) through 1.1 / 2.0 are unified behind version adapters.',
+          'sdk.f2t': 'Managed resource safety',
+          'sdk.f2': 'Managed mode preserves foreign tasks (PreserveForeign by default) and never replays writes on reconnect; expert mode reaches RoSpecs, AccessSpecs and Protocol directly.',
+          'sdk.f3t': 'Optional vendor extensions',
+          'sdk.f3': 'Optional Impinj (10.58 full: 4 messages / 104 parameters / 49 enums) and Zebra packages activate on matching reader identity, adding typed settings and report fields without coupling the core SDK.',
+          'sdk.f4t': 'Modern LTK.NET replacement',
+          'sdk.f4': 'LLRP 1.0.1 messages, parameters and enums match the official LTK.NET one-for-one, with matching client transactions, events and custom-extension hooks — plus 1.1 / 2.0, a high-level SDK and a Rust console.',
           'sdk.btnGuide': 'SDK Guide', 'sdk.btnApi': 'API Index',
           'sdk.tInv': 'Inventory', 'sdk.tCfg': 'Config', 'sdk.tTag': 'Read Tag', 'sdk.tExt': 'Extensions',
+          'sdk.outLabel': 'SAMPLE OUTPUT',
+          'out.inventory': 'EPC=E28011710000020D056E9D0E  Antenna=1  RSSI=-52 dBm\nReads=1  FirstSeen=04:36:12 UTC',
+          'out.config': 'Applied: Keepalive = Periodic (5000 ms) · GPO 1 = High',
+          'out.tag': 'TID=E28011710000020D056E9D0E...  User[0..2]=3008',
+          'out.vendor': 'Connected · LLRP 1.0.1 · Impinj extension active',
           'cli.title': 'Rust Reader Console (llrp.exe)',
           'cli.desc': 'Self-contained field console for Windows x64 with a bundled .NET Host. Keep <code>host/</code> next to <code>llrp.exe</code> and start with <code>--sim</code>.',
           'cli.k1': 'Live dashboard (up to 10,000 EPCs)', 'cli.k2': 'SDK wire capture, filter & decode', 'cli.k3': 'ZH / EN UI',
           'cli.btnDl': 'Download Win x64 ZIP', 'cli.btnGuide': 'CLI Guide',
+          'cli.alt': 'llrp.exe F2 Dashboard tag list in simulation mode',
+          'compat.title': 'Compatibility and LTK.NET replacement',
+          'compat.desc': 'Generated item-by-item from the LLRP definitions; 1.0.1 matches the official LTK.NET name-for-name, and hardware results apply only to the recorded models, firmware and operations.',
+          'compat.th1': 'Capability', 'compat.th2': 'Coverage',
+          'compat.r1': '42 messages / 111 parameters / 42 enums / 14 choices matching official LTK.NET; read-only hardware runs on Impinj R420 and Zebra FX9600',
+          'compat.r2': 'GET/SET_SUPPORTED_VERSION negotiation and virtual-endpoint interop; no hardware certification claimed',
+          'compat.r3': 'Full 10.58 definitions: 4 messages / 104 parameters / 49 enums, activated by UseImpinj()',
+          'compat.r4': '4 messages / 74 parameters, activated by UseZebra() on matching devices',
+          'compat.r5k': 'Custom extensions',
+          'compat.r5': 'Generate code directly from LTK XML definitions; register custom messages/parameters in the Codec Registry',
+          'compat.mTitle': 'Why it replaces LTK.NET',
+          'compat.m1': '1.0.1 protocol surface matches official LTK.NET name-for-name and count-for-count (42 messages / 111 parameters / 42 enums / 14 choices)',
+          'compat.m2': 'LLRPClient transactions, events, raw frames and custom message/parameter hooks all have equivalents',
+          'compat.m3': 'Adds 1.1 / 2.0, a managed high-level SDK, a Rust field console and virtual readers',
+          'compat.m4': 'MIT licensed on .NET 10; SDK, CLI and virtual device live in one open-source repo',
+          'compat.note': 'Hardware evidence covers only the models, firmware and operations recorded above; the stable candidate still requires hardware acceptance.',
+          'compat.linkCompat': 'Compatibility matrix', 'compat.linkAcceptance': 'Hardware acceptance record',
+          'docs.title': 'Documentation and resources',
+          'docs.desc': 'Find the guide, sample or acceptance record for your task.',
+          'docs.sdkTitle': 'SDK guide', 'docs.sdkDesc': 'Guided tutorial and examples for connecting, configuration, inventory and Tag Access.',
+          'docs.apiTitle': 'V3 public API reference', 'docs.apiDesc': 'Complete declaration index of V3 public types and members.',
+          'docs.cliTitle': 'CLI guide', 'docs.cliDesc': 'Using llrp.exe: connections, commands, Dashboard and diagnostics.',
           'more.vTitle': 'Virtual Reader', 'more.vDesc': 'Deterministic in-process and CLI virtual reader for testing without hardware.',
           'more.dDesc': 'Windows desktop reference sample with finite inventory and task protection.',
-          'more.cTitle': 'Compatibility & Evidence', 'more.cDesc': 'Impinj R420 & Zebra FX9600 read-only evidence plus LLRP 1.1 / 2.0 virtual scope.',
+          'more.cTitle': 'Compatibility matrix', 'more.cDesc': 'Supported versions, protocol coverage and hardware acceptance scope.',
+          'faq.title': 'FAQ',
+          'faq.q1': 'Can I try it without hardware?',
+          'faq.a1': 'Yes. Run <code>.\\llrp.exe --sim</code> for the built-in simulated reader, press F2 for the Dashboard and open <code>/diagnostics</code> for frame decoding. SDK tests can use the virtual reader in LlrpDevice.Virtual.',
+          'faq.q2': 'Which readers and protocol versions are supported?',
+          'faq.a2': 'LLRP 1.0.1 / 1.1 / 2.0. Version 1.0.1 has read-only hardware evidence on Impinj R420 and Zebra FX9600; 1.1 / 2.0 are verified through virtual-endpoint interoperability.',
+          'faq.q3': 'How does it relate to LTK.NET?',
+          'faq.a3': 'It replaces the official LTK.NET: 1.0.1 messages, parameters and enums match name-for-name, Impinj 10.58 extensions are fully generated, and client transactions, events and custom-extension hooks have equivalents — plus 1.1 / 2.0, a high-level SDK and a field console.',
+          'faq.q4': 'Which tag operations are supported?',
+          'faq.a4': 'Standard C1G2 read / write (EPC and memory banks) / lock / kill / block erase, plus sequences — alongside configuration query/apply and ROSpec / AccessSpec management.',
+          'faq.q5': 'What is the license?',
+          'faq.a5': 'MIT. The SDK, CLI and virtual device are in one open-source repository.',
           'footer.docs': 'Docs Source', 'footer.releases': 'Releases', 'common.copy': 'Copy',
           'meta.sdk': 'NuGet · LlrpSdk', 'meta.cli': 'Windows x64 · host/ bundled'
         }
@@ -213,6 +320,12 @@ await reader.ConnectAsync();`
         updateTabMeta();
       }
 
+      function updateCodeOutput() {
+        const dict = i18n[state.lang];
+        const output = document.getElementById('sdkCodeOutput');
+        if (output) output.textContent = dict['out.' + state.sdkCode] || '';
+      }
+
       function renderSdkCode() {
         const raw = sdkSnippets[state.sdkCode];
         const el = document.getElementById('sdkCodeEl');
@@ -228,22 +341,41 @@ await reader.ConnectAsync();`
         document.querySelectorAll('[data-sdk-code]').forEach(btn => {
           btn.setAttribute('aria-selected', btn.dataset.sdkCode === state.sdkCode ? 'true' : 'false');
         });
+        updateCodeOutput();
       }
 
       function renderLang() {
+        const dict = i18n[state.lang];
         document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
         document.title = state.lang === 'zh' ? 'LLRPCSharp — .NET 10 RFID LLRP 通信库' : 'LLRPCSharp — .NET 10 RFID LLRP Library';
+        const meta = document.querySelector('meta[name="description"]');
+        if (meta && dict['meta.description']) meta.setAttribute('content', dict['meta.description']);
         document.getElementById('langLabel').textContent = state.lang === 'zh' ? 'English' : '中文';
-        const dict = i18n[state.lang];
         document.querySelectorAll('[data-i18n]').forEach(el => {
           const k = el.getAttribute('data-i18n');
           if (dict[k] !== undefined) el.innerHTML = dict[k];
         });
+        document.querySelectorAll('[data-i18n-alt]').forEach(el => {
+          const k = el.getAttribute('data-i18n-alt');
+          if (dict[k] !== undefined) el.setAttribute('alt', dict[k]);
+        });
+        document.querySelectorAll('[data-i18n-aria]').forEach(el => {
+          const k = el.getAttribute('data-i18n-aria');
+          if (dict[k] !== undefined) el.setAttribute('aria-label', dict[k]);
+        });
         updateTabMeta();
+        updateCodeOutput();
       }
 
       document.getElementById('langBtn').addEventListener('click', () => {
         state.lang = state.lang === 'zh' ? 'en' : 'zh';
+        try { window.localStorage.setItem('llrpDocsLang', state.lang); } catch (e) {}
+        try {
+          const url = new URL(window.location.href);
+          if (state.lang === 'en') url.searchParams.set('lang', 'en');
+          else url.searchParams.delete('lang');
+          window.history.replaceState(null, '', url.toString());
+        } catch (e) {}
         renderLang();
       });
 
@@ -268,6 +400,12 @@ await reader.ConnectAsync();`
       document.getElementById('copyInstallBtn').addEventListener('click', function () {
         copyText(document.getElementById('installCmd').textContent, this);
       });
+      const quickCopy = document.getElementById('copyQuickInstallBtn');
+      if (quickCopy) {
+        quickCopy.addEventListener('click', function () {
+          copyText(document.getElementById('installCmd').textContent, this);
+        });
+      }
       document.getElementById('copySdkCodeBtn').addEventListener('click', function () {
         copyText(document.getElementById('sdkCodeEl').dataset.raw, this);
       });
