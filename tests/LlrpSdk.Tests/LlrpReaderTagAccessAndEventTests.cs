@@ -3061,6 +3061,59 @@ public sealed class LlrpReaderTagAccessAndEventTests
             static frame => LlrpMessageHeader.Decode(frame).MessageType is V101.ADD_ROSPEC.MessageType or V101.ADD_ACCESSSPEC.MessageType);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TagAccess_EnablesTemporaryAccessSpecBeforeStartingInventory(bool stoppedManagedInventory)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        var resources = ConfigureManagementSuccessResponses(transport);
+        var responder = transport.OnSendAsync!;
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        if (stoppedManagedInventory)
+        {
+            await reader.StartAsync(new InventorySettings(), timeout.Token);
+            await reader.StopInventoryAsync(timeout.Token);
+        }
+        int before = transport.SentFrames.Count;
+        uint? temporaryId = null;
+        transport.OnSendAsync = async (frame, token) =>
+        {
+            var message = Registry.DecodeMessage(frame.Span);
+            await responder(frame, token);
+            if (message is V101.ADD_ACCESSSPEC add)
+            {
+                temporaryId = add.AccessSpec.AccessSpecID;
+            }
+            if (message is V101.ENABLE_ACCESSSPEC && temporaryId is uint accessSpecId)
+            {
+                transport.EnqueueFrame(Registry.EncodeMessage(LlrpProtocolVersion.Version101,
+                    new V101.RO_ACCESS_REPORT(1910,
+                        [CreateTagReportData(accessSpecId, new C1G2ReadOpSpecResult(C1G2ReadResultType.Success, 1, [0x1234]))], [], [])));
+            }
+        };
+        TagAccessResult result = await reader.ReadTagMemoryAsync(
+            new ReadTagRequest { Selection = MatchAllSelection(), MemoryBank = TagMemoryBank.Tid, WordCount = 1 },
+            timeout: TimeSpan.FromSeconds(2), cancellationToken: timeout.Token);
+        Assert.True(result.Operation.Success);
+        var requests = transport.SentFrames.Skip(before).Select(frame => Registry.DecodeMessage(frame)).ToArray();
+        int enableRo = Array.FindIndex(requests, message => message is V101.ENABLE_ROSPEC);
+        int addAccess = Array.FindIndex(requests, message => message is V101.ADD_ACCESSSPEC);
+        int enableAccess = Array.FindIndex(requests, message => message is V101.ENABLE_ACCESSSPEC);
+        int startRo = Array.FindIndex(requests, message => message is V101.START_ROSPEC);
+        Assert.True(enableRo >= 0 && addAccess > enableRo && enableAccess > addAccess && startRo > enableAccess,
+            $"Tag access ordered ENABLE_ROSPEC={enableRo}, ADD_ACCESSSPEC={addAccess}, ENABLE_ACCESSSPEC={enableAccess}, START_ROSPEC={startRo}");
+        if (stoppedManagedInventory)
+        {
+            Assert.Same(reader.AppliedInventory?.SourceSettings, reader.DesiredSettings?.Inventory);
+            await reader.ClearInventorySettingsAsync(timeout.Token);
+        }
+        Assert.Empty(resources.RoSpecs);
+        Assert.Empty(resources.AccessSpecs);
+    }
+
     private static ScriptedInventoryResources ConfigureManagementSuccessResponses(ScriptedLlrpTransport transport)
     {
         var resources = new ScriptedInventoryResources();

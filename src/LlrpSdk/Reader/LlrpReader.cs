@@ -2384,6 +2384,7 @@ public sealed class LlrpReader : IAsyncDisposable
         ReaderSettings? previousDesired = _state.Desired;
         bool removeInventory = false;
         bool stopInventory = false;
+        bool deferredStart = false;
         bool added = false;
         bool addAttempted = false;
         var suspendedIds = new List<uint>();
@@ -2410,8 +2411,8 @@ public sealed class LlrpReader : IAsyncDisposable
                 }
                 if (runtime == InventoryRuntimeState.Disabled)
                 {
-                    await StartConfirmedSettingsCoreAsync(createSession: false, cancellationToken).ConfigureAwait(false);
                     stopInventory = true;
+                    deferredStart = true;
                 }
                 else if (runtime != InventoryRuntimeState.Running)
                 {
@@ -2426,9 +2427,11 @@ public sealed class LlrpReader : IAsyncDisposable
                     throw new InvalidOperationException("No confirmed idle inventory is available for tag access.");
                 }
                 var temporarySettings = new InventorySettings();
-                await StartManagedInventoryCoreAsync(temporarySettings, cancellationToken).ConfigureAwait(false);
+                await StartManagedInventoryCoreAsync(temporarySettings, cancellationToken,
+                    startAfterDeployment: false).ConfigureAwait(false);
                 lease = AppliedInventory ?? throw new InvalidOperationException("Temporary inventory deployment was not confirmed.");
                 removeInventory = true;
+                deferredStart = true;
             }
 
             if (!ReferenceEquals(AppliedInventory, lease))
@@ -2505,11 +2508,105 @@ public sealed class LlrpReader : IAsyncDisposable
                     completion.TrySetResult(new TagAccessSequenceResult(TagTidProjector.Project(report, accessSpec), results));
                 }
             });
+
+            async Task EnableDeferredTagAccessInventoryAsync()
+            {
+                InventoryDeployment currentLease = lease!;
+                ResourceCoordinator.ConfirmedDeployment? confirmed = _resources.Confirmed;
+                if (!ReferenceEquals(confirmed?.Identity, currentLease))
+                {
+                    throw new InvalidOperationException("No matching confirmed inventory definition.");
+                }
+                InventoryStartTriggerType startTrigger = confirmed!.Graph.StartTrigger;
+                bool explicitStart = startTrigger == InventoryStartTriggerType.None;
+                PendingInventoryStart? pending = null;
+                try
+                {
+                    lock (_inventory.DeliveryGate)
+                    {
+                        if (!ReferenceEquals(AppliedInventory, currentLease))
+                        {
+                            throw new InvalidOperationException("Inventory authority changed before starting tag access inventory.");
+                        }
+                        pending = new PendingInventoryStart(currentLease.RoSpecId);
+                        _pendingInventoryStart = pending;
+                        _state.SetOperation(ReaderOperationState.Starting);
+                        _state.MarkObservationStale();
+                        if (!currentLease.IsCallerAuthored)
+                        {
+                            _state.SetResourceMode(ReaderResourceMode.HighLevelRunning);
+                        }
+                    }
+                    try
+                    {
+                        await _resources.EnableAsync(currentLease.RoSpecId, currentLease.AccessSpecIds, explicitStart,
+                            beforeStart: currentLease.IsCallerAuthored
+                                ? () => _state.SetResourceMode(ReaderResourceMode.HighLevelRunning)
+                                : null,
+                            deployment: null, cancellationToken,
+                            beforeStartAsync: async token =>
+                            {
+                                addAttempted = true;
+                                await _accessSpecService.AddCoreAsync(accessSpec, token).ConfigureAwait(false);
+                                added = true;
+                                await _accessSpecService.EnableCoreAsync(accessSpecId, token).ConfigureAwait(false);
+                            }).ConfigureAwait(false);
+                    }
+                    catch (Exception exception) when (
+                        exception is not OperationCanceledException &&
+                        exception is not LlrpSessionDisconnectedException &&
+                        (!IsConnected || ConnectionState != ReaderConnectionState.Ready || _session.ConnectionCompletion.IsCompleted))
+                    {
+                        LlrpSessionTermination termination = await _session.ConnectionCompletion.ConfigureAwait(false);
+                        throw termination.Error ?? new LlrpSessionDisconnectedException(ConnectionId,
+                            "The reader disconnected during temporary tag access.");
+                    }
+                    bool published = false;
+                    lock (_inventory.DeliveryGate)
+                    {
+                        if (ReferenceEquals(AppliedInventory, currentLease) &&
+                            ReferenceEquals(_pendingInventoryStart, pending))
+                        {
+                            PublishStartedInventory(null, currentLease.IsCallerAuthored,
+                                explicitStart ? InventoryRuntimeState.Running : InventoryRuntimeState.Enabled,
+                                executionEnded: false, startTrigger);
+                            _pendingInventoryStart = null;
+                            published = true;
+                        }
+                    }
+                    if (!published)
+                    {
+                        if (!IsConnected || ConnectionState != ReaderConnectionState.Ready ||
+                            _session.ConnectionCompletion.IsCompleted)
+                        {
+                            LlrpSessionTermination termination = await _session.ConnectionCompletion.ConfigureAwait(false);
+                            throw termination.Error ?? new LlrpSessionDisconnectedException(ConnectionId,
+                                "The reader disconnected during temporary tag access.");
+                        }
+                        throw new InvalidOperationException("Resource authority changed during tag access start.");
+                    }
+                }
+                finally
+                {
+                    ClearPendingStart(pending);
+                }
+            }
+
             _state.MarkObservationStale();
-            addAttempted = true;
-            await _accessSpecService.AddCoreAsync(accessSpec, cancellationToken).ConfigureAwait(false);
-            added = true;
-            await _accessSpecService.EnableCoreAsync(accessSpecId, cancellationToken).ConfigureAwait(false);
+            if (deferredStart)
+            {
+                // Some readers, such as Zebra FX9600, only execute AccessSpecs that were
+                // enabled before START_ROSPEC. Install the temporary AccessSpec between the
+                // graph's enable steps and the ROSpec start.
+                await EnableDeferredTagAccessInventoryAsync().ConfigureAwait(false);
+            }
+            else
+            {
+                addAttempted = true;
+                await _accessSpecService.AddCoreAsync(accessSpec, cancellationToken).ConfigureAwait(false);
+                added = true;
+                await _accessSpecService.EnableCoreAsync(accessSpecId, cancellationToken).ConfigureAwait(false);
+            }
             var connectionCompletion = _session.ConnectionCompletion;
             var completed = await Task.WhenAny(completion.Task, connectionCompletion)
                 .WaitAsync(timeout ?? Options.RequestTimeout, cancellationToken).ConfigureAwait(false);
@@ -2570,7 +2667,7 @@ public sealed class LlrpReader : IAsyncDisposable
                         _resources.InvalidateDeployment();
                         ClearDesiredManagedState();
                         _state.Desired = previousDesired;
-                        _state.SetResourceMode(ReaderResourceMode.Idle);
+                        _state.SetRuntime(ReaderOperationState.Idle, ReaderResourceMode.Idle);
                     }
                     else if (stopInventory)
                     {

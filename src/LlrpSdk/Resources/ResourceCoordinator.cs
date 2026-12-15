@@ -229,7 +229,8 @@ internal sealed class ResourceCoordinator(
     }
 
     internal async Task EnableAsync(uint roSpecId, IReadOnlyList<uint> accessSpecIds, bool explicitStart,
-        Action? beforeStart, Deployment? deployment, CancellationToken cancellationToken)
+        Action? beforeStart, Deployment? deployment, CancellationToken cancellationToken,
+        Func<CancellationToken, Task>? beforeStartAsync = null)
     {
         async Task EnableRoAsync()
         {
@@ -247,6 +248,10 @@ internal sealed class ResourceCoordinator(
         foreach (uint accessId in accessSpecIds)
         {
             await accessSpecs.EnableCoreAsync(accessId, cancellationToken).ConfigureAwait(false);
+        }
+        if (beforeStartAsync is not null)
+        {
+            await beforeStartAsync(cancellationToken).ConfigureAwait(false);
         }
         beforeStart?.Invoke();
         if (explicitStart)
