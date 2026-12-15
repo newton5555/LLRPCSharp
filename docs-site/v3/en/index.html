@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Connect and run your first inventory with the SDK, then explore the Rust console, public API, and tested hardware.">
+<title>LLRPCSharp V3 | SDK quick start</title>
+<link rel="icon" href="../../assets/llrpcsharp-icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../v3.css">
+</head>
+<body>
+<header><div class="wrap header-row">
+<a class="brand" href="index.html"><img src="../../assets/llrpcsharp-icon.svg" width="32" height="32" alt="">LLRPCSharp <span>V3</span></a>
+<nav aria-label="Documentation"><a href="#sdk">SDK</a><a href="#api">API</a><a href="#cli">CLI</a><a href="#compat">Compatibility and testing</a></nav>
+<div class="switch"><a href="https://newton5555.github.io/LLRPCSharp/">Stable V2 docs</a><a href="../index.html" hreflang="zh-CN">中文</a></div>
+</div></header>
+<main class="wrap">
+<section class="hero" aria-labelledby="title"><p class="kicker">LLRP / V3 DOCS</p><h1 id="title">Control RFID readers from .NET</h1><p class="lead">Connect and run your first inventory with the SDK, then explore the Rust console, public API, and tested hardware.</p>
+<div class="actions"><a href="#sdk" class="primary">Get started with the SDK</a><a href="https://github.com/newton5555/LLRPCSharp/releases/tag/v3.0.0-preview.1" class="secondary">Preview downloads</a></div>
+<p class="notice">These are draft V3 docs. The available distribution is 3.0.0-preview.1; stable 3.0.0 has not been published.</p></section>
+<section id="sdk" class="panel"><h2>SDK quick start</h2><p>Use the .NET 10 SDK. On a dedicated test reader, replace the example IP with the reader address and select a connected antenna. The example runs a finite inventory without writing reader-wide configuration.</p>
+<pre tabindex="0"><code>dotnet add package LlrpSdk --version 3.0.0-preview.1</code></pre>
+<pre tabindex="0"><code>using LlrpSdk;
+
+await using LlrpReader reader = LlrpReader
+    .CreateBuilder(&quot;192.168.1.100&quot;)
+    .Build();
+
+await reader.ConnectAsync();
+
+InventorySettings settings = new InventorySettingsBuilder()
+    .Antennas(1)
+    .StartExplicitly()
+    .StopAfter(5_000)
+    .ReportEveryTag()
+    .Build();
+
+await using InventorySession inventory =
+    await reader.StartInventoryAsync(settings);
+
+await foreach (TagReport report in inventory.ReadReportsAsync())
+{
+    Console.WriteLine(
+        $&quot;EPC={report.EpcHex} Antenna={report.AntennaId} RSSI={report.PeakRssi}&quot;);
+    break;
+}
+
+await reader.StopInventoryAsync();
+await reader.ClearInventorySettingsAsync(); // Only the deployment this session owns.</code></pre>
+<ul class="links"><li><a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/docs/guides/sdk-api-guide.md">SDK guide</a></li><li><a href="https://www.nuget.org/packages/LlrpSdk/3.0.0-preview.1">SDK NuGet package</a></li></ul></section>
+<div class="grid">
+<section id="api" class="panel"><h2>API and examples</h2>
+<ul class="links"><li><a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/docs/guides/v3-public-api-reference.md">V3 public API declarations</a></li><li><a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/samples/LlrpSdk.Demo.WinForms/README.md">WinForms Demo source</a></li><li><a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/docs/guides/virtual-device-cli.md">Virtual reader</a></li></ul></section>
+<section id="cli" class="panel"><h2>Rust reader CLI</h2><p>The Rust reader CLI archive is currently available for Windows x64 only. Extract the entire archive and keep the host directory next to llrp.exe. Start in simulation; when using a test reader, decline replacement of any task you do not own.</p>
+<pre tabindex="0"><code>.\llrp.exe --sim</code></pre>
+<ul class="links"><li><a href="https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.0-preview.1/LlrpTui-v3.0.0-preview.1-win-x64.zip">Windows x64 ZIP</a></li><li><a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/docs/guides/reader-console.md">Full CLI guide</a></li><li><a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/docs/guides/reader-console.md#inventory-and-diagnostics">Frame diagnostics</a></li></ul></section>
+</div>
+<section id="compat" class="panel"><h2>Compatibility and testing</h2><p>SDK protocol support is not hardware certification. Physical evidence applies only to the recorded model, firmware, and operations.</p>
+<dl><dt>LLRP 1.0.1</dt><dd>Read-only hardware evidence exists for the R420 and FX9600. The stable candidate still needs hardware acceptance.</dd><dt>LLRP 1.1 / 2.0</dt><dd>Implemented in the SDK and gated through virtual interoperability tests for V3.0.0. Not physically certified.</dd></dl>
+<ul class="links"><li><a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/docs/guides/compatibility.md">Compatibility matrix</a></li><li><a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/docs/acceptance/reader-interoperability.md">Reader acceptance evidence</a></li></ul></section>
+</main>
+<footer class="wrap"><a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/docs/README.md">V3 documentation source</a> <a href="https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.0-preview.1/LLRPCSharp-Docs-v3.0.0-preview.1.zip">Preview documentation ZIP</a></footer>
+</body></html>

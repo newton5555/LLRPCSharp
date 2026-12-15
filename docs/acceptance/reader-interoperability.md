@@ -1,5 +1,11 @@
 # 最终互操作验收标准
 
+**V3.0.0 发布口径（2026-12-15）**：LLRP 1.0.1 保留真机验收；1.1 和 2.0 保留 SDK 支持，并以虚拟端点的自动化互操作回归作为发布门槛，不宣称通过真机认证。此次调整只取消 1.1 真机这一项发布门槛，其他真机通过条件不变。
+
+## V3.0.0 候选准备：FX9600 现场协商证据
+
+- 2026-12-15，`next/v3` `8ef396d`：Zebra FX9600，固件 `3.32.37.0`。`GET_SUPPORTED_VERSION` 收到 `M_UnsupportedVersion (110)`；`Auto` 回落到 LLRP 1.0.1，`Force11` 拒绝连接，`Force101` 可正常初始化并读取能力、配置和资源。读回 0 个 ROSpec、0 个 AccessSpec。此轮未启动盘点、未写配置或标签，是协议选择证据，不是完整真机验收。
+
 ## 3.0.0-preview.1 release verification
 
 - 2026-12-14, published source `0aebe05`: Impinj R420 firmware 6.4.1.240, LLRP 1.0.1, passed 20 consecutive explicit reconnects and a bounded LiveSmoke inventory with a real tag on antenna 1. Post-inventory readback showed zero ROSpecs and zero AccessSpecs. No configuration or tag writes. [Linux CI](https://github.com/newton5555/LLRPCSharp/actions/runs/49222203750) passed 1,008 non-hardware tests, including 100 back-to-back explicit reconnects against a single-client virtual LLRP 2.0 reader; that is not LLRP 2.0 hardware acceptance.
@@ -7,7 +13,7 @@
 - 2026-12-14: SDK source baseline f0b2a3a, Windows, Impinj Speedway R420 firmware 6.4.1.240, negotiated LLRP 1.0.1. The repository LiveSmoke --inventory command returned exit 0 and received a physical tag report on antenna 1. The starting ROSpec list was empty. Stop and cleanup of the locally owned deployment completed. A separate readback confirmed zero ROSpecs and zero AccessSpecs afterward. No clear-managed, configuration writes, or tag writes were requested. This is bounded reader acceptance, not coverage of all vendors and protocols.
 
 
-本文件定义发布前的最终设备验收门槛。构建和单元测试通过不能替代这些验收；每项都需要保存 SDK 帧日志、设备固件版本和测试结果。
+对下表的真机项目，构建和单元测试通过不能替代真机验收；每项需保留 SDK 帧日志、设备固件版本和结果。虚拟项目应保留可追溯的 CI 结果。
 
 基础连接/扩展/配置验收应优先使用 SDK 直接调用工具，而不是 CLI：
 
@@ -19,7 +25,8 @@ dotnet run --project tools/LlrpSdk.LiveSmoke -- <reader-host>
 |---|---|---|---|
 | 1.0.1 | 标准协议 | `192.168.1.148`（纯标准设备） | `Force101` 连接、标准身份/能力初始化、盘点、配置查询、非破坏性 Tag Access 读取与断开。 |
 | 1.0.1 | 标准协议与 Impinj 扩展 | `192.168.1.27`（Impinj R420） | `Force101` 连接、`UseImpinj()` 启用扩展并解析 Custom Capability、盘点、配置查询、非破坏性 Tag Access 读取与断开。 |
-| 1.1 | 标准协议与版本协商 | Zebra FX9600 | `Auto` 协商到 1.1，及 `Force11` 连接；身份/能力初始化、盘点、读取并恢复配置、标准 Tag Access 读/写闭环、报文诊断与断开重连。 |
+| 1.0.1 | 标准协议与 Zebra 扩展 | Zebra FX9600 | `Force101` 连接，`Auto` 正常回落，身份/能力初始化、盘点、读取并恢复配置、标准 Tag Access 读/写闭环、报文诊断与断开重连。 |
+| 1.1 | 版本协商与软件互操作 | `LlrpVirtualDevice.Cli` / `VirtualLlrpDeviceHost` | `Auto` 协商到 1.1、`Force11` 连接，覆盖身份/能力初始化、配置流、ROSpec/AccessSpec、TagReport、Tag Access、报文诊断、断开重连和自动化互操作测试。 |
 | 2.0 | 版本 Adapter 与回归场景 | `LlrpVirtualDevice.Cli` / `VirtualLlrpDeviceHost` | 2.0 版本协商或强制连接、初始化、ROSpec/AccessSpec、TagReport 翻译、Reader 配置流、故障注入和自动化互操作测试。 |
 
 ## 通过条件
@@ -29,8 +36,8 @@ dotnet run --project tools/LlrpSdk.LiveSmoke -- <reader-host>
 3. Tag Access 使用测试标签完成一次成功读和一次可恢复的写入；AccessSpec、OpSpec Result 与清理过程均可在日志中追踪。
 4. 配置验收先保存设备快照；如执行 `ApplySettingsAsync()`，只允许修改约定的可恢复测试字段，并在结束时恢复快照。
 5. Impinj 验收必须确认 `IMPINJ_ENABLE_EXTENSIONS` 成功响应，且后续完整 Capabilities 中的 Impinj Custom Parameter 被强类型解析。
-6. Zebra 验收必须保留 `GET_SUPPORTED_VERSION` / `SET_PROTOCOL_VERSION` 相关帧，证明 1.1 不是仅靠 Header 假设。
-7. 2.0 虚拟设备端点验收必须进入 CI；真实设备验收可以人工执行，但结果应记录测试日期、型号、固件、区域和操作者。
+6. Zebra 1.0.1 真机须保留协议协商与后续初始化证据。1.1 虚拟验收应保留 `GET_SUPPORTED_VERSION` / `SET_PROTOCOL_VERSION` 相关证据，不以报文头版本代替协商结果。
+7. 1.1 和 2.0 虚拟设备端点验收必须进入 CI；真实设备验收可以人工执行，记录测试日期、型号、固件、区域和操作者。
 
 ## 非破坏性约束
 
