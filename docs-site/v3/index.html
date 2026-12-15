@@ -1,61 +1,479 @@
 <!doctype html>
-<html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="从 SDK 连接和盘点开始，再查阅 Rust 终端、API 和真机兼容性。">
-<title>LLRPCSharp V3 | SDK 快速开始</title>
-<link rel="icon" href="../assets/llrpcsharp-icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="v3.css">
+<html lang="zh-CN" class="scroll-smooth">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LLRPCSharp — .NET 10 RFID LLRP 通信库</title>
+  <meta name="description" content="LLRPCSharp：面向 .NET 10 的 RFID LLRP 通信库与现场调试终端，支持 LLRP 1.0.1 / 1.1 / 2.0。">
+  <link rel="stylesheet" href="./styles.css">
 </head>
-<body>
-<header><div class="wrap header-row">
-<a class="brand" href="index.html"><img src="../assets/llrpcsharp-icon.svg" width="32" height="32" alt="">LLRPCSharp <span>V3</span></a>
-<nav aria-label="Documentation"><a href="#sdk">SDK</a><a href="#api">API</a><a href="#cli">CLI</a><a href="#compat">兼容性与验收</a></nav>
-<div class="switch"><a href="https://newton5555.github.io/LLRPCSharp/">V2 稳定文档</a><a href="en/index.html" hreflang="en">English</a></div>
-</div></header>
-<main class="wrap">
-<section class="hero" aria-labelledby="title"><p class="kicker">LLRP / V3 文档</p><h1 id="title">用 .NET 控制 RFID 读写器</h1><p class="lead">从 SDK 连接和盘点开始，再查阅 Rust 终端、API 和真机兼容性。</p>
-<div class="actions"><a href="#sdk" class="primary">开始使用 SDK</a><a href="https://github.com/newton5555/LLRPCSharp/releases/tag/v3.0.0-preview.1" class="secondary">预览版下载</a></div>
-<p class="notice">这是 V3 文档草案。当前可下载版本为 3.0.0-preview.1，3.0.0 正式版尚未发布。</p></section>
-<section id="sdk" class="panel"><h2>SDK 快速开始</h2><p>使用 .NET 10 SDK。在专用测试读写器上，将示例中的 IP 换成实际地址，并选择已接天线。示例执行有时限的盘点，不写读写器全局配置。</p>
-<pre tabindex="0"><code>dotnet add package LlrpSdk --version 3.0.0-preview.1</code></pre>
-<pre tabindex="0"><code>using LlrpSdk;
+<body class="font-sans antialiased selection:bg-cyan-500/20 selection:text-ink">
 
-await using LlrpReader reader = LlrpReader
-    .CreateBuilder(&quot;192.168.1.100&quot;)
-    .Build();
+  <!-- TOP FLOATING BAR -->
+  <header class="sticky top-0 z-40 h-16 bg-chassis/85 backdrop-blur-md border-b border-white/[0.07] text-white">
+    <div class="max-w-6xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4">
+      <a href="#top" class="flex items-center gap-2.5 shrink-0">
+        <svg class="w-8 h-8 rounded-lg shrink-0 ring-1 ring-white/15" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="LLRPCSharp">
+          <defs>
+            <linearGradient id="canvasBg" x1="0" y1="0" x2="1024" y2="1024" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#090E17"/><stop offset="50%" stop-color="#0F172A"/><stop offset="100%" stop-color="#030712"/></linearGradient>
+            <linearGradient id="waveGradLeft" x1="140" y1="512" x2="480" y2="512" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#10B981"/><stop offset="50%" stop-color="#06B6D4"/><stop offset="100%" stop-color="#38BDF8"/></linearGradient>
+            <linearGradient id="waveGradRight" x1="544" y1="512" x2="884" y2="512" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#38BDF8"/><stop offset="50%" stop-color="#6366F1"/><stop offset="100%" stop-color="#8B5CF6"/></linearGradient>
+            <linearGradient id="chipGrad" x1="412" y1="412" x2="612" y2="612" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#22D3EE"/><stop offset="40%" stop-color="#0EA5E9"/><stop offset="100%" stop-color="#6366F1"/></linearGradient>
+          </defs>
+          <rect width="1024" height="1024" rx="230" fill="url(#canvasBg)"/>
+          <g fill="none" stroke-linecap="round">
+            <path d="M 312 342 A 240 240 0 0 0 312 682" stroke="url(#waveGradLeft)" stroke-width="28" opacity="0.8"/>
+            <path d="M 712 342 A 240 240 0 0 1 712 682" stroke="url(#waveGradRight)" stroke-width="28" opacity="0.8"/>
+            <path d="M 386 406 A 150 150 0 0 0 386 618" stroke="url(#waveGradLeft)" stroke-width="34"/>
+            <path d="M 638 406 A 150 150 0 0 1 638 618" stroke="url(#waveGradRight)" stroke-width="34"/>
+          </g>
+          <rect x="412" y="412" width="200" height="200" rx="36" fill="#0F172A" stroke="url(#chipGrad)" stroke-width="16"/>
+          <circle cx="512" cy="512" r="24" fill="#FFFFFF"/>
+        </svg>
+        <span class="font-display font-bold tracking-tight text-[15px]">LLRPCSharp</span>
+      </a>
 
-await reader.ConnectAsync();
+      <!-- Center: Only SDK & CLI -->
+      <nav aria-label="主导航" class="flex items-center gap-1 p-1 rounded-full bg-white/[0.05] border border-white/[0.08] text-xs font-semibold">
+        <button type="button" data-jump-tab="sdk" class="px-4 py-1.5 rounded-full text-slate-200 hover:text-white hover:bg-white/[0.1] transition-colors">SDK</button>
+        <button type="button" data-jump-tab="cli" class="px-4 py-1.5 rounded-full text-slate-200 hover:text-white hover:bg-white/[0.1] transition-colors">CLI</button>
+      </nav>
 
-InventorySettings settings = new InventorySettingsBuilder()
-    .Antennas(1)
-    .StartExplicitly()
-    .StopAfter(5_000)
-    .ReportEveryTag()
-    .Build();
+      <!-- Right Actions -->
+      <div class="flex items-center gap-2 sm:gap-3 shrink-0 text-xs font-semibold">
+        <a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/docs/README.md" target="_blank" rel="noopener" class="group hidden sm:inline-flex items-center gap-1 text-slate-300 hover:text-white transition-colors">
+          <span data-i18n="nav.docs">文档</span>
+          <svg class="ext-arrow w-3.5 h-3.5 text-slate-400 group-hover:text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
+        </a>
+        <a href="https://github.com/newton5555/LLRPCSharp/releases" target="_blank" rel="noopener" class="group hidden sm:inline-flex items-center gap-1 text-slate-300 hover:text-white transition-colors">
+          <span data-i18n="nav.releases">下载</span>
+          <svg class="ext-arrow w-3.5 h-3.5 text-slate-400 group-hover:text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
+        </a>
+        <button id="langBtn" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/15 bg-white/[0.05] hover:bg-white/10 text-slate-100 transition-colors">
+          <svg class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a14 14 0 0 0 0 18M12 3a14 14 0 0 1 0 18"/></svg>
+          <span id="langLabel">English</span>
+        </button>
+        <a href="https://github.com/newton5555/LLRPCSharp" target="_blank" rel="noopener" class="group hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-chassis hover:bg-slate-200 transition-colors">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.04c-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.33-1.76-1.33-1.76-1.09-.74.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.49 1 .11-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.13-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.25 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.62-5.49 5.92.43.37.82 1.1.82 2.22v3.29c0 .32.22.7.83.58A12 12 0 0 0 12 .5Z"/></svg>
+          <span>GitHub</span>
+          <svg class="ext-arrow w-3 h-3 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
+        </a>
+      </div>
+    </div>
+  </header>
 
-await using InventorySession inventory =
-    await reader.StartInventoryAsync(settings);
+  <main id="top">
+    <!-- 1. MONUMENTAL CENTERED HERO + OVERLAPPING HARDWARE STAGE -->
+    <section class="relative overflow-hidden">
+      <!-- Dark Upper Canvas -->
+      <div class="rf-hero text-white pt-10 sm:pt-14 pb-36 sm:pb-44 relative">
+        <!-- Subtle Concentric RF Signal Wave SVG Backdrop -->
+        <svg class="pointer-events-none absolute left-1/2 top-6 -translate-x-1/2 w-[920px] max-w-none h-[460px] opacity-50" viewBox="0 0 920 460" fill="none" aria-hidden="true">
+          <circle class="rf-arc" cx="460" cy="240" r="180" stroke="url(#heroRing1)" stroke-width="1" stroke-dasharray="4 6"/>
+          <circle class="rf-arc rf-arc-2" cx="460" cy="240" r="285" stroke="url(#heroRing1)" stroke-width="1" opacity="0.7"/>
+          <circle class="rf-arc rf-arc-3" cx="460" cy="240" r="395" stroke="url(#heroRing2)" stroke-width="1" opacity="0.45"/>
+          <defs>
+            <linearGradient id="heroRing1" x1="160" y1="60" x2="760" y2="420" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#10b981" stop-opacity="0.55"/>
+              <stop offset="50%" stop-color="#06b6d4" stop-opacity="0.35"/>
+              <stop offset="100%" stop-color="#6366f1" stop-opacity="0.1"/>
+            </linearGradient>
+            <linearGradient id="heroRing2" x1="60" y1="240" x2="860" y2="240" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#06b6d4" stop-opacity="0.05"/>
+              <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.3"/>
+              <stop offset="100%" stop-color="#10b981" stop-opacity="0.05"/>
+            </linearGradient>
+          </defs>
+        </svg>
 
-await foreach (TagReport report in inventory.ReadReportsAsync())
-{
-    Console.WriteLine(
-        $&quot;EPC={report.EpcHex} Antenna={report.AntennaId} RSSI={report.PeakRssi}&quot;);
-    break;
-}
+        <div class="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 text-center">
+          <!-- Hardware Spec Eyebrow -->
+          <div class="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white/[0.04] border border-white/10 font-mono text-[11px] text-slate-300 mb-6">
+            <span class="w-1.5 h-1.5 rounded-full bg-rfGreen led-live"></span>
+            <span>.NET 10</span>
+            <span class="text-slate-600">·</span>
+            <span>LLRP 1.0.1 / 1.1 / 2.0</span>
+            <span class="text-slate-600">·</span>
+            <span>MIT</span>
+          </div>
 
-await reader.StopInventoryAsync();
-await reader.ClearInventorySettingsAsync(); // Only the deployment this session owns.</code></pre>
-<ul class="links"><li><a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/docs/guides/sdk-api-guide.md">SDK 完整指南</a></li><li><a href="https://www.nuget.org/packages/LlrpSdk/3.0.0-preview.1">SDK NuGet 包</a></li></ul></section>
-<div class="grid">
-<section id="api" class="panel"><h2>API 与示例</h2>
-<ul class="links"><li><a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/docs/guides/v3-public-api-reference.md">V3 公开 API 声明</a></li><li><a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/samples/LlrpSdk.Demo.WinForms/README.md">WinForms Demo（源码）</a></li><li><a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/docs/guides/virtual-device-cli.md">虚拟读写器</a></li></ul></section>
-<section id="cli" class="panel"><h2>Rust 读写器 CLI</h2><p>目前 Rust 读写器 CLI 的发布包只覆盖 Windows x64。完整解压，保留 llrp.exe 旁边的 host 目录。先用模拟模式熟悉界面；实际连接时使用专用测试设备，发现不属于自己的任务就取消替换。</p>
-<pre tabindex="0"><code>.\llrp.exe --sim</code></pre>
-<ul class="links"><li><a href="https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.0-preview.1/LlrpTui-v3.0.0-preview.1-win-x64.zip">Windows x64 ZIP</a></li><li><a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/docs/guides/reader-console.md">CLI 完整指南</a></li><li><a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/docs/guides/reader-console.md#inventory-and-diagnostics">报文诊断</a></li></ul></section>
-</div>
-<section id="compat" class="panel"><h2>兼容性与验收</h2><p>协议支持与真机验收是两件事。真机结论只适用于记录过的型号、固件和操作。</p>
-<dl><dt>LLRP 1.0.1</dt><dd>R420 和 FX9600 有 1.0.1 真机只读证据；正式候选仍须完成真机验收。</dd><dt>LLRP 1.1 / 2.0</dt><dd>SDK 支持，正式版跑虚拟端点回归；不宣称通过真机认证。</dd></dl>
-<ul class="links"><li><a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/docs/guides/compatibility.md">兼容性矩阵</a></li><li><a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/docs/acceptance/reader-interoperability.md">真机验收记录</a></li></ul></section>
-</main>
-<footer class="wrap"><a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/docs/README.md">查看 V3 文档源码</a> <a href="https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.0-preview.1/LLRPCSharp-Docs-v3.0.0-preview.1.zip">预览版文档 ZIP</a></footer>
-</body></html>
+          <h1 class="font-display text-3xl sm:text-[46px] lg:text-[52px] font-bold tracking-[-0.03em] leading-[1.12] text-white" data-i18n="hero.title">
+            LLRPCSharp <span class="text-slate-500 font-medium">/</span> <span class="text-cyan-300">.NET RFID 通信库</span>
+          </h1>
+
+          <p class="mt-5 text-base sm:text-lg text-slate-300/90 leading-relaxed max-w-2xl mx-auto" data-i18n="hero.desc">
+            用 C# 连接读写器、盘点、改配置、读写标签，附带开箱即用的现场调试终端。
+          </p>
+
+          <!-- Unified Command + Action Dock -->
+          <div class="mt-7 flex flex-col sm:flex-row items-center justify-center gap-3">
+            <div class="w-full sm:w-auto rounded-xl bg-black/55 border border-white/15 p-1.5 pl-4 flex items-center justify-between gap-3 backdrop-blur-sm">
+              <div class="flex items-center gap-2 overflow-x-auto">
+                <span class="text-rfGreen font-mono text-xs select-none">$</span>
+                <code id="installCmd" class="text-xs sm:text-[13px] font-mono text-slate-100 whitespace-nowrap">dotnet add package LlrpSdk</code>
+              </div>
+              <button id="copyInstallBtn" type="button" class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors">
+                <svg class="copy-ico w-3.5 h-3.5 text-slate-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                <svg class="check-ico hidden w-3.5 h-3.5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span data-i18n="common.copy">复制</span>
+              </button>
+            </div>
+
+            <div class="flex items-center gap-2.5 w-full sm:w-auto justify-center">
+              <button type="button" data-jump-tab="sdk" class="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-white text-chassis hover:bg-cyan-50 font-semibold text-sm transition-colors shadow-lg shadow-black/25">
+                <span data-i18n="hero.ctaStart">快速开始</span>
+                <svg class="w-4 h-4 text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 5 7 7-7 7"/></svg>
+              </button>
+              <a href="https://github.com/newton5555/LLRPCSharp/releases" target="_blank" rel="noopener" class="group inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-slate-100 font-semibold text-sm transition-colors">
+                <svg class="w-4 h-4 text-slate-400 group-hover:text-cyan-300 transition-colors" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span data-i18n="hero.ctaDl">下载发布包</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Overlapping Flagship Hardware Display Frame (bridges Dark Hero into Warm Paper) -->
+      <div class="relative z-20 max-w-5xl mx-auto px-4 sm:px-6 -mt-28 sm:-mt-36 pb-10">
+        <div class="hardware-bezel rounded-2xl overflow-hidden">
+          <!-- Anodized Instrument Status Bar -->
+          <div class="px-4 sm:px-5 py-3 border-b border-white/[0.08] bg-white/[0.02] flex flex-wrap items-center justify-between gap-3 font-mono text-[11px]">
+            <div class="flex items-center gap-3">
+              <div class="flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-rfGreen led-live" title="RF Active"></span>
+                <span class="w-2 h-2 rounded-full bg-signal/70" title="TX"></span>
+                <span class="w-2 h-2 rounded-full bg-rfAmber/70" title="RX"></span>
+              </div>
+              <span class="text-slate-300 font-semibold">192.168.1.100:5084</span>
+              <span class="hidden sm:inline text-slate-600">|</span>
+              <span class="hidden sm:inline text-slate-400">LLRP 1.0.1</span>
+            </div>
+            <div class="flex items-center gap-3 tabular-nums">
+              <span class="px-2 py-0.5 rounded bg-rfGreen/15 text-emerald-300 border border-emerald-400/20 font-semibold">RX 61</span>
+              <span class="text-cyan-300 hidden sm:inline">EPC E2801171…9D0E</span>
+              <span class="text-slate-400">ANT 1 · <span class="text-slate-200">-65 dBm</span></span>
+            </div>
+          </div>
+
+          <!-- 16:10 Flagship Media Viewport (Replace inner container with <img>) -->
+          <div class="p-3 sm:p-4 bg-[#0b0e14]">
+            <div class="rf-screen relative rounded-xl border border-dashed border-cyan-400/25 aspect-[16/10] max-h-[420px] w-full flex flex-col items-center justify-center p-6 text-center overflow-hidden">
+              <!-- Precision RF Reticle Corner Ticks -->
+              <span class="absolute top-3.5 left-3.5 w-4 h-4 border-t-2 border-l-2 border-cyan-400/45 rounded-tl-sm"></span>
+              <span class="absolute top-3.5 right-3.5 w-4 h-4 border-t-2 border-r-2 border-cyan-400/45 rounded-tr-sm"></span>
+              <span class="absolute bottom-3.5 left-3.5 w-4 h-4 border-b-2 border-l-2 border-cyan-400/45 rounded-bl-sm"></span>
+              <span class="absolute bottom-3.5 right-3.5 w-4 h-4 border-b-2 border-r-2 border-cyan-400/45 rounded-br-sm"></span>
+
+              <!-- Faint Center Crosshair -->
+              <div class="pointer-events-none absolute inset-0 flex items-center justify-center opacity-20" aria-hidden="true">
+                <div class="w-48 h-48 rounded-full border border-cyan-400/40"></div>
+              </div>
+
+              <div class="relative z-10 flex flex-col items-center">
+                <div class="w-12 h-12 rounded-2xl bg-cyan-500/10 border border-cyan-400/25 flex items-center justify-center text-cyan-300 mb-3.5">
+                  <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                </div>
+                <div class="text-sm sm:text-base font-bold text-white tracking-tight" data-i18n="ph.heroTitle">主视觉图片占位</div>
+                <div class="mt-1 text-xs sm:text-[13px] text-slate-400 max-w-sm leading-relaxed" data-i18n="ph.heroDesc">可替换为实机盘点界面、WinForms 截图或架构示意图</div>
+                <div class="mt-4 px-3 py-1 rounded-full bg-white/[0.05] border border-white/10 font-mono text-[11px] text-cyan-300">assets/hero-showcase.png · 1280 × 800</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. CORE SHOWCASE: SDK & CLI BENTO WORKBENCH -->
+    <section id="showcase" class="scroll-mt-16 py-10 sm:py-16">
+      <div class="max-w-6xl mx-auto px-4 sm:px-6">
+        <!-- Tactile Machined Switcher Header -->
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-10">
+          <div class="mode-switch inline-flex p-1.5 rounded-2xl self-start" role="tablist" aria-label="产品切换">
+            <button type="button" role="tab" aria-selected="true" data-main-tab="sdk" class="mode-btn inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold">
+              <span class="mode-led w-1.5 h-1.5 rounded-full bg-slate-400 transition-all"></span>
+              <svg class="w-4 h-4 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+              <span data-i18n="tabs.sdk">LlrpSdk（.NET SDK）</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" data-main-tab="cli" class="mode-btn inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold">
+              <span class="mode-led w-1.5 h-1.5 rounded-full bg-slate-400 transition-all"></span>
+              <svg class="w-4 h-4 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+              <span data-i18n="tabs.cli">llrp.exe（读写器 CLI）</span>
+            </button>
+          </div>
+
+          <div id="tabMeta" class="font-mono text-xs text-inkSoft bg-white border border-[#e4e4de] px-3.5 py-2 rounded-xl self-start sm:self-auto">
+            NuGet · LlrpSdk
+          </div>
+        </div>
+
+        <!-- PANEL 1: SDK (Asymmetric Workbench + 4-Col Bento Strip) -->
+        <div id="panelSdk" class="space-y-6">
+          <div class="grid lg:grid-cols-12 gap-6 items-stretch">
+            <!-- Left Editorial Spec Card (4 cols) -->
+            <div class="lg:col-span-4 rounded-2xl bg-white border border-[#e4e4de] p-6 sm:p-7 flex flex-col justify-between shadow-sm">
+              <div>
+                <div class="inline-flex items-center gap-2 font-mono text-[11px] font-bold uppercase tracking-widest text-teal-700 bg-teal-50 border border-teal-200/70 px-2.5 py-1 rounded-md mb-4">
+                  .NET 10 SDK
+                </div>
+                <h2 class="font-display text-3xl font-bold tracking-tight text-ink">LlrpSdk</h2>
+                <p class="mt-3 text-sm text-inkSoft leading-relaxed" data-i18n="sdk.desc">
+                  面向现代 .NET 的托管 RFID 读写器 API，封装连接生命周期、能力发现、配置意图、流式盘存与标准 C1G2 标签访问。
+                </p>
+                <div class="mt-4 flex flex-wrap gap-1.5 text-[11px] font-mono text-inkSoft">
+                  <span class="px-2 py-0.5 rounded-md bg-[#f4f4f1] border border-[#e4e4de]" data-i18n="sdk.cap1">连接 / Keepalive</span>
+                  <span class="px-2 py-0.5 rounded-md bg-[#f4f4f1] border border-[#e4e4de]" data-i18n="sdk.cap2">流式盘存</span>
+                  <span class="px-2 py-0.5 rounded-md bg-[#f4f4f1] border border-[#e4e4de]" data-i18n="sdk.cap3">C1G2 读写/锁/灭活</span>
+                  <span class="px-2 py-0.5 rounded-md bg-[#f4f4f1] border border-[#e4e4de]" data-i18n="sdk.cap4">GPI / 天线事件</span>
+                </div>
+              </div>
+
+              <div class="mt-8 pt-6 border-t border-[#ecece7] space-y-2.5 text-xs sm:text-sm font-semibold">
+                <a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/docs/guides/sdk-api-guide.md" target="_blank" rel="noopener" class="group w-full flex items-center justify-between px-4 py-2.5 rounded-xl bg-ink text-white hover:bg-slate-800 transition-colors">
+                  <span class="inline-flex items-center gap-2">
+                    <svg class="w-4 h-4 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+                    <span data-i18n="sdk.btnGuide">SDK 完整指南</span>
+                  </span>
+                  <svg class="ext-arrow w-4 h-4 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
+                </a>
+                <div class="grid grid-cols-2 gap-2.5">
+                  <a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/docs/guides/v3-public-api-reference.md" target="_blank" rel="noopener" class="group flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#f4f4f1] hover:bg-[#eaeae4] text-ink transition-colors">
+                    <span data-i18n="sdk.btnApi">API 声明</span>
+                    <svg class="ext-arrow w-3.5 h-3.5 text-inkSoft group-hover:text-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
+                  </a>
+                  <a href="https://www.nuget.org/packages/LlrpSdk" target="_blank" rel="noopener" class="group flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#f4f4f1] hover:bg-[#eaeae4] text-ink transition-colors">
+                    <span>NuGet</span>
+                    <svg class="ext-arrow w-3.5 h-3.5 text-inkSoft group-hover:text-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
+                  </a>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Flagship IDE Code Workbench (8 cols) -->
+            <div class="lg:col-span-8 min-w-0">
+              <div class="ide-chassis rounded-2xl overflow-hidden h-full flex flex-col">
+                <div class="px-4 py-3 border-b border-white/[0.08] bg-white/[0.02] flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-1.5 overflow-x-auto" role="tablist">
+                    <button type="button" role="tab" aria-selected="true" data-sdk-code="inventory" class="code-tab px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap" data-i18n="sdk.tInv">盘点</button>
+                    <button type="button" role="tab" aria-selected="false" data-sdk-code="config" class="code-tab px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap" data-i18n="sdk.tCfg">改配置</button>
+                    <button type="button" role="tab" aria-selected="false" data-sdk-code="tag" class="code-tab px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap" data-i18n="sdk.tTag">读标签</button>
+                    <button type="button" role="tab" aria-selected="false" data-sdk-code="vendor" class="code-tab px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap" data-i18n="sdk.tExt">厂商扩展</button>
+                  </div>
+                  <button id="copySdkCodeBtn" type="button" class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-slate-100 text-xs font-medium transition-colors">
+                    <svg class="copy-ico w-3.5 h-3.5 text-slate-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    <svg class="check-ico hidden w-3.5 h-3.5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                    <span data-i18n="common.copy">复制</span>
+                  </button>
+                </div>
+
+                <div tabindex="0" class="ide-scroll p-4 sm:p-6 overflow-x-auto text-xs sm:text-[13px] leading-[1.68] font-mono text-slate-200 flex-1">
+                  <div id="sdkCodeEl"></div>
+                </div>
+
+                <div class="px-4 py-2.5 border-t border-white/[0.06] bg-black/30 flex items-center justify-between font-mono text-[11px] text-slate-500">
+                  <span id="codeFileLabel" class="text-slate-400">Inventory.cs</span>
+                  <span>C# · .NET 10</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4-Column Horizontal Bento Feature Strip with Crisp Micro-Icons -->
+          <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bento-card rounded-2xl p-5">
+              <div class="flex items-center justify-between mb-3.5">
+                <div class="w-8 h-8 rounded-lg bg-[#f4f4f1] border border-[#e4e4de] text-ink flex items-center justify-center">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></svg>
+                </div>
+                <span class="font-mono text-[11px] text-teal-600 font-semibold">01</span>
+              </div>
+              <div class="font-mono text-[11px] font-bold tracking-wider text-ink uppercase mb-1.5">MANAGED READER</div>
+              <p class="text-xs text-inkSoft leading-relaxed" data-i18n="sdk.f1">LlrpReader 统一封装连接、Keepalive、流式盘存与 C1G2 标签操作；LLRP 1.0.1 / 1.1 / 2.0 差异收敛在适配器后，业务不碰版本生成类型。</p>
+            </div>
+
+            <div class="bento-card rounded-2xl p-5">
+              <div class="flex items-center justify-between mb-3.5">
+                <div class="w-8 h-8 rounded-lg bg-[#f4f4f1] border border-[#e4e4de] text-ink flex items-center justify-center">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg>
+                </div>
+                <span class="font-mono text-[11px] text-teal-600 font-semibold">02</span>
+              </div>
+              <div class="font-mono text-[11px] font-bold tracking-wider text-ink uppercase mb-1.5">TWO CONTROL PLANES</div>
+              <p class="text-xs text-inkSoft leading-relaxed" data-i18n="sdk.f2">托管模式默认保留外部任务（PreserveForeign）且重连不重放写操作；专家模式可通过 RoSpecs、AccessSpecs 与 Protocol 直发协议。</p>
+            </div>
+
+            <div class="bento-card rounded-2xl p-5">
+              <div class="flex items-center justify-between mb-3.5">
+                <div class="w-8 h-8 rounded-lg bg-[#f4f4f1] border border-[#e4e4de] text-ink flex items-center justify-center">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg>
+                </div>
+                <span class="font-mono text-[11px] text-teal-600 font-semibold">03</span>
+              </div>
+              <div class="font-mono text-[11px] font-bold tracking-wider text-ink uppercase mb-1.5">VENDOR EXTENSIONS</div>
+              <p class="text-xs text-inkSoft leading-relaxed" data-i18n="sdk.f3">可选安装 Impinj / Zebra 扩展包，仅在设备身份匹配时自动激活并注入强类型设置与报告字段，核心 SDK 保持无厂商耦合。</p>
+            </div>
+
+            <div class="bento-card rounded-2xl p-5">
+              <div class="flex items-center justify-between mb-3.5">
+                <div class="w-8 h-8 rounded-lg bg-[#f4f4f1] border border-[#e4e4de] text-ink flex items-center justify-center">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+                </div>
+                <span class="font-mono text-[11px] text-teal-600 font-semibold">04</span>
+              </div>
+              <div class="font-mono text-[11px] font-bold tracking-wider text-ink uppercase mb-1.5">LLRPNET STACK</div>
+              <p class="text-xs text-inkSoft leading-relaxed" data-i18n="sdk.f4">底层由 LlrpNet.Core 与 LlrpNet.Protocol 驱动，提供 TCP 分帧、事务超时、原始帧观测与完整编解码，可替代传统 LTK.NET。</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- PANEL 2: CLI -->
+        <div id="panelCli" class="hidden grid lg:grid-cols-12 gap-6 items-stretch">
+          <div class="lg:col-span-5 rounded-2xl bg-white border border-[#e4e4de] p-6 sm:p-7 flex flex-col justify-between shadow-sm">
+            <div>
+              <div class="inline-flex items-center gap-2 font-mono text-[11px] font-bold uppercase tracking-widest text-teal-700 bg-teal-50 border border-teal-200/70 px-2.5 py-1 rounded-md mb-4">
+                WINDOWS X64 · SELF-CONTAINED
+              </div>
+              <h2 class="font-display text-3xl font-bold tracking-tight text-ink" data-i18n="cli.title">Rust 读写器终端（llrp.exe）</h2>
+              <p class="mt-3 text-sm text-inkSoft leading-relaxed" data-i18n="cli.desc">
+                开箱即用的现场调试终端，内置 .NET Host 无需额外安装环境。解压后保留同级 <code>host/</code> 目录，支持先用 <code>--sim</code> 模拟演练再连真机。
+              </p>
+
+              <div class="mt-6 grid grid-cols-3 gap-2.5 text-xs">
+                <div class="rounded-xl bg-[#f4f4f1] border border-[#e4e4de] p-3">
+                  <div class="font-mono font-bold text-ink">F2</div>
+                  <div class="text-inkSoft mt-1 leading-snug" data-i18n="cli.k1">盘点仪表盘（跟踪至多 10,000 EPC）</div>
+                </div>
+                <div class="rounded-xl bg-[#f4f4f1] border border-[#e4e4de] p-3">
+                  <div class="font-mono font-bold text-ink">/diagnostics</div>
+                  <div class="text-inkSoft mt-1 leading-snug" data-i18n="cli.k2">SDK 模式抓包、过滤与帧解码</div>
+                </div>
+                <div class="rounded-xl bg-[#f4f4f1] border border-[#e4e4de] p-3">
+                  <div class="font-mono font-bold text-ink">中 / EN</div>
+                  <div class="text-inkSoft mt-1 leading-snug" data-i18n="cli.k3">双语交互界面</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="mt-8 pt-6 border-t border-[#ecece7] flex flex-wrap gap-2.5 text-xs sm:text-sm font-semibold">
+              <a href="https://github.com/newton5555/LLRPCSharp/releases" target="_blank" rel="noopener" class="group inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-ink text-white hover:bg-slate-800 transition-colors">
+                <svg class="w-4 h-4 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span data-i18n="cli.btnDl">下载 Windows x64 ZIP</span>
+              </a>
+              <a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/docs/guides/reader-console.md" target="_blank" rel="noopener" class="group inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#f4f4f1] hover:bg-[#eaeae4] text-ink transition-colors">
+                <span data-i18n="cli.btnGuide">CLI 使用手册</span>
+                <svg class="ext-arrow w-3.5 h-3.5 text-inkSoft group-hover:text-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
+              </a>
+            </div>
+          </div>
+
+          <div class="lg:col-span-7">
+            <div class="ide-chassis rounded-2xl overflow-hidden h-full flex flex-col">
+              <div class="px-4 py-3 border-b border-white/[0.08] bg-white/[0.02] flex items-center justify-between font-mono text-[11px] text-slate-400">
+                <div class="flex items-center gap-2">
+                  <span class="w-2 h-2 rounded-full bg-rfGreen led-live"></span>
+                  <span class="text-slate-200">llrp.exe --sim</span>
+                </div>
+                <span>host/ bundled</span>
+              </div>
+              <div class="p-3.5 bg-[#0a0d13] flex-1 flex items-center">
+                <div class="rf-screen relative rounded-xl border border-dashed border-cyan-400/25 aspect-[16/10] w-full flex flex-col items-center justify-center p-6 text-center">
+                  <span class="absolute top-3 left-3 w-3.5 h-3.5 border-t-2 border-l-2 border-cyan-400/45 rounded-tl-sm"></span>
+                  <span class="absolute top-3 right-3 w-3.5 h-3.5 border-t-2 border-r-2 border-cyan-400/45 rounded-tr-sm"></span>
+                  <span class="absolute bottom-3 left-3 w-3.5 h-3.5 border-b-2 border-l-2 border-cyan-400/45 rounded-bl-sm"></span>
+                  <span class="absolute bottom-3 right-3 w-3.5 h-3.5 border-b-2 border-r-2 border-cyan-400/45 rounded-br-sm"></span>
+
+                  <div class="w-11 h-11 rounded-xl bg-cyan-500/10 border border-cyan-400/25 flex items-center justify-center text-cyan-300 mb-3">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                  </div>
+                  <div class="text-sm font-bold text-white" data-i18n="ph.cliTitle">Rust CLI 界面截图占位</div>
+                  <div class="mt-1 text-xs text-slate-400 max-w-xs leading-relaxed" data-i18n="ph.cliDesc">建议放 F2 盘点仪表盘（跟踪至多 10,000 EPC）或 /diagnostics 报文解码界面的高清截图</div>
+                  <div class="mt-3.5 px-3 py-1 rounded-full bg-white/[0.05] border border-white/10 font-mono text-[11px] text-cyan-300">assets/cli-dashboard.png · 1280 × 800</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. BOTTOM EDITORIAL RESOURCE CARDS -->
+    <section class="pb-16 sm:pb-20">
+      <div class="max-w-6xl mx-auto px-4 sm:px-6">
+        <div class="grid md:grid-cols-3 gap-4">
+          <a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/docs/guides/virtual-device-cli.md" target="_blank" rel="noopener" class="bento-card group rounded-2xl p-6 flex flex-col justify-between gap-4">
+            <div class="flex items-center justify-between">
+              <div class="w-9 h-9 rounded-xl bg-[#f4f4f1] border border-[#e4e4de] text-ink flex items-center justify-center">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+              </div>
+              <span class="w-8 h-8 rounded-full bg-[#f4f4f1] group-hover:bg-ink text-inkSoft group-hover:text-white flex items-center justify-center transition-colors">
+                <svg class="ext-arrow w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
+              </span>
+            </div>
+            <div>
+              <div class="font-display font-bold text-base text-ink" data-i18n="more.vTitle">虚拟读写器</div>
+              <p class="mt-1.5 text-xs text-inkSoft leading-relaxed" data-i18n="more.vDesc">无硬件联调与自动化测试，支持进程内托管与命令行启动。</p>
+            </div>
+          </a>
+
+          <a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/samples/LlrpSdk.Demo.WinForms/README.md" target="_blank" rel="noopener" class="bento-card group rounded-2xl p-6 flex flex-col justify-between gap-4">
+            <div class="flex items-center justify-between">
+              <div class="w-9 h-9 rounded-xl bg-[#f4f4f1] border border-[#e4e4de] text-ink flex items-center justify-center">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 9h20"/><path d="M6 6.5h.01M9 6.5h.01"/></svg>
+              </div>
+              <span class="w-8 h-8 rounded-full bg-[#f4f4f1] group-hover:bg-ink text-inkSoft group-hover:text-white flex items-center justify-center transition-colors">
+                <svg class="ext-arrow w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
+              </span>
+            </div>
+            <div>
+              <div class="font-display font-bold text-base text-ink">WinForms Demo</div>
+              <p class="mt-1.5 text-xs text-inkSoft leading-relaxed" data-i18n="more.dDesc">Windows 桌面参考源码，演示参数盘点与任务冲突保护。</p>
+            </div>
+          </a>
+
+          <a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/docs/guides/compatibility.md" target="_blank" rel="noopener" class="bento-card group rounded-2xl p-6 flex flex-col justify-between gap-4">
+            <div class="flex items-center justify-between">
+              <div class="w-9 h-9 rounded-xl bg-[#f4f4f1] border border-[#e4e4de] text-ink flex items-center justify-center">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+              </div>
+              <span class="w-8 h-8 rounded-full bg-[#f4f4f1] group-hover:bg-ink text-inkSoft group-hover:text-white flex items-center justify-center transition-colors">
+                <svg class="ext-arrow w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
+              </span>
+            </div>
+            <div>
+              <div class="font-display font-bold text-base text-ink" data-i18n="more.cTitle">兼容性与实机记录</div>
+              <p class="mt-1.5 text-xs text-inkSoft leading-relaxed" data-i18n="more.cDesc">Impinj R420、Zebra FX9600 只读实机证据，以及 LLRP 1.1 / 2.0 虚拟验证范围。</p>
+            </div>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- CLEAN DARK CHASSIS FOOTER -->
+  <footer class="bg-chassis text-slate-400 py-8 border-t border-white/[0.07]">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
+      <div class="flex flex-wrap items-center gap-5">
+        <span class="font-display font-bold text-white">LLRPCSharp</span>
+        <a href="https://github.com/newton5555/LLRPCSharp/blob/next/v3/docs/README.md" target="_blank" rel="noopener" class="group inline-flex items-center gap-1 hover:text-white transition-colors">
+          <span data-i18n="footer.docs">文档源码</span>
+          <svg class="ext-arrow w-3 h-3 text-slate-500 group-hover:text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
+        </a>
+        <a href="https://github.com/newton5555/LLRPCSharp/releases" target="_blank" rel="noopener" class="group inline-flex items-center gap-1 hover:text-white transition-colors">
+          <span data-i18n="footer.releases">发布页</span>
+          <svg class="ext-arrow w-3 h-3 text-slate-500 group-hover:text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
+        </a>
+        <a href="https://github.com/newton5555/LLRPCSharp" target="_blank" rel="noopener" class="group inline-flex items-center gap-1 hover:text-white transition-colors">
+          <span>GitHub</span>
+          <svg class="ext-arrow w-3 h-3 text-slate-500 group-hover:text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
+        </a>
+      </div>
+      <div class="font-mono text-[11px] text-slate-500">MIT License · newton5555/LLRPCSharp</div>
+    </div>
+  </footer>
+
+  <div id="toast" role="status" aria-live="polite" class="toast fixed bottom-5 right-5 z-50 px-3.5 py-2 rounded-xl bg-chassis text-white border border-white/15 text-xs font-semibold shadow-2xl opacity-0 translate-y-2 pointer-events-none">
+    已复制
+  </div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
