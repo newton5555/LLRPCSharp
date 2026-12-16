@@ -18,9 +18,10 @@
 - **R420 `192.168.40.87`**（`25882/2001002`，`6.4.1.240`，`Version101`，天线 1 连接、2–4 disconnected）：
   - 4 根天线一起扫 5 个唯一 EPC（均来自天线 1，RSSI -23/-28/-65）；`LiveSmoke --inventory` 收到 `B00000000000000000000000` antenna 1 RSSI -28，清理 0/0。
   - 硬件测试 7 项通过：StandardReader 连接/默认设置与配置查询/查询配置重放、`TagAccess_ReadsTagMemory_NonDestructive`、`QuerySettingsAsync_ReturnsDeviceConfiguration`、`ImpinjSerializedTid_IsProjectedWhenRequested`、`PhysicalReader_ConnectAndCapabilitiesConformance_Succeeds`（用例间清理后）。
-  - 显式重连 Ready → Ready、`Version101`、身份不变、资源 0/0；60 秒持续盘点 `285` 报告 / 7 唯一 EPC / `dropped=0`，资源 0/0。
+  - 显式重连：单次重连 Ready → Ready、`Version101`、身份不变、资源 0/0；20 次连续显式重连（UseImpinj）20/20 Ready `Version101`，之后有界盘点收到 3 条报告（`B000…`/`E280…` antenna 1），最终资源 0/0、Idle。
+  - 60 秒持续盘点 `285` 报告 / 7 唯一 EPC / `dropped=0`，资源 0/0。
   - 标准设备 `192.168.1.148` 行 disposition（维护者口径）：不在该地址重复执行，改由 R420 `.87` 的 Force101 + 无任何厂商扩展（`extensions=[]`）标准协议路径覆盖：`StandardReader_ConnectInitializesAndReportsCapabilities`、`StandardReader_DefaultSettingsAndConfigurationQuery_Succeed`、`StandardReader_QueriedConfigurationCanBeReappliedWithoutLosingRfTransmitterFields` 通过；标准盘点 5 EPC；标准 TagAccess 读 User word0 成功；资源 0/0。`StandardReader_InventoryReportsTagsAndCleansUp` 因硬件测试夹具使用 `defaults.Inventory`（带 4 天线配置）覆盖 `AntennaIds=[1]` 触发校验失败，等价标准盘点由上述探针覆盖。
-  - 未完成：候选提交上未重跑 R420 20 次连续显式重连（此前 `0aebe05` 记录）；1.1/2.0 仍以虚拟 CI 为门槛。
+  - 1.1/2.0 仍以虚拟 CI 为门槛。
 
 ## 3.0.0-preview.1 release verification
 
