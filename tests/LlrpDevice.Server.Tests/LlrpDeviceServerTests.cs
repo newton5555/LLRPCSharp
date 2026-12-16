@@ -122,6 +122,59 @@ public sealed class LlrpDeviceServerTests
     }
 
     [Fact]
+    public async Task Single_client_server_does_not_expose_slot_before_shared_cleanup_finishes()
+    {
+        await using var device = new ScriptedLlrpDevice();
+        await using var server = new LlrpDeviceServer(
+            new LlrpDeviceServerOptions
+            {
+                Port = 0,
+                MaximumClientConnections = 1,
+                ConnectionLimitPolicy = LlrpDeviceConnectionLimitPolicy.RejectAdditional,
+            },
+            device);
+        var cleanupEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var releaseCleanup = new ManualResetEventSlim(false);
+        server.ClientChanged += (_, args) =>
+        {
+            if (!args.Connected)
+            {
+                cleanupEntered.TrySetResult();
+                releaseCleanup.Wait(TimeSpan.FromSeconds(10));
+            }
+        };
+        await server.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try
+        {
+            using (var first = new TcpClient())
+            {
+                await first.ConnectAsync(IPAddress.Loopback, server.Port, timeout.Token);
+                Assert.Equal((ushort)63, await ReadFrameTypeAsync(first.GetStream(), timeout.Token));
+                first.Close();
+            }
+
+            await cleanupEntered.Task.WaitAsync(timeout.Token);
+            using var second = new TcpClient();
+            await second.ConnectAsync(IPAddress.Loopback, server.Port, timeout.Token);
+            using (var beforeRelease = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token))
+            {
+                beforeRelease.CancelAfter(TimeSpan.FromMilliseconds(100));
+                Exception? early = await Record.ExceptionAsync(
+                    async () => _ = await ReadFrameTypeAsync(second.GetStream(), beforeRelease.Token));
+                Assert.IsAssignableFrom<OperationCanceledException>(early);
+            }
+
+            releaseCleanup.Set();
+            Assert.Equal((ushort)63, await ReadFrameTypeAsync(second.GetStream(), timeout.Token));
+        }
+        finally
+        {
+            releaseCleanup.Set();
+        }
+    }
+
+    [Fact]
     public async Task Single_client_server_keeps_live_client_when_second_client_connects()
     {
         await using var device = new ScriptedLlrpDevice();

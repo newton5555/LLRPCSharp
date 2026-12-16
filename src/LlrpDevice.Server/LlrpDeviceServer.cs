@@ -610,16 +610,28 @@ public sealed class LlrpDeviceServer : IAsyncDisposable
                     connection.ConnectionId);
             }
 
-            lock (_connectionGate)
+            try
             {
-                _connections.Remove(connection.ConnectionId);
-                _connectionTasks.Remove(connection.ConnectionId);
+                RaiseClientChanged(connection, connected: false);
+                _state.ClientDisconnected();
+                ReconcileReportLoops();
             }
-
-            RaiseClientChanged(connection, connected: false);
-            _state.ClientDisconnected();
-            ReconcileReportLoops();
-            connection.MarkTerminated();
+            catch (Exception exception)
+            {
+                _logger.LogWarning(
+                    exception,
+                    "Failed to finish shared-state cleanup for LLRP device client {ConnectionId}.",
+                    connection.ConnectionId);
+            }
+            finally
+            {
+                lock (_connectionGate)
+                {
+                    _connections.Remove(connection.ConnectionId);
+                    _connectionTasks.Remove(connection.ConnectionId);
+                    connection.MarkTerminated();
+                }
+            }
         }
     }
 
