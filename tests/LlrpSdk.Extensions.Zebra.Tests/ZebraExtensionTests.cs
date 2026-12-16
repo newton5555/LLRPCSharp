@@ -142,7 +142,7 @@ public sealed class ZebraExtensionTests
     }
 
     [Fact]
-    public void ZebraDefaults_IncludeCapabilityResolvedStandardValuesAndTypedVendorDefaults()
+    public void ZebraDefaults_IncludeCapabilityResolvedStandardValuesAndLeaveVendorControlsUnset()
     {
         var capabilities = new ReaderCapabilities(
             maxNumberOfAntennas: 4,
@@ -171,9 +171,13 @@ public sealed class ZebraExtensionTests
             inventory.Extensions[ZebraInventoryReportOptions.ExtensionKey]);
 
         Assert.Equal("zebra.fx9600.llrp-1.0.1", defaults.ProfileId);
-        Assert.True(configuration.RadioPowerState);
-        Assert.Equal((byte)0, configuration.RadioTransmitDelay);
-        Assert.False(configuration.AutonomousModeState);
+        Assert.Null(configuration.RadioPowerState);
+        Assert.Null(configuration.RadioTransmitDelay);
+        Assert.Null(configuration.AutonomousModeState);
+        Assert.Null(configuration.SaveConfiguration);
+        Assert.Null(configuration.SaveTagData);
+        Assert.Null(configuration.SaveTagEventData);
+        Assert.Null(configuration.EnableNxpSetAndResetQuietCommands);
         Assert.False(report.IncludePhase);
 
         string json = ReaderSettingsSerializer.SerializeToJson(defaults.Settings, [ZebraReaderExtension.Instance]);

@@ -67,14 +67,8 @@ public sealed class ZebraReaderExtension :
             context.Identity.FirmwareVersion.StartsWith("3.32.37.0", StringComparison.Ordinal);
         var configurationExtensions = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
-            [ZebraReaderConfiguration.ExtensionKey] = isVerifiedFx9600
-                ? new ZebraReaderConfiguration
-                {
-                    RadioPowerState = true,
-                    RadioTransmitDelay = 0,
-                    AutonomousModeState = false,
-                }
-                : new ZebraReaderConfiguration(),
+            // Vendor optional controls stay unset so the reader remains authoritative.
+            [ZebraReaderConfiguration.ExtensionKey] = new ZebraReaderConfiguration(),
         };
         var inventoryExtensions = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
@@ -98,7 +92,7 @@ public sealed class ZebraReaderExtension :
                 : "zebra.generic.llrp-1.0.1",
             Source = ReaderSettingsDefaultSource.ReaderProfile,
             Notes = generic.Notes.Append(isVerifiedFx9600
-                ? "Applied the verified Zebra FX9600 3.32.37.0 baseline; unverified report extensions remain disabled."
+                ? "Matched the verified Zebra FX9600 3.32.37.0 profile; vendor optional controls are left unset and the reader remains authoritative."
                 : "No verified Zebra model/firmware profile matched; vendor optional controls remain disabled and the reader remains authoritative.").ToArray(),
             Settings = settings,
         };
