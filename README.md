@@ -6,7 +6,7 @@
 ![LLRP](https://img.shields.io/badge/LLRP-1.0.1%20%7C%201.1%20%7C%202.0-2563eb?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)
 
-[V3 documentation](docs/README.md) · [V3 release notes](docs/releases/v3.0.0.md) · [V2 documentation site](https://newton5555.github.io/LLRPCSharp/)
+[V3 documentation](docs/README.md) · [V3 site](https://newton5555.github.io/LLRPCSharp/v3/) · [V3 release notes](docs/releases/v3.0.0.md) · [V2 documentation site](https://newton5555.github.io/LLRPCSharp/)
 
 V3 targets .NET 10 and introduces breaking changes. **3.0.0** is the current V3 release.
 

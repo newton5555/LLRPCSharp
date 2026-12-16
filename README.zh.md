@@ -6,7 +6,7 @@
 ![LLRP](https://img.shields.io/badge/LLRP-1.0.1%20%7C%201.1%20%7C%202.0-2563eb?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)
 
-[V3 文档](docs/README.md) · [V3 发布说明](docs/releases/v3.0.0.md) · [V2 文档站](https://newton5555.github.io/LLRPCSharp/)
+[V3 文档](docs/README.md) · [V3 文档站](https://newton5555.github.io/LLRPCSharp/v3/) · [V3 发布说明](docs/releases/v3.0.0.md) · [V2 文档站](https://newton5555.github.io/LLRPCSharp/)
 
 V3 面向 .NET 10，包含不兼容变更。**3.0.0** 是当前 V3 正式版本。
 

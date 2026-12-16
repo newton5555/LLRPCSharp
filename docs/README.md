@@ -1,7 +1,8 @@
 # Documentation Index
 
-The stable V2 [SDK documentation site](https://newton5555.github.io/LLRPCSharp/)
-is deployed automatically from docs-site/ on pushes to master.
+The V3 [documentation site](https://newton5555.github.io/LLRPCSharp/v3/) and the
+legacy V2 [SDK documentation site](https://newton5555.github.io/LLRPCSharp/) are
+deployed automatically from docs-site/ on pushes to master.
 
 The root [README](../README.md) is the short project introduction. This
 directory contains only the deeper material needed to use, maintain, or extend
