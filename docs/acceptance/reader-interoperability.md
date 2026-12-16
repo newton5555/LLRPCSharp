@@ -6,6 +6,22 @@
 
 - 2026-12-15，`next/v3` `8ef396d`：Zebra FX9600，固件 `3.32.37.0`。`GET_SUPPORTED_VERSION` 收到 `M_UnsupportedVersion (110)`；`Auto` 回落到 LLRP 1.0.1，`Force11` 拒绝连接，`Force101` 可正常初始化并读取能力、配置和资源。读回 0 个 ROSpec、0 个 AccessSpec。此轮未启动盘点、未写配置或标签，是协议选择证据，不是完整真机验收。
 
+## V3.0.0 候选真机验证（2026-12-16，next/v3 `96f179c`）
+
+- **AccessSpec 顺序修复（`accb92a`）**：FX9600 固件只执行在 `START_ROSPEC` 之前已 Enable 的 AccessSpec；旧顺序（START 后 Add/Enable，设备回 `M_Success`）在 10 秒 1500+ 个 `RO_ACCESS_REPORT` 中没有 `OpSpecResult` 并超时；顺序 `ENABLE_ROSPEC → ADD_ACCESSSPEC → ENABLE_ACCESSSPEC → START_ROSPEC` 立即返回 `OpSpecResult`。同一命令序列在 R420 上 A/B/C 三种顺序均 `M_Success` 并清理回 0/0。
+- **FX9600 `192.168.40.88`**（`161/96008`，`3.32.37.0`，`Version101`，天线 4）：
+  - 盘点：5 个唯一 EPC（含 Zebra phase）；60 秒持续盘点 `9896` 报告 / 6 唯一 EPC / `dropped=0`；结束后 `0 ROSpec / 0 AccessSpec`、Idle。
+  - 硬件测试子集：`StandardReader_ConnectInitializesAndReportsCapabilities`、`StandardReader_DefaultSettingsAndConfigurationQuery_Succeed`、`StandardReader_QueriedConfigurationCanBeReappliedWithoutLosingRfTransmitterFields`、`QuerySettingsAsync_ReturnsDeviceConfiguration`、`PhysicalReader_ConnectAndCapabilitiesConformance_Succeeds` 通过；`TagAccess_ReadsTagMemory_NonDestructive` 3 次中 1 次通过、2 次因首个发现标签返回 `Nonspecific_Tag_Error`（多标签探针读到可访问标签）。该 TagAccess 用例结束会留下 `ROSpec 14150/Disabled`，需用例间清理。
+  - 显式重连通过（Ready → Ready、`Version101`、资源 0/0）；帧诊断 256 帧 / 0 解码失败；Force101 标准连接、标准配置原样重放读回一致、资源 0/0。
+  - 标准 TagAccess 写闭环通过：5 秒盘点按读次数选最多标签 `202203020000000000001082000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000`（316 次），User word0 `0000 → 0001` 写成功、回读 `0001`、恢复 `0000` 回读一致，资源清理 0/0。
+  - 标签异常 disposition：弱/特殊标签写 `E280…` 返回 `No_Response_From_Tag`、`B000…` 返回 `Insufficient_Power`；`B00000000000000000000000` User word0 变为 `0001` 且恢复失败，按操作者决定跳过，不计入验收。测试期间设备上 Zebra 可选厂商控制（autonomous、save-*、nxp-quiet）为 true 时后来盘点读不到标签；操作者用其他软件重置为默认（仅 radioPower=true）后恢复。SDK 默认不写这些 Zebra 厂商参数（`96f179c`）。
+- **R420 `192.168.40.87`**（`25882/2001002`，`6.4.1.240`，`Version101`，天线 1 连接、2–4 disconnected）：
+  - 4 根天线一起扫 5 个唯一 EPC（均来自天线 1，RSSI -23/-28/-65）；`LiveSmoke --inventory` 收到 `B00000000000000000000000` antenna 1 RSSI -28，清理 0/0。
+  - 硬件测试 7 项通过：StandardReader 连接/默认设置与配置查询/查询配置重放、`TagAccess_ReadsTagMemory_NonDestructive`、`QuerySettingsAsync_ReturnsDeviceConfiguration`、`ImpinjSerializedTid_IsProjectedWhenRequested`、`PhysicalReader_ConnectAndCapabilitiesConformance_Succeeds`（用例间清理后）。
+  - 显式重连 Ready → Ready、`Version101`、身份不变、资源 0/0；60 秒持续盘点 `285` 报告 / 7 唯一 EPC / `dropped=0`，资源 0/0。
+  - 标准设备 `192.168.1.148` 行 disposition（维护者口径）：不在该地址重复执行，改由 R420 `.87` 的 Force101 + 无任何厂商扩展（`extensions=[]`）标准协议路径覆盖：`StandardReader_ConnectInitializesAndReportsCapabilities`、`StandardReader_DefaultSettingsAndConfigurationQuery_Succeed`、`StandardReader_QueriedConfigurationCanBeReappliedWithoutLosingRfTransmitterFields` 通过；标准盘点 5 EPC；标准 TagAccess 读 User word0 成功；资源 0/0。`StandardReader_InventoryReportsTagsAndCleansUp` 因硬件测试夹具使用 `defaults.Inventory`（带 4 天线配置）覆盖 `AntennaIds=[1]` 触发校验失败，等价标准盘点由上述探针覆盖。
+  - 未完成：候选提交上未重跑 R420 20 次连续显式重连（此前 `0aebe05` 记录）；1.1/2.0 仍以虚拟 CI 为门槛。
+
 ## 3.0.0-preview.1 release verification
 
 - 2026-12-14, published source `0aebe05`: Impinj R420 firmware 6.4.1.240, LLRP 1.0.1, passed 20 consecutive explicit reconnects and a bounded LiveSmoke inventory with a real tag on antenna 1. Post-inventory readback showed zero ROSpecs and zero AccessSpecs. No configuration or tag writes. [Linux CI](https://github.com/newton5555/LLRPCSharp/actions/runs/49222203750) passed 1,008 non-hardware tests, including 100 back-to-back explicit reconnects against a single-client virtual LLRP 2.0 reader; that is not LLRP 2.0 hardware acceptance.

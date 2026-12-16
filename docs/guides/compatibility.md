@@ -15,7 +15,24 @@ This page separates implemented software paths, physical evidence and downloadab
 ## Physical evidence
 
 - **R420:** real EPC and standard TID, selected Impinj report fields (serialized TID, phase and peak RSSI), plus explicit reconnect and cleanup on the V3 preview source (`0aebe05`).
-- **FX9600:** real EPC and attached TID, and Zebra phase on the recorded firmware. This is SDK evidence; it does not qualify the Rust CLI end to end on FX9600. Firmware-reported antenna status may not match physically attached antennas.
-- These records do not qualify real tag writes or locks, all vendor extensions, long-duration capture, or recovery from cable loss. Validate the operations, firmware and antennas used in the deployment.
+- **FX9600:** real EPC and attached TID, and Zebra phase on the recorded firmware. Candidate `96f179c` also passed inventory, explicit reconnect, a 60 s inventory and a User word0 write/restore closed loop on a test tag; this does not qualify the Rust CLI end to end on FX9600. Firmware-reported antenna status may not match physically attached antennas.
+- These records do not qualify arbitrary tag writes or locks, all vendor extensions, long-duration capture, or recovery from cable loss. Validate the operations, firmware and antennas used in the deployment.
+
+## Resource state ordering
+
+ROSpec and AccessSpec commands are order-sensitive on real readers even when a reader acknowledges an out-of-order command with `M_Success`.
+
+- The SDK uses this explicit-start order for managed deployments, including temporary TagAccess inventory:
+  1. `ADD_ROSPEC` (Disabled)
+  2. `ENABLE_ROSPEC` (Inactive/Enabled)
+  3. `ADD_ACCESSSPEC` + `ENABLE_ACCESSSPEC` (graph AccessSpecs and, for TagAccess, the temporary AccessSpec)
+  4. `START_ROSPEC` (Active)
+- Observed device differences:
+  - **Impinj R420:** accepts and executes AccessSpecs enabled either before or after `START_ROSPEC`; all three tested command orders returned `M_Success`.
+  - **Zebra FX9600 `3.32.37.0`:** accepts `ADD_ACCESSSPEC` / `ENABLE_ACCESSSPEC` after `START_ROSPEC` with `M_Success` but does not execute that AccessSpec (no `OpSpecResult`); the AccessSpec must be enabled before `START_ROSPEC`.
+  - **Virtual reader:** rejects `ENABLE_ACCESSSPEC` while the associated ROSpec is `Disabled`; the ROSpec must be Enabled or Active.
+- For temporary inventory and a confirmed stopped managed inventory, the SDK therefore installs and enables the temporary AccessSpec after `ENABLE_ROSPEC` and before `START_ROSPEC`, which all three satisfy.
+- TagAccess on an inventory that is already `Running` reuses the running graph without stopping or restarting the ROSpec (it temporarily disables and restores enabled AccessSpecs; it sends no `STOP_ROSPEC` or `START_ROSPEC`). On FX9600 an AccessSpec enabled after `START_ROSPEC` is not executed, so TagAccess while an inventory is already running is not supported by that firmware; stop the inventory first (the stopped path uses the order above) or perform TagAccess from idle.
+- SDK defaults do not write optional Zebra vendor parameters (`autonomous`, `save-*`, `nxp-quiet`); an explicit `ApplySettingsAsync` with non-null `ZebraReaderConfiguration` fields is required.
 
 See the dated [interoperability record](../acceptance/reader-interoperability.md) for exact scope and the [WinForms instructions](../../samples/LlrpSdk.Demo.WinForms/README.md) for its dedicated test-device workflow.
