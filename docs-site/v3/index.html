@@ -135,7 +135,7 @@
                 <span data-i18n="hero.ctaStart">快速开始</span>
                 <svg class="w-4 h-4 text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 5 7 7-7 7"/></svg>
               </button>
-              <a href="https://github.com/newton5555/LLRPCSharp/releases/tag/v3.0.0" target="_blank" rel="noopener" class="group inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-slate-100 font-semibold text-sm transition-colors">
+              <a href="#downloads" class="group inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-slate-100 font-semibold text-sm transition-colors">
                 <svg class="w-4 h-4 text-slate-400 group-hover:text-cyan-300 transition-colors" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 <span data-i18n="hero.ctaDl">下载发布包</span>
               </a>
@@ -357,7 +357,7 @@ Reads=1    FirstSeen=04:36:12 UTC</div>
                 </div>
                 <span class="font-mono text-[11px] text-teal-600 font-semibold">04</span>
               </div>
-              <div class="font-mono text-[11px] font-bold tracking-wider text-ink uppercase mb-1.5" data-i18n="sdk.f4t">LTK.NET 的现代替代</div>
+              <div class="font-mono text-[11px] font-bold tracking-wider text-ink uppercase mb-1.5" data-i18n="sdk.f4t">LTK.NET 的现代化选择</div>
               <p class="text-xs text-inkSoft leading-relaxed" data-i18n="sdk.f4">1.0.1 消息/参数/枚举与官方 LTKNET 同名同数，客户端事务、事件与自定义扩展钩子一一对应；另加 1.1 / 2.0、高层 SDK 与 Rust 终端。</p>
             </div>
           </div>
@@ -428,7 +428,7 @@ Reads=1    FirstSeen=04:36:12 UTC</div>
       <div class="max-w-6xl mx-auto px-4 sm:px-6">
         <div class="land-head">
           <div class="land-kicker">COMPATIBILITY</div>
-          <h2 class="land-title" data-i18n="compat.title">兼容性与 LTK.NET 替代</h2>
+          <h2 class="land-title" data-i18n="compat.title">兼容性与 LTK.NET 迁移</h2>
           <p class="land-desc" data-i18n="compat.desc">协议面按 LLRP 规范逐项生成，1.0.1 与官方 LTK.NET 同名同数；真机结论只适用于记录过的型号、固件与操作。</p>
         </div>
         <div class="compat-grid">
@@ -437,7 +437,7 @@ Reads=1    FirstSeen=04:36:12 UTC</div>
               <thead><tr><th data-i18n="compat.th1">能力</th><th data-i18n="compat.th2">覆盖情况</th></tr></thead>
               <tbody>
                 <tr><td>LLRP 1.0.1</td><td data-i18n="compat.r1">42 消息 / 111 参数 / 42 枚举 / 14 choice，与官方 LTKNET 逐一对应；Impinj R420、Zebra FX9600 真机只读实测</td></tr>
-                <tr><td>LLRP 1.1 / 2.0</td><td data-i18n="compat.r2">GET/SET_SUPPORTED_VERSION 协商与虚拟端点互操作；不宣称真机认证</td></tr>
+                <tr><td>LLRP 1.1 / 2.0</td><td data-i18n="compat.r2">GET_SUPPORTED_VERSION / SET_PROTOCOL_VERSION 协商与虚拟端点互操作；不宣称真机认证</td></tr>
                 <tr><td>Impinj</td><td data-i18n="compat.r3">10.58 定义全量：4 消息 / 104 参数 / 49 枚举，UseImpinj() 自动激活</td></tr>
                 <tr><td>Zebra</td><td data-i18n="compat.r4">4 消息 / 74 参数，UseZebra() 按设备身份激活</td></tr>
                 <tr><td data-i18n="compat.r5k">自定义扩展</td><td data-i18n="compat.r5">直接导入 LTK XML 定义生成代码；Codec Registry 注册自定义消息/参数</td></tr>
@@ -450,7 +450,7 @@ Reads=1    FirstSeen=04:36:12 UTC</div>
           </div>
           <div class="compat-card">
             <div class="land-kicker">LTK.NET</div>
-            <h3 class="compat-h" data-i18n="compat.mTitle">为什么可以替代 LTK.NET</h3>
+            <h3 class="compat-h" data-i18n="compat.mTitle">从 LTK.NET 迁移</h3>
             <ul class="migrate-list">
               <li data-i18n="compat.m1">1.0.1 协议面与官方 LTKNET 逐项同名同数（42 消息 / 111 参数 / 42 枚举 / 14 choice）</li>
               <li data-i18n="compat.m2">LLRPClient 的事务、事件、原始帧与自定义消息/参数钩子都有对应实现</li>
@@ -483,7 +483,7 @@ Reads=1    FirstSeen=04:36:12 UTC</div>
             </div>
             <div>
               <div class="font-display font-bold text-base text-ink" data-i18n="docs.sdkTitle">SDK 完整指南</div>
-              <p class="mt-1.5 text-xs text-inkSoft leading-relaxed" data-i18n="docs.sdkDesc">连接、配置、盘点与标签操作的中文教程与示例。</p>
+              <p class="mt-1.5 text-xs text-inkSoft leading-relaxed" data-i18n="docs.sdkDesc">连接、配置、盘点与标签操作的指南与示例。</p>
             </div>
           </a>
 
@@ -590,8 +590,8 @@ Reads=1    FirstSeen=04:36:12 UTC</div>
         <div class="faq-grid">
           <details class="faq-item"><summary data-i18n="faq.q1">没有硬件能先试吗？</summary><p data-i18n="faq.a1">能。运行 <code>.\llrp.exe --sim</code> 打开内置模拟读写器，用 F2 Dashboard 看盘点、<code>/diagnostics</code> 看帧解码；SDK 测试可直接用虚拟读写器 LlrpDevice.Virtual.Hosting。</p></details>
           <details class="faq-item"><summary data-i18n="faq.q2">支持哪些读写器和协议版本？</summary><p data-i18n="faq.a2">LLRP 1.0.1 / 1.1 / 2.0。1.0.1 在 Impinj R420 与 Zebra FX9600 上有只读真机证据；1.1 / 2.0 目前经虚拟端点互操作验证。</p></details>
-          <details class="faq-item"><summary data-i18n="faq.q3">和 LTK.NET 是什么关系？</summary><p data-i18n="faq.a3">可替代官方 LTK.NET：1.0.1 消息/参数/枚举同名同数，Impinj 10.58 扩展全量生成，客户端事务、事件与自定义扩展钩子都有对应；另加 1.1 / 2.0、高层 SDK 和现场终端。</p></details>
-          <details class="faq-item"><summary data-i18n="faq.q4">能做哪些标签操作？</summary><p data-i18n="faq.a4">标准 C1G2 读 / 写（EPC 与存储器）/ 锁 / 灭活 / 块擦除，以及批量序列；同时支持配置查询/应用与 ROSpec / AccessSpec 托管。</p></details>
+          <details class="faq-item"><summary data-i18n="faq.q3">和 LTK.NET 是什么关系？</summary><p data-i18n="faq.a3">LLRPCSharp 提供现代 .NET 替代方案：1.0.1 协议定义及 Impinj 10.58 扩展生成覆盖，并提供事务、事件、扩展钩子与高层 SDK。它不是 LTK.NET 二进制或源码兼容替换；需重新编译、适配 API 并验证设备行为。</p></details>
+          <details class="faq-item"><summary data-i18n="faq.q4">能做哪些标签操作？</summary><p data-i18n="faq.a4">实现标准 C1G2 读、写、锁、灭活、块擦除及操作序列；具体操作取决于标签与读写器。一般真机写入、锁等不在 V3.0.0 已验收范围内。对有副作用的操作先确认目标和读回结果，不盲目重试。</p></details>
           <details class="faq-item"><summary data-i18n="faq.q5">许可证是什么？</summary><p data-i18n="faq.a5">MIT。SDK、CLI 与虚拟设备同仓开源。</p></details>
         </div>
       </div>
@@ -604,6 +604,7 @@ Reads=1    FirstSeen=04:36:12 UTC</div>
       <div class="flex flex-wrap items-center gap-5">
         <span class="font-display font-bold text-white">LLRPCSharp · 3.0.0</span>
         <a href="../v2/" data-i18n="download.v2" class="hover:text-white">V2 历史文档</a>
+        <a href="https://github.com/newton5555/LLRPCSharp/tree/v3.0.0/docs" class="hover:text-white" data-i18n="footer.snapshot">3.0.0 原始文档快照</a>
         <a href="https://github.com/newton5555/LLRPCSharp/blob/master/docs/README.md" target="_blank" rel="noopener" class="group inline-flex items-center gap-1 hover:text-white transition-colors">
           <span data-i18n="footer.docs">文档源码</span>
           <svg class="ext-arrow w-3 h-3 text-slate-500 group-hover:text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>

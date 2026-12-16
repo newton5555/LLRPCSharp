@@ -5,6 +5,8 @@ running the normal reader workflow. It hides versioned LLRP messages and
 resource lifecycles behind `LlrpReader`, `ReaderSettings`, and
 `InventorySession`.
 
+Install the released .NET 10 SDK with `dotnet add package LlrpSdk --version 3.0.0`. Keep optional vendor packages at the same version. See the [V3 documentation](https://yankai0227.me/LLRPCSharp/) and [release scope](https://github.com/newton5555/LLRPCSharp/blob/v3.0.0/docs/guides/compatibility.md).
+
 ## What It Provides
 
 - LLRP 1.0.1, 1.1 and 2.0 connection and version negotiation;
@@ -58,8 +60,7 @@ not send protocol messages. `ApplySettingsAsync()` deploys managed settings in
 a stopped state; `StartPreparedInventoryAsync()` starts the deployed inventory and
 returns an isolated report stream. The quick start above uses inventory-only deployment, does not write persistent reader configuration, and uses a separate cleanup token. Replace the documentation address with a dedicated test reader.
 
-The SDK has two control planes. The managed plane owns ROSpec 14150,
-AttachedData AccessSpec 14151, and temporary Tag Access resources. The expert
+The SDK separates managed and expert control. 14150 and 14151 are default resource IDs, not proof of ownership. A managed claim requires confirmed resource definitions and lifecycle authority; foreign resources with those IDs are preserved by default. The expert
 plane is exposed by `reader.RoSpecs`, `reader.AccessSpecs`, and `reader.Protocol`
 side-by-side; it is available whenever the connection is Ready and callers own
 the resource lifecycle. Expert writes end an active managed session and mark
@@ -73,8 +74,7 @@ foreign ROSpecs and AccessSpecs untouched. Use the overload accepting
 `ResourceTakeoverPolicy.ReplaceAll` only when deleting every standard resource is
 intentional. `ObserveResourcesAsync()` refreshes the observed resource snapshot
 and is useful for inspection, but it is not required before a managed operation.
-`StartExistingRoSpecAsync(id)` can attach a report session to an expert/raw-created
-ROSpec without compiling, replacing, or deleting it.
+`StartExistingRoSpecAsync(id)` starts and controls execution of an existing eligible ROSpec without replacing its definition. `AttachInventoryAsync(id)` observes an already-running external ROSpec without starting or stopping it; stopping the observation session only detaches locally.
 
 `ReaderCapabilities.ResourceLimits` exposes nullable ROSpec, AccessSpec, graph,
 OpSpec, priority, and C1G2 select-filter limits. A zero is an explicit device
@@ -90,6 +90,8 @@ session still accepts non-conflicting inventory reports. Do not consume both
 an observer outlet for the same inventory. For direct LLRP messages, expert
 ROSpec/AccessSpec ownership, or protocol generation, use the lower-level
 `LlrpNet` projects.
+
+Automatic reconnect is opt-in, bounded, and does not replay tag writes or restore inventory authority. After reconnect, inspect the actual resource state before deploying again. Hardware evidence is limited to recorded firmware and operations; 1.1 and 2.0 have virtual interoperability evidence, not physical certification.
 
 ## License And Standard
 

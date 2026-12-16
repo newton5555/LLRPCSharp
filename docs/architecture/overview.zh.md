@@ -82,7 +82,10 @@ ROSpec/AccessSpec 转成版本中立的设备请求；TCP 端口不选择设备�
 LLRPCSharp/
 ├── LLRPCSharp.slnx                     [解决方案]
 ├── /src/
-│   ├── LlrpCli/                         [通用客户端 CLI，项目直接位于 src 下]
+│   ├── LlrpCli/                         [C# 命令行客户端]
+│   ├── LlrpCli.Core/                    [共享命令与业务层]
+│   ├── LlrpCli.Host/                    [私有 .NET IPC Host]
+│   ├── LlrpCli.Tui/                     [Rust Reader Console]
 │   ├── LlrpVirtualDevice.Cli/           [虚拟设备 CLI，项目直接位于 src 下]
 │   ├── LlrpNet/                         [解决方案文件夹：通信层 + 协议层]
 │   │   ├── LlrpNet.Core/
@@ -115,8 +118,8 @@ LLRPCSharp/
 ```mermaid
 graph TB
     subgraph Layer3["Layer 3: 应用与 CLI 工具层"]
-        CLI["LlrpCli Live Shell 交互终端"]
-        Scripts["一次性命令与 Agent 自动化"]
+        CLI["Rust Reader Console / 私有 Host"]
+        Scripts["C# CLI / 共享命令层"]
         App["开发者应用系统"]
     end
 
@@ -192,7 +195,10 @@ TCP / LLRP 二进制协议 / 真实或虚拟读写器
 | `LlrpNet.ProtocolModel` | 机器可读协议定义模型、XML/YAML 导入和校验输入。 |
 | `LlrpNet.ProtocolGenerator` | 从协议定义生成 C# 类型、Codec 和 Registry Module。 |
 | `LlrpSdk` | `LlrpReader`、状态机、高级盘点、资源服务、版本 Adapter、扩展生命周期。 |
-| `LlrpCli` | 通用客户端 SDK 的命令行使用者、诊断入口和回归辅助工具。 |
+| `LlrpCli` | C# 命令行 SDK 消费方，在线和离线操作。 |
+| `LlrpCli.Core` | 共享命令目录和业务操作。 |
+| `LlrpCli.Host` | Rust 前端的私有 NDJSON IPC Host。 |
+| `LlrpCli.Tui` | Rust 交互式 Reader Console；3.0.0 发布范围为 Windows x64。 |
 | `LlrpVirtualDevice.Cli` | 虚拟设备 SDK 门面的命令行使用者。 |
 | `LlrpDevice.Abstractions` | 版本中立的身份、配置、盘点、Tag Access 与设备事件合同。 |
 | `LlrpDevice.Server` | 通用 LLRP 设备端 TCP 服务、版本分发、资源状态、报告和故障 Hook。 |
@@ -224,7 +230,7 @@ LLRP 版本差异由 `ILlrpProtocolAdapter` 屏蔽。业务层面对统一的 `L
 
 ## 设计约束
 
-- 不建设图形化上位机作为当前阶段目标。
+- WinForms 是公共 SDK 源码示例，不是完整的读写器管理产品。
 - 不把规划中的 API 当作当前 API；当前能力以 `docs/status.md` 为准。
 - 不手写生成目录下的 `.g.cs`。
-- 不让 Raw Protocol 操作悄悄污染 Managed 意图：只读 `GET_*` 保持观测有效，写入和精确帧只把设备观测标为 Stale/Unknown，不清空 DesiredState。默认 `PreserveForeign` 只协调 SDK 保留资源并保留外部 ROSpec/AccessSpec，只有显式 `ReplaceAll` 才用 LLRP ID=0 全量删除；`SynchronizeStateAsync()` 刷新快照供检查，但不是托管 API 前置条件。
+- 不让 Raw Protocol 操作悄悄污染 Managed 意图：只读 `GET_*` 保持观测有效，写入和精确帧只把设备观测标为 Stale/Unknown，不清空 DesiredState。默认 `PreserveForeign` 只协调已确认定义及归属的资源，ID 本身不证明所有权，并保留外部 ROSpec/AccessSpec，只有显式 `ReplaceAll` 才用 LLRP ID=0 全量删除；`ObserveResourcesAsync()` 刷新快照供检查，但不是托管 API 前置条件。

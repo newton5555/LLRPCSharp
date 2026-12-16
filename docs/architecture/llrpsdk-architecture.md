@@ -135,70 +135,39 @@ LlrpSdk
 
 ## 3. LlrpReader 暴露给外面的接口
 
-### 3.1 公共面清单
+### 3.1 V3.0.0 公共 API 与状态边界
 
-**构建** `LlrpReader.CreateBuilder(host)` → 流式 builder(`WithPort/WithProtocolVersionPolicy/UseImpinj/UseReaderExtension/UseProtocolModule/WithFrameObserver/WithAutomaticReconnect/WithKeepaliveTimeout/...`) → `Build()`
+公共签名以 [V3 声明索引](../guides/v3-public-api-reference.md) 为准；行为及迁移见 [V3 API 指南](../guides/v3-public-api.md)。以下只说明架构职责，不重复维护签名清单。
 
-**生命周期** `ConnectAsync` / `DisconnectAsync` / `ReconnectAsync` / `DisposeAsync`;属性 `ConnectionState` / `IsConnected` / `ConnectionId` / `NegotiatedVersion` / `OperationState` / `ResourceMode` / `IsManagedStateSynchronized` / `Options`
+| 职责 | 入口 / 状态 |
+|---|---|
+| 创建与连接 | `LlrpReader.CreateBuilder(host)`、`ConnectAsync`、`DisconnectAsync`、`ReconnectAsync`、`DisposeAsync`；连接状态与协商版本 |
+| 设备配置 | `QueryConfigurationAsync`、`ValidateConfigurationAsync`、`ApplyConfigurationAsync`；`ReaderConfiguration` 与只读状态分离 |
+| 组合设置 | `GetDefaultSettingsAsync`、`ValidateSettingsAsync`、`QuerySettingsAsync`、`ApplySettingsAsync` |
+| 盘点意图与计划 | `ValidateInventoryAsync`、`CompileInventoryPlanAsync`、`PrepareInventoryAsync`、`StartInventoryAsync(settings)`、`StartPreparedInventoryAsync` |
+| 运行与释放 | `StopInventoryAsync`、`ClearInventorySettingsAsync`、显式 `RedeployInventoryAsync` |
+| 观察与专家资源 | `ObserveResourcesAsync`、`RoSpecs`、`AccessSpecs`、`Protocol`；`StartExistingRoSpecAsync` 控制已有定义的执行，`AttachInventoryAsync` 仅观察已运行任务 |
+| 标签操作 | `ReadTidAsync`、`ReadTagMemoryAsync`、`WriteTagMemoryAsync`、`WriteEpcAsync` 等标准 Tag Access 与序列 |
+| 报告与事件 | `InventorySession.ReadReportsAsync`、`ReadTagReportsAsync`、`TagsReported`；`ReadMessagesAsync`、`RequestTagReportsAsync`、设备及生命周期事件 |
+| 元数据 | `Identity`、`Capabilities`、`Extensions`、`RefreshCapabilitiesAsync` |
 
-**盘点** `StartInventoryAsync(settings)`(部署+启动,默认保留 foreign)/ `StartInventoryAsync()`(启动或协调已部署)/ `StartExistingRoSpecAsync(id)`(接入现有 ROSpec) / `StopAsync` / `ClearManagedSettingsAsync` / `SynchronizeStateAsync` / `CurrentInventorySettings`
+### 3.2 门面机制与不变量
 
-**配置** `QuerySettingsAsync` → `ReaderSettingsSnapshot` / `GetDefaultSettingsAsync` / `ValidateSettingsAsync` / `ApplySettingsAsync` / `SetGpoAsync`
+- **连接、意图、定义归属、观察、运行状态分离。** `DesiredSettings` 是请求意图；`AppliedInventory` 是已确认的本地部署声明；`ResourceObservation` 是有新鲜度的设备事实；`RuntimeState` 是一致的本地运行状态。单独读取若干便捷属性不等同于原子设备快照。
+- **资源归属不由 ID 决定。** 14150/14151 是默认 ID，不是所有权证据。`PreserveForeign` 只协调已确认的定义，保护外部资源；显式 `ReplaceAll` 才允许标准资源全量删除。连接中断、未知效果或专家写入可能使本地声明失效；不能自动重新认领相同 ID。读回也不意味着重新取得生命周期归属。
+- **盘点入口分工。** `StartInventoryAsync(settings)` 部署并启动；`PrepareInventoryAsync(settings)` 准备禁用的资源图；`StartPreparedInventoryAsync()` 只启动已确认部署，不重建意图。普通 Stop 保留定义，Clear 清理已确认的盘点资源及意图，不清除设备配置。
+- **执行和观察不是一回事。** `StartExistingRoSpecAsync(id)` 可启动符合条件的已有定义，停止会控制该 ROSpec，定义保留。`AttachInventoryAsync(id)` 对已运行的外部 ROSpec 做只读接入，停止/释放观察句柄不停止设备任务。
+- **报告交付。** 活动盘点的会话流、连接流和事件三选一；`RequestTagReportsAsync` 是 GET_REPORT 请求入口，不把它当作第四个持续消费出口。帧、解码消息、标签报告和观察事件具有各自的容量及丢弃/故障策略；不承诺无损或全局事件顺序。
+- **连接代际与重连。** 协议版本在每次连接中按策略协商；Force101 不探测，Force11/Force20 要求目标版本，Auto 尝试最高支持版本。自动重连默认关闭，启用后有有限尝试次数；手动断开/释放取消后台重连。重连不恢复旧资源归属、不自动启动盘点、不重放命令。旧会话与新连接之间的工作必须隔离。
+- **版本与扩展。** 版本化协议类型保持在编译、翻译及适配边界内。CLI、Demo 和第三方应用使用公共 SDK，不通过内部协调器绕开约束。
 
-**标签访问** `ReadTagMemoryAsync` / `WriteTagMemoryAsync` / `LockTagMemoryAsync` / `KillTagAsync` / `BlockEraseTagMemoryAsync` / `ExecuteTagAccessAsync` / `ExecuteTagAccessSequenceAsync` / `GetTagReportsAsync`
+### 3.3 公开属性与观察刷新
 
-**专家协议控制面** `RoSpecs` / `AccessSpecs` / `Protocol`(typed/raw 收发) / `ReadMessagesAsync` / `ReadTagReportsAsync` / `Registry`(只读视图 `ILlrpCodecRegistryReader`)/ `RefreshCapabilitiesAsync`。资源 API 在连接 Ready 后直接可用，不需要额外的模式切换。
-
-**元数据** `Identity` / `Capabilities` / `Extensions`
-
-**事件(11 个)** `ConnectionChanged` / `ErrorOccurred` / `TagsReported` / `GpiChanged` / `AntennaChanged` / `KeepaliveReceived` / `KeepaliveTimedOut` / `ReportBufferOverflow` / `ReportBufferWarning` / `ReaderExceptionOccurred` / `TagReportsDropped`
-
-**内部面(只供版本边界组件,外部不可用)** `CompileDefaultInventoryRoSpec` / `TransactAsync` / `TransactSessionAsync` / `TransactDuringInitializationAsync` / `TransactDuringExtensionInitializationAsync` / `SendAsync` / `TransactRawAsync` / `SendRawAsync` / `NextMessageId` / `SelectProtocolAdapter` / `Logger` / `StartAsync(settings)`
-
-### 3.2 门面机制(改它之前必须懂)
-
-- **三个状态正交**:`ConnectionState`(Disconnected→Connecting→Negotiating→Initializing→Ready)管连接;
-  `OperationState`(Idle/Starting/Inventorying/Stopping)管盘点；`ResourceMode` 只描述托管观察状态（Idle/HighLevelConfigured/HighLevelRunning/AttachedInventory/StateUnknown），专家协议资源不再进入额外的资源模式。
-- **报告出口:三个投递出口三选一,`GetTagReportsAsync` 不是第四个**。三个出口同一时刻只归一个,谁先消费谁认领,
-  其余立即抛 `InvalidOperationException`:
-
-  | 出口 | 作用域 | 隔离方式 | 适用场景 |
-  |---|---|---|---|
-  | `InventorySession.ReadReportsAsync()` | 会话级 | 会话私有有界 channel,按 RoSpecId/AccessSpecId 过滤 | 托管盘点(主流;平台/CLI 均用此) |
-  | `TagsReported` 事件 | 连接级 | 裸广播,不过滤 | 无会话时观察全连接报告(CLI 无会话 fallback) |
-  | `ReadTagReportsAsync()` | 连接级 | 连接级有界 channel,不过滤 | 专家/raw ROSpec 报表的中性观察出口 |
-
-  `GetTagReportsAsync()` 是另一条轴(拉取):发 `GET_REPORT` 主动取设备缓冲,结果只经返回值交付,不进上述任一出口。
-- **托管资源与观测分离**:高层盘点使用固定 ROSpec 14150 / AccessSpec 14151。默认
-  `ResourceTakeoverPolicy.PreserveForeign` 只替换 SDK 自有资源并保留 foreign；只有显式
-  `ReplaceAll` 才调用 LLRP id=0 删除全部标准 ROSpec/AccessSpec。Raw/专家写入只使观测
-  `Stale/Unknown`，不清空 DesiredState；`SynchronizeStateAsync` 只刷新快照，不是托管调用前置条件。
-- **盘点两段式入口是有意设计**:`StartInventoryAsync(settings)` = 部署+启动(一段式,独占接管);
-  `StartInventoryAsync()` = 仅启动"已部署未运行"的托管盘点(两段式第二段,配合 `ApplySettingsAsync`)。
-  两个重载共用动词 Start 是"激活"语义统一,不是过设计;参数类型不同故编译期消歧,无已部署配置时无参版抛
-  `InvalidOperationException`(不会静默做错)。场景选择见 `docs/guides/sdk-api-guide.md` 的盘点入口决策表。
-- **版本在连接时锁定**:`Auto`(默认)通过 `GET_SUPPORTED_VERSION` 探测并优先选择最高支持版本(2.0 → 1.1)，设备拒绝探测时保留 1.0.1;
-  需要切换到高版本时发送 `SET_PROTOCOL_VERSION`。`Force101` 不探测;`Force11` / `Force20` 在目标版本不可用时连接失败，不静默回退。
-
-### 3.3 公开属性分类(常量 / 快照 / 派生)
-
-Reader 的只读属性按"是否会变、变了由谁刷"分三档,避免把不同生命周期的值混为一谈:
-
-**连接期常量** —— 连上后锁定,断线/重连才重新确定,不存在"刷新"需求:
-- `Identity`(厂商/型号/固件/序列号,设备固定身份,连接时取一次)
-- `NegotiatedVersion`(协商结果,连接期锁定)
-- `Options`(构造期传入的不可变选项,永不变化;对外仅暴露运行期常量,`TransportFactory`/`FrameObserver`/`ProtocolModules`/`ReaderExtensions` 等构造期实现细节为 internal)
-- `ConnectionId`(当前连接的诊断标识)
-
-**快照** —— 可能变,各有唯一刷新入口,不跨职责隐性刷新:
-- `Capabilities` → 刷新口 `RefreshCapabilitiesAsync`(设备能力热变更才需重查;连接初始化那次即默认值)
-- `DesiredSettings` / `CurrentInventorySettings` 保存托管意图；`ReaderResourceSnapshot` 与 `ObservedState` 保存设备观测，刷新口为 `QuerySettingsAsync` / `SynchronizeStateAsync` / 盘点生命周期
-- 原则:每个"拉取"操作只刷新它自己负责的快照。查配置(`QuerySettingsAsync`)不重拉能力,重拉能力(`RefreshCapabilitiesAsync`)不碰配置。
-
-**派生/实时** —— 直接由底层状态机或标志驱动,不缓存:
-- `IsConnected` / `ConnectionState`(连接状态机)
-- `OperationState` / `ResourceMode`(盘点与资源状态机;也会被 `QuerySettingsAsync`/`SynchronizeStateAsync` 对齐)
-- `IsManagedStateSynchronized`(兼容名称，表示 ROSpec/AccessSpec 观测快照可信度；Raw 写入后可为 `false`，高层 API 不要求先置回)
+- 连接期元数据：`Identity`、`NegotiatedVersion`、`ConnectionId` 随连接代际确定；断开后不能作为当前设备事实。构造期 `Options` 与连接状态不同。
+- 能力：`Capabilities` 由初始化或 `RefreshCapabilitiesAsync` 更新。
+- 设备配置：`QueryConfigurationAsync` 和 `QuerySettingsAsync` 读取对应快照；不隐式重新部署资源。
+- 资源：`ObserveResourcesAsync` 读取资源定义和运行事实；只读观察不能证明拥有资源。使用 `ResourceObservation` 判断新鲜度，使用 `AppliedInventory` 判断已确认部署，使用 `RuntimeState` 判断本地运行。便捷属性是投影，不是额外事实源。
+- 请求取消、超时和失败不能撤销已经执行的设备命令；清理可能继续执行。具体错误和资源恢复合同见 [公共 API 指南](../guides/v3-public-api.md)。
 
 ## 4. Impinj 扩展 SDK 项目(LlrpSdk.Extensions.Impinj)的内部技术结构
 

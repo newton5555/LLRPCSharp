@@ -96,7 +96,10 @@ communication and protocol layer.
 LLRPCSharp/
 ├── LLRPCSharp.slnx                     [solution]
 ├── /src/
-│   ├── LlrpCli/                         [general client CLI, directly under src]
+│   ├── LlrpCli/                         [C# command-line client]
+│   ├── LlrpCli.Core/                    [shared command/business layer]
+│   ├── LlrpCli.Host/                    [private .NET IPC host]
+│   ├── LlrpCli.Tui/                     [Rust Reader Console]
 │   ├── LlrpVirtualDevice.Cli/           [virtual-device CLI, directly under src]
 │   ├── LlrpNet/                         [solution folder: transport + protocol]
 │   │   ├── LlrpNet.Core/
@@ -129,8 +132,8 @@ maintained in [`source-structure.md`](source-structure.md).
 ```mermaid
 graph TB
     subgraph Layer3["Layer 3: Application & CLI Layer"]
-        CLI["LlrpCli Live Shell"]
-        Scripts["CLI One-Shot Commands"]
+        CLI["Rust Reader Console / private Host"]
+        Scripts["C# CLI / shared command layer"]
         App["User Applications"]
     end
 
@@ -204,7 +207,10 @@ TCP / LLRP binary protocol / real or virtual readers
 | `LlrpNet.ProtocolModel` | Machine-readable protocol definition model plus XML/YAML import and validation inputs. |
 | `LlrpNet.ProtocolGenerator` | C# type, codec, and registry module generation from protocol definitions. |
 | `LlrpSdk` | `LlrpReader`, state machine, high-level inventory, resource services, version adapters, and extension lifecycle. |
-| `LlrpCli` | General client-side command-line SDK consumer, diagnostics entry point, and regression helper. |
+| `LlrpCli` | C# command-line SDK consumer; offline and online operations. |
+| `LlrpCli.Core` | Shared command catalog and business operations. |
+| `LlrpCli.Host` | Private NDJSON IPC host for the Rust front end. |
+| `LlrpCli.Tui` | Rust interactive reader console; Windows x64 release scope for 3.0.0. |
 | `LlrpVirtualDevice.Cli` | Command-line consumer of the virtual-device SDK facade. |
 | `LlrpDevice.Abstractions` | Version-neutral identity, configuration, inventory, Tag Access, and device-event contracts. |
 | `LlrpDevice.Server` | Generic LLRP device-side TCP service, version dispatch, resource state, reports, and fault hooks. |
@@ -236,8 +242,8 @@ Codec conflicts for the same wire identity must fail rather than silently overwr
 
 ## Design Constraints
 
-- A graphical reader management application is not a current-phase goal.
+- WinForms is a public-SDK source sample, not a full reader management product.
 - Planned APIs must not be described as current APIs; `docs/status.md` is the source of truth for current capabilities.
 - Do not hand-edit generated `.g.cs` files.
-- High-level inventory and tag-access operations own their SDK-reserved ROSpec/AccessSpec IDs while keeping desired settings separate from the observed device snapshot. The default `PreserveForeign` policy reconciles SDK-owned resources and preserves foreign resources; only explicit `ReplaceAll` uses LLRP ID zero to delete all standard resources. Expert writes are serialized with managed operations and may be followed immediately by a managed call.
-- Raw Protocol operations must not silently corrupt managed intent. Read-only `GET_*` messages leave observation current; writes and exact frames mark observation stale without clearing DesiredState. `SynchronizeStateAsync()` refreshes the snapshot for inspection and is not a prerequisite for managed APIs.
+- High-level inventory and tag-access operations acquire authority through confirmed definitions and acknowledgements, not SDK-reserved ROSpec/AccessSpec IDs alone while keeping desired settings separate from the observed device snapshot. The default `PreserveForeign` policy reconciles SDK-owned resources and preserves foreign resources; only explicit `ReplaceAll` uses LLRP ID zero to delete all standard resources. Expert writes are serialized with managed operations and may be followed immediately by a managed call.
+- Raw Protocol operations must not silently corrupt managed intent. Read-only `GET_*` messages leave observation current; writes and exact frames mark observation stale without clearing DesiredState. `ObserveResourcesAsync()` refreshes the snapshot for inspection and is not a prerequisite for managed APIs.

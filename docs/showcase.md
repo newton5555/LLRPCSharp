@@ -27,7 +27,7 @@ coupling them to one application stack.
 
 ### 3. Clean Adapter Boundary
 
-- **Version isolation**: LLRP 1.0.1, 1.1, and 2.0 are isolated behind `ILlrpProtocolAdapter`; LLRP 2.0 protocol assets and SDK adapter baseline are implemented, with real-device acceptance pending.
+- **Version isolation**: LLRP 1.0.1, 1.1, and 2.0 are isolated behind `ILlrpProtocolAdapter`; V3.0.0 validates 1.1/2.0 through virtual interoperability; 1.0.1 carries the recorded R420/FX9600 physical evidence.
 - **Version-neutral application entry points**: Application code works primarily with managed APIs such as `LlrpReader`, `InventorySettings`, ROSpec services, and AccessSpec services instead of hand-assembling versioned protocol messages.
 
 ### 4. Pluggable Reader Extensions
@@ -40,17 +40,17 @@ coupling them to one application stack.
 ### 1. Session Lifecycle Management
 
 - **Connection and version negotiation**: Supports automatic protocol version negotiation (1.0.1 / 1.1 / 2.0), with policy-based forcing of 1.0.1, 1.1, or 2.0.
-- **Limited automatic reconnect**: Provides `LlrpAutomaticReconnectOptions` and `WithAutomaticReconnect(...)` as a reconnect baseline after unexpected disconnects. After a successful reconnect the SDK queries the device's current ROSpec/AccessSpec state and realigns its internal state (observing reality rather than re-applying the previous desired configuration).
-- **Managed state synchronization**: The SDK keeps desired managed settings separate from the observed device snapshot. Read-only `GET_*` Raw messages do not invalidate observation; writes and exact frames mark observation stale without erasing desired settings. `SynchronizeStateAsync()` refreshes the snapshot for inspection and is not required before managed APIs. The default `PreserveForeign` policy reconciles SDK-owned IDs while preserving foreign resources; `ReplaceAll` is the explicit full-delete policy. `StartExistingRoSpecAsync(id)` can expose an expert/raw-created ROSpec through the normal report session without replacing it.
+- **Limited automatic reconnect**: Provides `LlrpAutomaticReconnectOptions` and `WithAutomaticReconnect(...)` for opt-in, bounded recovery after unexpected disconnects. The default is off. After a successful reconnect the SDK queries the device's current ROSpec/AccessSpec state and realigns its internal state (observing reality rather than re-applying the previous desired configuration).
+- **Managed state synchronization**: The SDK keeps desired managed settings separate from the observed device snapshot. Read-only `GET_*` Raw messages do not invalidate observation; writes and exact frames mark observation stale without erasing desired settings. `ObserveResourcesAsync()` refreshes the snapshot for inspection and is not required before managed APIs. The default `PreserveForeign` policy reconciles confirmed SDK-owned definitions while preserving foreign resources; `ReplaceAll` is the explicit full-delete policy. `StartExistingRoSpecAsync(id)` controls an existing eligible ROSpec without replacing its definition; `AttachInventoryAsync(id)` observes an existing run without controlling it.
 
 ### 2. Advanced Resource Control
 
 - **ROSpec lifecycle service**: `reader.RoSpecs` provides Add, Delete, Enable, Disable, Start, Stop, and GetAll operations.
 - **AccessSpec lifecycle service**: `reader.AccessSpecs` provides Add, Delete, Enable, Disable, and GetAll operations.
-- **Inventory entry points**: `StartInventoryAsync(settings)` deploys and starts inventory and returns an `InventorySession` with an isolated report stream; `StartInventoryAsync()` starts the previously deployed inventory. The session-less `StartAsync` overloads are internal (tag access and connection-level flows only). `ReadTagReportsAsync` and `TagsReported` observe the whole connection, and the first report outlet consumed for an inventory owns delivery; the other outlets fail fast until that inventory stops.
+- **Inventory entry points**: `StartInventoryAsync(settings)` deploys and starts inventory and returns an `InventorySession` with an isolated report stream; `PrepareInventoryAsync(settings)` prepares a disabled graph and `StartPreparedInventoryAsync()` starts the confirmed deployment. The session-less `StartAsync` overloads are internal (tag access and connection-level flows only). `ReadTagReportsAsync` and `TagsReported` observe the whole connection, and the first report outlet consumed for an inventory owns delivery; the other outlets fail fast until that inventory stops.
 
 ### 3. CLI Diagnostics and Interop
 
-- **Online diagnostics**: `LlrpCli` supports connect, monitor, and live shell workflows for observing reader interactions.
-- **Offline protocol tools**: `inspect`, `decode`, `validate`, and `encode` inspect, decode (supporting single frames and `.pcapng` capture analysis), validate, and construct LLRP messages without a connected reader (supporting 1.0.1, 1.1, 2.0, Impinj, and Zebra).
+- **Online diagnostics**: The Windows x64 Rust Reader Console provides bilingual interactive workflows, dashboard and bounded wire diagnostics through a private .NET Host. The separate C# CLI provides multi-platform command-line operations.
+- **Offline protocol tools (C# CLI)**: `inspect`, `decode`, `validate`, and `encode` inspect, decode (supporting single frames and `.pcapng` capture analysis), validate, and construct LLRP messages without a connected reader (supporting 1.0.1, 1.1, 2.0, Impinj, and Zebra).
 - **Raw frame observation**: `ILlrpFrameObserver` and `LlrpFrameJournal` can capture complete TX/RX frames at the Transport/Session boundary for hex diagnostics, auditing, and interoperability analysis.

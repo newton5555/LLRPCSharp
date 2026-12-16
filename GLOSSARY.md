@@ -1,6 +1,6 @@
 # LLRPCSharp domain glossary
 
-Status: initial v3 design vocabulary, agreed direction; not an assertion that v3 is implemented. English is authoritative.
+Status: V3.0.0 released domain vocabulary. English is authoritative; the [public API guide](docs/guides/v3-public-api.md) defines the released behavior.
 
 - **Reader**: one SDK facade for a connected physical or virtual LLRP endpoint. One reader uses one logical connection/session at a time.
 - **Reader configuration**: device-level writable settings; distinct from read-only device status and inventory definitions.
@@ -17,7 +17,7 @@ Status: initial v3 design vocabulary, agreed direction; not an assertion that v3
 - **Observed**: device facts obtained from protocol responses/events, with freshness and scope.
 - **Runtime**: live operation/session state and logical authority, not a copy of the desired configuration.
 - **Resource capacity**: device-supported count of persisted resources. Separate from concurrent execution capability and logical authority.
-- **Authority conflict**: a proposed mutation that conflicts with an active SDK-managed resource. Resolution must be explicit; exact API remains open.
+- **Authority conflict**: a proposed mutation that conflicts with an active SDK-managed resource. Resolution must be explicit; the default PreserveForeign policy preserves unclaimed resources, and ReplaceAll requires explicit destructive authorization.
 - **Reconciliation**: comparison of known desired/applied/observed state. It is not synonymous with re-deployment.
 - **Projection**: mapping protocol facts or reports into high-level values; not necessarily a lossless inverse of compilation.
 - **Connection generation**: identity of a particular connection lifetime, preventing stale work from affecting its successor.

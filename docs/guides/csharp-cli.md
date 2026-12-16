@@ -25,4 +25,8 @@ Extract the entire archive and retain its runtime files. From the extracted dire
 ./LlrpCli --help
 ```
 
+## Choose an operation
+
+The C# client exposes `status`, `caps`, `inventory` and resource/tag operations for online use; `inspect`, `decode`, `validate` and `encode` are offline protocol tools. Start by inspecting `status --help` and `caps --help` (append these arguments to the extracted executable). The status command connects, reports negotiated identity and version, and disconnects. Inventory and mutations require independent review of resource ownership. Command-specific help is the authoritative list of parameters and version/vendor options; do not assume Rust TUI interaction or option syntax applies.
+
 Use a dedicated test reader and confirm operation-specific help before issuing commands that change device state. The Rust TUI is distributed separately as Windows x64 only, with a bundled Host. For a TCP test endpoint use the [Virtual Device SDK and CLI](virtual-device-cli.md). For protocol and hardware limits see the [compatibility matrix](compatibility.md).

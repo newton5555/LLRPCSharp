@@ -20,6 +20,7 @@ Start with the [V3 quick start](../README.md#quick-start) or the [compatibility 
 - [C# CLI (`LlrpCli`)](guides/csharp-cli.md): separate multi-platform command-line client.
 - [Virtual Device SDK and CLI](guides/virtual-device-cli.md): deterministic test endpoints.
 - [V2 → V3 migration](guides/migrate-v2-to-v3.md): breaking changes and upgrade checklist.
+- [Console SDK Demo](guides/sdk-demo.md): public API scenarios, virtual interop and hardware boundaries.
 - [WinForms SDK Demo](../samples/LlrpSdk.Demo.WinForms/README.md): source sample, inventory profiles and safe replacement.
 - [Current Status](status.md): what is implemented and what is not.
 
@@ -27,6 +28,7 @@ Start with the [V3 quick start](../README.md#quick-start) or the [compatibility 
 
 - [Architecture Overview](architecture/overview.md): layer boundaries and
   ownership.
+- [SDK architecture](architecture/llrpsdk-architecture.md): reader facade, state and version adapters.
 - [Source Structure](architecture/source-structure.md): repository and project
   map.
 - [Protocol Extension Guide](architecture/protocol-extension-guide.md): adding
@@ -36,6 +38,7 @@ Start with the [V3 quick start](../README.md#quick-start) or the [compatibility 
 
 ## Validate And Reference
 
+- [Testing and release validation](../tests/README.md): .NET, Windows Rust PTY, package-consumer and hardware gates.
 - [Reader Interoperability Acceptance](acceptance/reader-interoperability.md):
   real-device and virtual-device release checks.
 - [Protocol References](references/README.md): standards and vendor references.
@@ -51,5 +54,4 @@ Start with the [V3 quick start](../README.md#quick-start) or the [compatibility 
 - [v2.0.4 Release Notes](releases/v2.0.4.md)
 - [v2.0.3 Release Notes](releases/v2.0.3.md)
 
-The roadmap is maintained for project planning, but is intentionally not part
-of the user-facing README path.
+Current maintenance priorities: [roadmap](roadmap.md). Dated development notes, ADRs and [pre-release roadmap](roadmap-v3-development.md) are historical evidence, not current release blockers.

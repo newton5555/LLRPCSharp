@@ -24,7 +24,7 @@ Registry、异步传输、版本 Adapter 和托管 Reader API。协议资产因�
 
 ### 3. 干净的适配器边界
 
-- **协议版本隔离**：LLRP 1.0.1、1.1 与 2.0 均通过 `ILlrpProtocolAdapter` 实现隔离；LLRP 2.0 协议资产与 SDK 适配器基线已就绪，待实机验收。
+- **协议版本隔离**：LLRP 1.0.1、1.1 与 2.0 均通过 `ILlrpProtocolAdapter` 实现隔离；V3.0.0 的 1.1/2.0 通过虚拟互操作验收；1.0.1 具有记录中的 R420/FX9600 真机证据。
 - **版本无关的上层入口**：应用层优先面对 `LlrpReader`、`InventorySettings`、ROSpec 和 AccessSpec 服务等托管 API，减少业务代码直接拼装协议报文的需要。
 
 ### 4. 可插拔的厂商扩展系统
@@ -37,17 +37,17 @@ Registry、异步传输、版本 Adapter 和托管 Reader API。协议资产因�
 ### 1. 会话生命周期管理
 
 - **连接与版本协商**：支持协议版本自动协商（1.0.1 / 1.1 / 2.0），并可按策略强制指定版本（1.0.1、1.1 或 2.0）。
-- **有限自动重连**：提供 `LlrpAutomaticReconnectOptions` 和 `WithAutomaticReconnect(...)`，用于意外断线后的重连基线。重连成功后 SDK 会自动查询设备当前 ROSpec/AccessSpec 状态并对齐内部状态（只对齐设备现状，不重放之前的期望配置）。
-- **托管状态同步**：SDK 将持久 DesiredState 与设备 Observed 快照分离。只读 `GET_*` Raw 报文不会使观测失效；写入和精确帧只标记观测 Stale，不清空托管意图。`SynchronizeStateAsync()` 刷新快照供检查，不是托管 API 的前置条件。默认 `PreserveForeign` 只协调 SDK 自有 ID 并保留外部资源；`ReplaceAll` 才是显式全量删除策略。`StartExistingRoSpecAsync(id)` 可把专家/Raw 创建的 ROSpec 接入正常报告 Session，不编译、替换或删除它。
+- **有限自动重连**：提供 `LlrpAutomaticReconnectOptions` 和 `WithAutomaticReconnect(...)`，用于意外断线后的可选有限次恢复，默认关闭。重连成功后 SDK 会自动查询设备当前 ROSpec/AccessSpec 状态并对齐内部状态（只对齐设备现状，不重放之前的期望配置）。
+- **托管状态同步**：SDK 将持久 DesiredState 与设备 Observed 快照分离。只读 `GET_*` Raw 报文不会使观测失效；写入和精确帧只标记观测 Stale，不清空托管意图。`ObserveResourcesAsync()` 刷新快照供检查，不是托管 API 的前置条件。默认 `PreserveForeign` 只协调已确认归属的 SDK 资源定义 并保留外部资源；`ReplaceAll` 才是显式全量删除策略。`StartExistingRoSpecAsync(id)` 控制符合条件的既有 ROSpec 执行，不替换其定义；`AttachInventoryAsync(id)` 仅观察已运行任务，不控制其执行。
 
 ### 2. 进阶资源控制
 
 - **ROSpec 生命周期服务**：`reader.RoSpecs` 提供 Add、Delete、Enable、Disable、Start、Stop、GetAll 等操作。
 - **AccessSpec 生命周期服务**：`reader.AccessSpecs` 提供 Add、Delete、Enable、Disable、GetAll 等操作。
-- **盘点入口**：`StartInventoryAsync(settings)` 部署并启动盘点，返回带独立报告流的 `InventorySession`；`StartInventoryAsync()` 启动之前已部署的盘点。无会话版的 `StartAsync` 重载已转为 internal（仅 Tag Access 与连接级流程使用）。`ReadTagReportsAsync` 与 `TagsReported` 观察整个连接；同一次盘点首次消费的报告出口取得所有权，其他出口在盘点停止前立即报错。
+- **盘点入口**：`StartInventoryAsync(settings)` 部署并启动盘点，返回带独立报告流的 `InventorySession`；`PrepareInventoryAsync(settings)` 准备禁用的资源图，`StartPreparedInventoryAsync()` 启动已确认部署。无会话版的 `StartAsync` 重载已转为 internal（仅 Tag Access 与连接级流程使用）。`ReadTagReportsAsync` 与 `TagsReported` 观察整个连接；同一次盘点首次消费的报告出口取得所有权，其他出口在盘点停止前立即报错。
 
 ### 3. CLI 诊断与互操作套件
 
-- **在线诊断**：`LlrpCli` 支持连接、监控和 Live Shell，用于快速观察设备交互。
-- **离线协议工具**：支持 `inspect`、`decode`、`validate` 和 `encode`，可在不连接设备的情况下检查、解码（支持单帧与 `.pcapng` 抓包分析）、校验与构造 LLRP 报文（支持 1.0.1、1.1、2.0 及 Impinj、Zebra 扩展）。
+- **在线诊断**：Windows x64 Rust Reader Console 通过私有 .NET Host 提供双语交互、仪表盘和有界报文诊断；独立 C# CLI 提供多平台命令行操作。
+- **离线协议工具（C# CLI）**：支持 `inspect`、`decode`、`validate` 和 `encode`，可在不连接设备的情况下检查、解码（支持单帧与 `.pcapng` 抓包分析）、校验与构造 LLRP 报文（支持 1.0.1、1.1、2.0 及 Impinj、Zebra 扩展）。
 - **原始帧观测**：`ILlrpFrameObserver` 和 `LlrpFrameJournal` 可在 Transport/Session 边界记录完整 TX/RX 帧，便于 Hex 诊断、审计和互操作分析。

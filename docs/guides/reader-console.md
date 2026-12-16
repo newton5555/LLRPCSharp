@@ -24,6 +24,10 @@ reader disconnect
 
 Use your dedicated test reader's real address instead of the example address. Inventory start can offer a review if the default ROSpec/AccessSpec IDs conflict. Cancel if the task is not yours or the proposed removal is not intended. To inspect an existing running ROSpec use the corresponding attach operation, which observes without stopping the reader task. Explicit reconnect opens a fresh connection. If the peer drops the connection during version negotiation, it can try once more. It does not restart inventory or replay writes.
 
+## Safe operation
+
+A successful connection is not proof that resources belong to the application. Inspect ROSpec/AccessSpec definitions before confirming takeover. The default managed policy preserves foreign resources. A timeout or disconnection may leave device-side changes; reconnect and inspect rather than blindly repeating a mutation. SIM is a local UI rehearsal, not a TCP virtual-reader certification. For TCP tests use the [Virtual Device SDK and CLI](virtual-device-cli.md).
+
 ## Inventory and diagnostics
 
 - **F2** opens Dashboard. **Tab** opens Tags there, with a filtered view of tracked EPCs (up to 10,000). The inline sample and /tags picker are smaller. Copy formats include TSV, CSV, HTML and Markdown when available. Untracked EPCs cannot be reconstructed from the view.

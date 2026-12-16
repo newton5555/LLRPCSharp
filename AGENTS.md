@@ -94,7 +94,7 @@ Version must always be explicit in SDK/CLI/tool code — never rely on a
   `src/LlrpSdk/Protocol/Llrp11ProtocolAdapter.cs`
 - Transport/session core: `src/LlrpNet/LlrpNet.Core/Session/`,
   `src/LlrpNet/LlrpNet.Core/Transport/`
-- CLI commands: `src/LlrpCli/Commands/`
+- CLI: `src/LlrpCli/`, shared operations `src/LlrpCli.Core/`, private IPC Host `src/LlrpCli.Host/`, Rust console `src/LlrpCli.Tui/`
 - Virtual device: `src/LlrpDevice.Server/`, `src/LlrpDevice.Virtual/`, and
   `src/LlrpDevice.Virtual.Hosting/`; device-side CLI:
   `src/LlrpVirtualDevice.Cli/`
@@ -102,7 +102,7 @@ Version must always be explicit in SDK/CLI/tool code — never rely on a
 
 ## Current Boundaries
 
-- LLRP 1.0.1 and 1.1 have usable adapter baselines.
+- LLRP 1.0.1, 1.1 and 2.0 have released SDK/virtual interoperability paths. Physical evidence in 3.0.0 is limited to the recorded 1.0.1 readers and operations; 1.1/2.0 are virtual-only acceptance.
 - LLRP 2.0 has a generated protocol layer (`V2_0`) and an SDK adapter baseline (`Llrp20ProtocolAdapter` with `Auto`/`Force20` negotiation); real-device interoperability is unverified. Zebra has a wire package (`LlrpNet.Protocol.Zebra`) and a typed SDK extension (`LlrpSdk.Extensions.Zebra` with `UseZebra()`); recorded FX9600 evidence is limited to the operations and firmware in `docs/acceptance/reader-interoperability.md`.
 - `InventorySettings` currently represents inventory intent, not a full reader
   configuration snapshot.
@@ -110,8 +110,8 @@ Version must always be explicit in SDK/CLI/tool code — never rely on a
   configuration-only APIs; settings and tag-report contributors are implemented
   extension contracts. Dynamic YAML runtime loading remains planned. (Standard Tag Access — read,
   write, lock, kill, block erase — is implemented; see `docs/status.md`.)
-- Automatic reconnect is limited; it does not yet restore desired ROSpec,
-  AccessSpec, or managed inventory state.
+- Automatic reconnect is off by default, opt-in and bounded. It does not restore inventory, reclaim resources or replay commands. Preserve this contract; unattended retry policies beyond it belong to applications.
+- Rust Reader Console 3.0.0 ships Windows x64 only. Separate C# CLI archives exist for Windows/Linux/macOS; do not infer Rust qualification from those archives.
 
 ## Documentation Rules
 

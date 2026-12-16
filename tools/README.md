@@ -1,5 +1,7 @@
 # Developer Tools & Utility Scripts
 
+V3.0.0 维护基线。完整验收顺序见 [测试指南](../tests/README.md)。
+
 本目录包含 `LLRPCSharp` 仓库的开发辅助工具、自动化脚本与测试验证小工具。
 
 ## 脚本与工具清单
@@ -43,3 +45,7 @@ After packing the four release packages into a local directory, run `./tools/Tes
 ## Release reference validation
 
 Run `./tools/Test-ReleaseVersion.ps1` and `./tools/Test-ReleaseRef.ps1` for the local release contracts. `./tools/Assert-ReleaseRef.ps1 -Tag v<version>` additionally requires the exact existing Git tag to resolve to the checked-out commit. Both the release preflight and publication job use this guard; no tag is created by the validation script.
+
+## Windows Rust Reader Console packaging
+
+`./tools/Publish-InlineTui.ps1 -UseEnvironmentRust -OutputDirectory <new-directory>` builds the Windows x64 Rust front end and self-contained Host using the environment Rust installation. Keep the output together. The same package is tested by `Test-InlineTuiLanguagePty.py` and `Test-InlineTuiPackagePty.py`; see the [test guide](../tests/README.md) for the exact commands. Linux/macOS C# CLI archives are independent of this Rust package. Do not treat `LlrpSdk.LiveSmoke` as full hardware acceptance or publish from these local scripts.
