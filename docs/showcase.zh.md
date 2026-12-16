@@ -38,7 +38,7 @@ Registry、异步传输、版本 Adapter 和托管 Reader API。协议资产因�
 
 - **连接与版本协商**：支持协议版本自动协商（1.0.1 / 1.1 / 2.0），并可按策略强制指定版本（1.0.1、1.1 或 2.0）。
 - **有限自动重连**：提供 `LlrpAutomaticReconnectOptions` 和 `WithAutomaticReconnect(...)`，用于意外断线后的可选有限次恢复，默认关闭。重连成功后 SDK 会自动查询设备当前 ROSpec/AccessSpec 状态并对齐内部状态（只对齐设备现状，不重放之前的期望配置）。
-- **托管状态同步**：SDK 将持久 DesiredState 与设备 Observed 快照分离。只读 `GET_*` Raw 报文不会使观测失效；写入和精确帧只标记观测 Stale，不清空托管意图。`ObserveResourcesAsync()` 刷新快照供检查，不是托管 API 的前置条件。默认 `PreserveForeign` 只协调已确认归属的 SDK 资源定义 并保留外部资源；`ReplaceAll` 才是显式全量删除策略。`StartExistingRoSpecAsync(id)` 控制符合条件的既有 ROSpec 执行，不替换其定义；`AttachInventoryAsync(id)` 仅观察已运行任务，不控制其执行。
+- **托管状态同步**：SDK 将持久 DesiredState 与设备 Observed 快照分离。只读 `GET_*` Raw 报文不会使观测失效；写入和精确帧只标记观测 Stale，不清空托管意图。`ObserveResourcesAsync()` 刷新快照供检查，不是托管 API 的前置条件。默认 `PreserveForeign` 只协调已确认归属的 SDK 资源定义并保留外部资源；`ReplaceAll` 才是显式全量删除策略。`StartExistingRoSpecAsync(id)` 控制符合条件的既有 ROSpec 执行，不替换其定义；`AttachInventoryAsync(id)` 仅观察已运行任务，不控制其执行。
 
 ### 2. 进阶资源控制
 
