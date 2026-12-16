@@ -24,6 +24,52 @@ public sealed class Llrp20NegotiationTests
     }
 
     [Fact]
+    public async Task Force11_SendsSetProtocolVersion11_WhenReaderSupports20()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var transport = new ScriptedLlrpTransport
+        {
+            SupportedVersionResponseFactory = id => LlrpTestFrames.SupportedVersionResponse(id, supportedVersion: 3),
+        };
+        LlrpReaderOptions options = new LlrpReaderBuilder("scripted.local")
+            .WithTransportFactory(_ => transport)
+            .WithProtocolVersionPolicy(LlrpProtocolVersionPolicy.Force11)
+            .BuildOptions();
+        await using var reader = new LlrpReader(options);
+
+        await Assert.ThrowsAnyAsync<Exception>(() => reader.ConnectAsync(timeout.Token));
+
+        byte[]? setFrame = transport.SentFrames.FirstOrDefault(frame =>
+            LlrpMessageHeader.Decode(frame).MessageType ==
+            LlrpNet.Protocol.Messages.V1_1.SET_PROTOCOL_VERSION.MessageType);
+        Assert.NotNull(setFrame);
+        Assert.True(
+            setFrame!.Length >= LlrpMessageHeader.EncodedLength + 1,
+            $"SET_PROTOCOL_VERSION frame is {setFrame.Length} bytes: {Convert.ToHexString(setFrame)}");
+        Assert.Equal((byte)LlrpProtocolVersion.Version11, setFrame[LlrpMessageHeader.EncodedLength]);
+    }
+
+    [Fact]
+    public async Task Force11_RejectsReaderThatSupportsOnly101()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var transport = new ScriptedLlrpTransport
+        {
+            SupportedVersionResponseFactory = id => LlrpTestFrames.SupportedVersionResponse(id, supportedVersion: 1),
+        };
+        LlrpReaderOptions options = new LlrpReaderBuilder("scripted.local")
+            .WithTransportFactory(_ => transport)
+            .WithProtocolVersionPolicy(LlrpProtocolVersionPolicy.Force11)
+            .BuildOptions();
+        await using var reader = new LlrpReader(options);
+
+        await Assert.ThrowsAsync<NotSupportedException>(() => reader.ConnectAsync(timeout.Token));
+        Assert.DoesNotContain(transport.SentFrames, frame =>
+            LlrpMessageHeader.Decode(frame).MessageType ==
+            LlrpNet.Protocol.Messages.V1_1.SET_PROTOCOL_VERSION.MessageType);
+    }
+
+    [Fact]
     public async Task Auto_SendsSetProtocolVersion20_WhenReaderSupports20()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));

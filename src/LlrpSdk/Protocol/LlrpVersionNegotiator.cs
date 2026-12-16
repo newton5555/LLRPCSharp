@@ -56,23 +56,38 @@ internal static class LlrpVersionNegotiator
                 Enum.GetName(typeof(V11Enumerations.StatusCode), (long)supported.LLRPStatus.StatusCode));
         }
 
-        bool requireVersion20 = options.ProtocolVersionPolicy == LlrpProtocolVersionPolicy.Force20;
-        LlrpProtocolVersion target = supported.SupportedVersion >= (byte)LlrpProtocolVersion.Version20
-            ? LlrpProtocolVersion.Version20
-            : supported.SupportedVersion >= (byte)LlrpProtocolVersion.Version11
-                ? requireVersion20
-                    ? throw new NotSupportedException(
-                        $"Reader {reader.ConnectionId} supports LLRP through {supported.SupportedVersion}, but LLRP 2.0 was required.")
-                    : LlrpProtocolVersion.Version11
-                : LlrpProtocolVersion.Version101;
+        LlrpProtocolVersion target;
+        switch (options.ProtocolVersionPolicy)
+        {
+            case LlrpProtocolVersionPolicy.Force11:
+                if (supported.SupportedVersion < (byte)LlrpProtocolVersion.Version11)
+                {
+                    throw new NotSupportedException(
+                        $"Reader {reader.ConnectionId} supports LLRP through {supported.SupportedVersion}, but LLRP 1.1 was required.");
+                }
+
+                target = LlrpProtocolVersion.Version11;
+                break;
+            case LlrpProtocolVersionPolicy.Force20:
+                if (supported.SupportedVersion < (byte)LlrpProtocolVersion.Version20)
+                {
+                    throw new NotSupportedException(
+                        $"Reader {reader.ConnectionId} supports LLRP through {supported.SupportedVersion}, but LLRP 2.0 was required.");
+                }
+
+                target = LlrpProtocolVersion.Version20;
+                break;
+            default:
+                target = supported.SupportedVersion >= (byte)LlrpProtocolVersion.Version20
+                    ? LlrpProtocolVersion.Version20
+                    : supported.SupportedVersion >= (byte)LlrpProtocolVersion.Version11
+                        ? LlrpProtocolVersion.Version11
+                        : LlrpProtocolVersion.Version101;
+                break;
+        }
+
         if (target == LlrpProtocolVersion.Version101)
         {
-            if (requireVersion)
-            {
-                throw new NotSupportedException(
-                    $"Reader {reader.ConnectionId} supports LLRP through {supported.SupportedVersion}, but a newer version was required.");
-            }
-
             reader.Logger.LogDebug(
                 "Reader {ConnectionId} supports LLRP through {SupportedVersion}; retaining LLRP 1.0.1.",
                 reader.ConnectionId,

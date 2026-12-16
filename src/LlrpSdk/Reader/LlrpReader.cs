@@ -43,6 +43,7 @@ public sealed class LlrpReader : IAsyncDisposable
     private Task? _keepaliveMonitorTask;
     private CancellationTokenSource? _automaticReconnectCancellation;
     private Task? _automaticReconnectTask;
+    private bool _automaticReconnectRestartRequested;
     private readonly ReaderStateStore _state = new();
     private readonly ConfigurationService _configuration;
     private readonly InventoryCompiler _compiler;
@@ -345,7 +346,7 @@ public sealed class LlrpReader : IAsyncDisposable
     {
         _connection.ThrowIfExtensionCallback();
         ThrowIfDisposed();
-        CancelAutomaticReconnect();
+        await CancelAutomaticReconnectAsync().ConfigureAwait(false);
         var transitions = new List<StateTransition>();
         Exception? reportedError = null;
 
@@ -790,7 +791,7 @@ public sealed class LlrpReader : IAsyncDisposable
     {
         _connection.ThrowIfExtensionCallback();
         ThrowIfDisposed();
-        CancelAutomaticReconnect();
+        await CancelAutomaticReconnectAsync().ConfigureAwait(false);
         var transitions = new List<StateTransition>();
         Exception? reportedError = null;
 
@@ -854,7 +855,7 @@ public sealed class LlrpReader : IAsyncDisposable
         ThrowIfDisposed();
         if (cancelAutomaticReconnect)
         {
-            CancelAutomaticReconnect();
+            await CancelAutomaticReconnectAsync().ConfigureAwait(false);
         }
         var transitions = new List<StateTransition>();
         Exception? reportedError = null;
@@ -2179,12 +2180,12 @@ public sealed class LlrpReader : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _connection.ThrowIfExtensionCallback();
-        CancelAutomaticReconnect();
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
             return;
         }
 
+        await CancelAutomaticReconnectAsync().ConfigureAwait(false);
         var transitions = new List<StateTransition>();
         Exception? failure = null;
         await _connection.LifecycleGate.WaitAsync().ConfigureAwait(false);
@@ -3335,18 +3336,25 @@ public sealed class LlrpReader : IAsyncDisposable
     private void StartAutomaticReconnect()
     {
         LlrpAutomaticReconnectOptions? options = Options.AutomaticReconnect;
-        if (options is null || Volatile.Read(ref _disposed) != 0)
+        if (options is null)
         {
             return;
         }
 
         lock (_automaticReconnectGate)
         {
-            if (_automaticReconnectTask is not null)
+            if (Volatile.Read(ref _disposed) != 0 || ConnectionState != ReaderConnectionState.Faulted)
             {
                 return;
             }
 
+            if (_automaticReconnectTask is not null)
+            {
+                _automaticReconnectRestartRequested = true;
+                return;
+            }
+
+            _automaticReconnectRestartRequested = false;
             var cancellation = new CancellationTokenSource();
             _automaticReconnectCancellation = cancellation;
             _automaticReconnectTask = RunAutomaticReconnectAsync(cancellation, options);
@@ -3359,63 +3367,111 @@ public sealed class LlrpReader : IAsyncDisposable
     {
         try
         {
-            for (int attempt = 1; attempt <= options.MaximumAttempts; attempt++)
+            try
             {
-                await Task.Delay(options.GetDelay(attempt), cancellation.Token).ConfigureAwait(false);
-                if (ConnectionState != ReaderConnectionState.Faulted)
+                for (int attempt = 1; attempt <= options.MaximumAttempts; attempt++)
                 {
-                    return;
+                    await Task.Delay(options.GetDelay(attempt), cancellation.Token).ConfigureAwait(false);
+                    if (ConnectionState != ReaderConnectionState.Faulted)
+                    {
+                        return;
+                    }
+
+                    try
+                    {
+                        await ReconnectAsync(cancellation.Token, cancelAutomaticReconnect: false).ConfigureAwait(false);
+                        _logger.LogInformation(
+                            "LLRP reader session {ConnectionId} reconnected automatically on attempt {Attempt}",
+                            ConnectionId,
+                            attempt);
+                        return;
+                    }
+                    catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+                    {
+                        return;
+                    }
+                    catch (Exception exception)
+                    {
+                        _logger.LogWarning(
+                            exception,
+                            "Automatic reconnect attempt {Attempt} of {MaximumAttempts} failed for LLRP reader {ConnectionId}",
+                            attempt,
+                            options.MaximumAttempts,
+                            ConnectionId);
+                    }
                 }
 
-                try
-                {
-                    await ReconnectAsync(cancellation.Token, cancelAutomaticReconnect: false).ConfigureAwait(false);
-                    _logger.LogInformation(
-                        "LLRP reader session {ConnectionId} reconnected automatically on attempt {Attempt}",
-                        ConnectionId,
-                        attempt);
-                    return;
-                }
-                catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (Exception exception)
-                {
-                    _logger.LogWarning(
-                        exception,
-                        "Automatic reconnect attempt {Attempt} of {MaximumAttempts} failed for LLRP reader {ConnectionId}",
-                        attempt,
-                        options.MaximumAttempts,
-                        ConnectionId);
-                }
+                _logger.LogError(
+                    "Automatic reconnect exhausted {MaximumAttempts} attempts for LLRP reader {ConnectionId}",
+                    options.MaximumAttempts,
+                    ConnectionId);
             }
-
-            _logger.LogError(
-                "Automatic reconnect exhausted {MaximumAttempts} attempts for LLRP reader {ConnectionId}",
-                options.MaximumAttempts,
-                ConnectionId);
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+            {
+            }
         }
         finally
         {
+            bool restart;
             lock (_automaticReconnectGate)
             {
-                if (ReferenceEquals(_automaticReconnectCancellation, cancellation))
+                bool ownsRegistration = ReferenceEquals(_automaticReconnectCancellation, cancellation);
+                if (ownsRegistration)
                 {
                     _automaticReconnectCancellation = null;
                     _automaticReconnectTask = null;
                 }
+
+                restart = ownsRegistration &&
+                    _automaticReconnectRestartRequested &&
+                    Volatile.Read(ref _disposed) == 0 &&
+                    ConnectionState == ReaderConnectionState.Faulted &&
+                    Options.AutomaticReconnect is not null;
+                if (ownsRegistration)
+                {
+                    _automaticReconnectRestartRequested = false;
+                }
             }
 
             cancellation.Dispose();
+            if (restart)
+            {
+                StartAutomaticReconnect();
+            }
         }
     }
 
-    private void CancelAutomaticReconnect()
+    private async Task CancelAutomaticReconnectAsync()
     {
-        lock (_automaticReconnectGate)
+        while (true)
         {
-            _automaticReconnectCancellation?.Cancel();
+            Task? task;
+            lock (_automaticReconnectGate)
+            {
+                _automaticReconnectRestartRequested = false;
+                _automaticReconnectCancellation?.Cancel();
+                task = _automaticReconnectTask;
+            }
+
+            if (task is null)
+            {
+                return;
+            }
+
+            try
+            {
+                await task.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception exception)
+            {
+                _logger.LogWarning(
+                    exception,
+                    "Automatic reconnect stopped with an error for LLRP reader {ConnectionId}",
+                    ConnectionId);
+            }
         }
     }
 

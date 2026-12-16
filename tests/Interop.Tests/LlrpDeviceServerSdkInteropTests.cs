@@ -634,6 +634,34 @@ public sealed class LlrpDeviceServerSdkInteropTests
         Assert.Empty(await reader.RoSpecs.GetAllAsync(timeout.Token));
     }
 
+    [Fact]
+    public async Task Force11_Negotiates11_AgainstServerSupporting20()
+    {
+        await using var device = new VirtualLlrpDevice();
+        await using var server = new LlrpDeviceServer(
+            new LlrpDeviceServerOptions
+            {
+                Port = 0,
+                ProtocolVersion = LlrpProtocolVersion.Version20,
+            },
+            device);
+        await server.StartAsync();
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using LlrpReader reader = LlrpReader.CreateBuilder("127.0.0.1")
+            .WithPort(server.Port)
+            .WithConnectTimeout(TimeSpan.FromSeconds(2))
+            .WithRequestTimeout(TimeSpan.FromSeconds(2))
+            .WithProtocolVersionPolicy(LlrpProtocolVersionPolicy.Force11)
+            .Build();
+
+        await reader.ConnectAsync(timeout.Token);
+        Assert.Equal(LlrpProtocolVersion.Version11, reader.NegotiatedVersion);
+        ReaderCapabilities capabilities = await reader.RefreshCapabilitiesAsync(timeout.Token);
+        Assert.Equal((ushort)4, capabilities.MaxNumberOfAntennas);
+        await reader.DisconnectAsync(timeout.Token);
+    }
+
     [Theory]
     [InlineData(LlrpProtocolVersion.Version101, LlrpProtocolVersionPolicy.Force101)]
     [InlineData(LlrpProtocolVersion.Version11, LlrpProtocolVersionPolicy.Force11)]

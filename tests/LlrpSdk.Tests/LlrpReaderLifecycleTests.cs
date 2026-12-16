@@ -540,6 +540,47 @@ public sealed class LlrpReaderLifecycleTests
         }
     }
 
+    [Fact]
+    public async Task DisposeAsync_CancelsAutomaticReconnectAttemptInFlight()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var transport = new ScriptedLlrpTransport();
+        var reader = LlrpReader.CreateBuilder("scripted.local")
+            .WithTransportFactory(_ => transport)
+            .WithAutomaticReconnect(new LlrpAutomaticReconnectOptions(
+                maximumAttempts: 3, initialDelay: TimeSpan.FromMilliseconds(10),
+                maximumDelay: TimeSpan.FromMilliseconds(10)))
+            .Build();
+        try
+        {
+            var faulted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            reader.ConnectionChanged += (_, args) =>
+            {
+                if (args.CurrentState == ReaderConnectionState.Faulted) { faulted.TrySetResult(); }
+            };
+            await reader.ConnectAsync(timeout.Token);
+            var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            transport.ConnectGate = gate;
+            transport.EnqueueFailure(new IOException("simulated receive failure"));
+            await faulted.Task.WaitAsync(timeout.Token);
+            while (transport.ConnectCallCount < 2)
+            {
+                await Task.Delay(10, timeout.Token);
+            }
+
+            await reader.DisposeAsync().AsTask().WaitAsync(timeout.Token);
+
+            Assert.Equal(ReaderConnectionState.Disconnected, reader.ConnectionState);
+            int connectsAfterDispose = transport.ConnectCallCount;
+            await Task.Delay(100, timeout.Token);
+            Assert.Equal(connectsAfterDispose, transport.ConnectCallCount);
+        }
+        finally
+        {
+            await reader.DisposeAsync();
+        }
+    }
+
     internal static LlrpReader CreateReader(ScriptedLlrpTransport transport)
     {
         LlrpReaderOptions options = new LlrpReaderBuilder("scripted.local")
