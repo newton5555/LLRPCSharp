@@ -10,6 +10,7 @@ V3.0.0 维护基线。完整验收顺序见 [测试指南](../tests/README.md)�
 |---|---|---|---|
 | `Generate-ProtocolCode.ps1` | PowerShell 脚本 | 自动化触发 `LlrpNet.ProtocolGenerator.Tool` 重新生成 LLRP 1.0.1/1.1/Impinj/2.0 的 `.g.cs` 协议代码；Impinj 生成资产写入独立的 `LlrpNet.Protocol.Impinj`。 | `./tools/Generate-ProtocolCode.ps1` |
 | `Verify-SourceEncoding.ps1` | PowerShell 脚本 | 检查协议生成的 `.g.cs` 文件编码和换行，确保遵守仓库规范（UTF-8 无 BOM、CRLF）；CI 和 Release 会自动执行。 | `./tools/Verify-SourceEncoding.ps1` |
+| `Package-InlineTuiMsix.ps1` | PowerShell 脚本 | 将自包含的 Windows x64 Reader Console 发布产物打包为 Microsoft Store 提交用 MSIX；归属信息可通过参数覆盖。 | `./tools/Package-InlineTuiMsix.ps1` |
 | `LlrpSdk.LiveSmoke/` | 控制台工具 | 读写器实机/烟雾测试实用小工具，用于快速连接硬件并验证端到端盘点与事件流。 | `dotnet run --project tools/LlrpSdk.LiveSmoke` |
 
 ---
@@ -49,3 +50,7 @@ Run `./tools/Test-ReleaseVersion.ps1` and `./tools/Test-ReleaseRef.ps1` for the 
 ## Windows Rust Reader Console packaging
 
 `./tools/Publish-InlineTui.ps1 -UseEnvironmentRust -OutputDirectory <new-directory>` builds the Windows x64 Rust front end and self-contained Host using the environment Rust installation. Keep the output together. The same package is tested by `Test-InlineTuiLanguagePty.py` and `Test-InlineTuiPackagePty.py`; see the [test guide](../tests/README.md) for the exact commands. Linux/macOS C# CLI archives are independent of this Rust package. Do not treat `LlrpSdk.LiveSmoke` as full hardware acceptance or publish from these local scripts.
+
+### Microsoft Store MSIX packaging
+
+`./tools/Package-InlineTuiMsix.ps1` packs the self-contained output of `Publish-InlineTui.ps1` into a Windows x64 `.msix` using `packaging/msix/Package.appxmanifest`, the Store assets under `packaging/msix/Assets/`, and the Windows SDK `makeappx.exe`. It produces an unsigned package that Microsoft Store re-signs; `-PackageName`, `-Publisher`, `-PublisherDisplayName`, and `-Version` override the Partner Center identity values. See [packaging/msix/README.md](../packaging/msix/README.md).
