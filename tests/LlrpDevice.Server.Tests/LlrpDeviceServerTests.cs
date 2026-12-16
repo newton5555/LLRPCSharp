@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using LlrpDevice.Abstractions;
@@ -81,7 +82,7 @@ public sealed class LlrpDeviceServerTests
     }
 
     [Fact]
-    public async Task Single_client_server_releases_slot_when_closed_peer_is_not_yet_observed()
+    public async Task Single_client_server_waits_for_closed_peer_cleanup_before_accepting_reconnect()
     {
         var observer = new BlockingReceiveObserver();
         await using var device = new ScriptedLlrpDevice();
@@ -102,36 +103,174 @@ public sealed class LlrpDeviceServerTests
             {
                 await first.ConnectAsync(IPAddress.Loopback, server.Port, timeout.Token);
                 NetworkStream stream = first.GetStream();
-                await ReadNotificationAsync(stream, timeout.Token);
+                Assert.Equal((ushort)63, await ReadFrameTypeAsync(stream, timeout.Token));
                 await Task.Delay(50, timeout.Token);
-                byte[] setReaderConfig =
-                [
-                    0x04, 0x03, 0x00, 0x00, 0x00, 0x0B, 0x00, 0x00, 0x00, 0x01, 0x00,
-                ];
-                await stream.WriteAsync(setReaderConfig, timeout.Token);
+                await stream.WriteAsync(SetReaderConfigFrame(1), timeout.Token);
                 await observer.ReceiveObserved.Task.WaitAsync(timeout.Token);
-                first.Close();
             }
 
             using var second = new TcpClient();
             await second.ConnectAsync(IPAddress.Loopback, server.Port, timeout.Token);
-            await ReadNotificationAsync(second.GetStream(), timeout.Token);
+            await Task.Delay(50, timeout.Token);
+            observer.Release();
+            Assert.Equal((ushort)63, await ReadFrameTypeAsync(second.GetStream(), timeout.Token));
         }
         finally
         {
             observer.Release();
         }
+    }
 
-        static async Task ReadNotificationAsync(NetworkStream stream, CancellationToken token)
-        {
-            byte[] header = new byte[10];
-            await stream.ReadExactlyAsync(header, token);
-            int frameLength = checked((int)BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(2, 4)));
-            if (frameLength > header.Length)
+    [Fact]
+    public async Task Single_client_server_keeps_live_client_when_second_client_connects()
+    {
+        await using var device = new ScriptedLlrpDevice();
+        await using var server = new LlrpDeviceServer(
+            new LlrpDeviceServerOptions
             {
-                await stream.ReadExactlyAsync(new byte[frameLength - header.Length], token);
-            }
+                Port = 0,
+                MaximumClientConnections = 1,
+                ConnectionLimitPolicy = LlrpDeviceConnectionLimitPolicy.RejectAdditional,
+            },
+            device);
+        await server.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var first = new TcpClient();
+        await first.ConnectAsync(IPAddress.Loopback, server.Port, timeout.Token);
+        NetworkStream firstStream = first.GetStream();
+        Assert.Equal((ushort)63, await ReadFrameTypeAsync(firstStream, timeout.Token));
+        await Task.Delay(50, timeout.Token);
+
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            await firstStream.WriteAsync(SetReaderConfigFrame((uint)(attempt + 1)), timeout.Token);
+
+            using var second = new TcpClient();
+            await second.ConnectAsync(IPAddress.Loopback, server.Port, timeout.Token);
+            Exception? rejected = await Record.ExceptionAsync(
+                () => ReadFrameTypeAsync(second.GetStream(), timeout.Token));
+            Assert.NotNull(rejected);
+            Assert.True(rejected is IOException or SocketException, rejected.ToString());
+
+            Assert.Equal((ushort)13, await ReadFrameTypeAsync(firstStream, timeout.Token));
+            Assert.Equal(1, server.ConnectedClients.Count(static client => client.IsConnected));
         }
+    }
+
+    [Fact]
+    public async Task Single_client_server_accepts_repeated_short_reconnects()
+    {
+        await using var device = new ScriptedLlrpDevice();
+        await using var server = new LlrpDeviceServer(
+            new LlrpDeviceServerOptions
+            {
+                Port = 0,
+                MaximumClientConnections = 1,
+                ConnectionLimitPolicy = LlrpDeviceConnectionLimitPolicy.RejectAdditional,
+            },
+            device);
+        await server.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        for (int attempt = 0; attempt < 25; attempt++)
+        {
+            using var client = new TcpClient();
+            await client.ConnectAsync(IPAddress.Loopback, server.Port, timeout.Token);
+            Assert.Equal((ushort)63, await ReadFrameTypeAsync(client.GetStream(), timeout.Token));
+        }
+
+        await server.StopAsync(timeout.Token);
+        Assert.Empty(server.ConnectedClients);
+    }
+
+    [Fact]
+    public async Task Replace_policy_finishes_old_client_cleanup_before_accepting_new_client()
+    {
+        await using var device = new ScriptedLlrpDevice();
+        await using var server = new LlrpDeviceServer(
+            new LlrpDeviceServerOptions
+            {
+                Port = 0,
+                MaximumClientConnections = 1,
+                ConnectionLimitPolicy = LlrpDeviceConnectionLimitPolicy.ReplaceExisting,
+            },
+            device);
+        var events = new ConcurrentQueue<(bool Connected, string ConnectionId)>();
+        server.ClientChanged += (_, args) => events.Enqueue((args.Connected, args.Client.ConnectionId));
+        await server.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var first = new TcpClient();
+        await first.ConnectAsync(IPAddress.Loopback, server.Port, timeout.Token);
+        Assert.Equal((ushort)63, await ReadFrameTypeAsync(first.GetStream(), timeout.Token));
+
+        using var second = new TcpClient();
+        await second.ConnectAsync(IPAddress.Loopback, server.Port, timeout.Token);
+        Assert.Equal((ushort)63, await ReadFrameTypeAsync(second.GetStream(), timeout.Token));
+
+        (bool Connected, string ConnectionId)[] snapshot = events.ToArray();
+        Assert.Equal(3, snapshot.Length);
+        Assert.True(snapshot[0].Connected);
+        Assert.False(snapshot[1].Connected);
+        Assert.Equal(snapshot[0].ConnectionId, snapshot[1].ConnectionId);
+        Assert.True(snapshot[2].Connected);
+        Assert.NotEqual(snapshot[0].ConnectionId, snapshot[2].ConnectionId);
+        Exception? oldClosed = await Record.ExceptionAsync(
+            () => ReadFrameTypeAsync(first.GetStream(), timeout.Token));
+        Assert.NotNull(oldClosed);
+
+        await server.StopAsync(timeout.Token);
+        Assert.Empty(server.ConnectedClients);
+    }
+
+    [Fact]
+    public async Task Server_stop_waits_for_active_client_cleanup_before_returning()
+    {
+        await using var device = new ScriptedLlrpDevice();
+        await using var server = new LlrpDeviceServer(
+            new LlrpDeviceServerOptions { Port = 0 },
+            device);
+        var disconnected = new TaskCompletionSource<LlrpDeviceClientInfo>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        server.ClientChanged += (_, args) =>
+        {
+            if (!args.Connected)
+            {
+                disconnected.TrySetResult(args.Client);
+            }
+        };
+        await server.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, server.Port, timeout.Token);
+        Assert.Equal((ushort)63, await ReadFrameTypeAsync(client.GetStream(), timeout.Token));
+
+        await server.StopAsync(timeout.Token);
+
+        Assert.NotNull(await disconnected.Task.WaitAsync(timeout.Token));
+        Assert.Empty(server.ConnectedClients);
+        Exception? closed = await Record.ExceptionAsync(
+            () => ReadFrameTypeAsync(client.GetStream(), timeout.Token));
+        Assert.NotNull(closed);
+    }
+
+    private static byte[] SetReaderConfigFrame(uint messageId) =>
+    [
+        0x04, 0x03, 0x00, 0x00, 0x00, 0x0B,
+        0x00, 0x00, (byte)(messageId >> 8), (byte)messageId,
+        0x00,
+    ];
+
+    private static async Task<ushort> ReadFrameTypeAsync(NetworkStream stream, CancellationToken token)
+    {
+        byte[] header = new byte[10];
+        await stream.ReadExactlyAsync(header, token);
+        ushort versionAndType = BinaryPrimitives.ReadUInt16BigEndian(header);
+        int frameLength = checked((int)BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(2, 4)));
+        if (frameLength > header.Length)
+        {
+            await stream.ReadExactlyAsync(new byte[frameLength - header.Length], token);
+        }
+
+        return (ushort)(versionAndType & 0x03FF);
     }
 
     private sealed class BlockingReceiveObserver : ILlrpFrameObserver
