@@ -1,6 +1,6 @@
-# LLRPCSharp V3 站点（静态草稿）
+# LLRPCSharp V3 正式文档站
 
-无外部 CDN 依赖的纯静态站点，可直接覆盖到仓库的 `docs-site/v3/`。本地预览：
+无外部 CDN 依赖的纯静态站点。`docs-site/index.html` 和 `docs-site/en/index.html` 是默认 V3 入口；`docs-site/v2/` 保存历史 V2 页面，原深层地址保留兼容跳转。本地预览：
 
 ```powershell
 python -m http.server 8765 --directory docs-site
@@ -30,4 +30,4 @@ python -m http.server 8765 --directory docs-site
 
 ## 发布注意
 
-当前 `index.html` 已按 `3.0.0` 稳定快照钉到 `dotnet add package LlrpSdk --version 3.0.0`、`blob/v3.0.0/...` 文档链接与 `releases/tag/v3.0.0` / `LlrpTui-v3.0.0-win-x64.zip` 下载链接。`v3.0.0` 已发布；本子树随 `docs-site/` 在 `master` 上自动部署到 `https://newton5555.github.io/LLRPCSharp/v3/`，并保留 `docs-site/` 根的 V2 历史页面。
+当前 `index.html` 使用 `3.0.0` 稳定包和下载链接： `dotnet add package LlrpSdk --version 3.0.0`、`blob/master/...` 最新维护指南链接与 `releases/tag/v3.0.0` / `LlrpTui-v3.0.0-win-x64.zip` 下载链接。`v3.0.0` 已发布；本子树随 `docs-site/` 在 `master` 上自动部署到 `https://yankai0227.me/LLRPCSharp/v3/`，并保留 `docs-site/v2/` 的 V2 历史页面。已发布的 tag 和文档 ZIP 不修改。

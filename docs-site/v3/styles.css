@@ -52,3 +52,7 @@
 .faq-item summary::after{content:"+";font-family:JetBrains Mono,Cascadia Code,Consolas,ui-monospace,monospace;color:#0d9488;font-size:1.05rem;line-height:1}
 .faq-item[open] summary::after{content:"\2212"}
 .faq-item p{padding:.85rem 0 1rem;font-size:.8rem;color:#4b5263;line-height:1.7;border-top:1px dashed #ecece7}
+/* Release download grid; use the existing compatibility card layout. */
+.download-links { line-height: 1.9; overflow-wrap: anywhere; }
+.download-links a { color: #0e7490; text-decoration: underline; text-underline-offset: 3px; }
+.download-links a:hover { color: #155e75; }

@@ -13,14 +13,14 @@ It is intentionally short and operational. For user-facing documentation, start 
 - Long-range architecture: `docs/architecture/overview.md`.
 - Protocol definition workflow: `definitions/README.md`.
 
-## v3 Development (next/v3)
+## V3 maintenance (master)
 
 - Read `GLOSSARY.md` and `docs/agents/workflow.md` for domain terms and development rules.
 - Follow `docs/agents/v3-decision-map.md` and accepted ADRs. Proposed APIs are not implementation facts.
 - Use lightweight Grill with Docs for ambiguous design, deep modules, TDD and independent review. Avoid a parallel permanent spec hierarchy.
-- v3 is an architecture reorganization, not a v2 compatibility patch. Internal modules, project boundaries, state models, public APIs and CLI may be redesigned. Prefer replacing obsolete control paths over accumulating wrappers or parallel runtimes. Preserve protocol semantics and verified device capabilities; keep changes testable.
+- V3.0.0 is released; master is the V3 maintenance line. Prefer focused, evidence-backed fixes over architectural redesign. Preserve public contracts and avoid wrappers or parallel runtimes unless explicitly approved. Preserve protocol semantics and verified device capabilities; keep changes testable.
 - The final V3 public API design-review baseline is [v3-public-api.md](docs/guides/v3-public-api.md) and its regenerated declaration index. Do not expand or break public contracts without explicit maintainer review; fix defects and verified compatibility issues with tests. CLI/Demo and hardware acceptance must not bypass the public API.
-- Preserve the existing commit permission and release workflow below. Keep master on the v2 maintenance line.
+- Preserve the existing commit permission and release workflow below. V2 is a historical release line; do not change its tags. Keep V3 guides current and retain versioned V2 references.
 
 ## Build And Test
 
@@ -103,10 +103,10 @@ Version must always be explicit in SDK/CLI/tool code — never rely on a
 ## Current Boundaries
 
 - LLRP 1.0.1 and 1.1 have usable adapter baselines.
-- LLRP 2.0 has a generated protocol layer (`V2_0`) and an SDK adapter baseline (`Llrp20ProtocolAdapter` with `Auto`/`Force20` negotiation); real-device interoperability is unverified. Zebra has a wire package (`LlrpNet.Protocol.Zebra`) and a minimal SDK extension (`LlrpSdk.Extensions.Zebra` with `UseZebra()`); real-device acceptance is pending.
+- LLRP 2.0 has a generated protocol layer (`V2_0`) and an SDK adapter baseline (`Llrp20ProtocolAdapter` with `Auto`/`Force20` negotiation); real-device interoperability is unverified. Zebra has a wire package (`LlrpNet.Protocol.Zebra`) and a typed SDK extension (`LlrpSdk.Extensions.Zebra` with `UseZebra()`); recorded FX9600 evidence is limited to the operations and firmware in `docs/acceptance/reader-interoperability.md`.
 - `InventorySettings` currently represents inventory intent, not a full reader
   configuration snapshot.
-- On next/v3, `QueryConfigurationAsync` and `ApplyConfigurationAsync` are public
+- In V3, `QueryConfigurationAsync` and `ApplyConfigurationAsync` are public
   configuration-only APIs; settings and tag-report contributors are implemented
   extension contracts. Dynamic YAML runtime loading remains planned. (Standard Tag Access — read,
   write, lock, kill, block erase — is implemented; see `docs/status.md`.)

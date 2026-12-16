@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="LLRPCSharp 文档站：现代 .NET LLRP Reader SDK、API 文档、CLI 用户指南与 v2.0.5 发布资源。">
+  <title>LLRPCSharp · .NET LLRP SDK 与 CLI 文档 · V2</title>
+  <link rel="stylesheet" href="assets/styles.css">
+  <link rel="stylesheet" href="assets/home.css">
+  <link rel="stylesheet" href="assets/brand.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">
+    <img class="project-logo" src="assets/llrpcsharp-icon.svg" alt="LLRPCSharp">
+    <span>LLRPCSharp<small>Documentation</small></span>
+  </a>
+  <button class="menu-toggle" aria-label="切换导航">☰</button>
+  <nav>
+    <a href="index.html" class="active">首页</a>
+    <a href="reader-sdk.html">开发者指南</a>
+    <div class="nav-dropdown">
+      <button class="dropdown-toggle" aria-expanded="false" aria-haspopup="true">
+        <span>API 文档</span><span class="chevron">▾</span>
+      </button>
+      <div class="dropdown-menu">
+        <a href="reader-api.html" class="dropdown-item">
+          <span class="item-icon">📡</span><span class="item-text"><strong>Reader SDK API</strong><small>托管客户端、配置、盘点与 Tag Access</small></span>
+        </a>
+        <a href="protocol-api.html" class="dropdown-item">
+          <span class="item-icon">🧬</span><span class="item-text"><strong>LlrpNet Protocol API</strong><small>帧、传输、Codec 与版本化协议类型</small></span>
+        </a>
+        <a href="device-api.html" class="dropdown-item">
+          <span class="item-icon">🧪</span><span class="item-text"><strong>Virtual Device API</strong><small>高级测试工具 API</small></span>
+        </a>
+      </div>
+    </div>
+    <div class="nav-dropdown">
+      <button class="dropdown-toggle" aria-expanded="false" aria-haspopup="true">
+        <span>CLI 用户指南</span><span class="chevron">▾</span>
+      </button>
+      <div class="dropdown-menu">
+        <a href="cli-reader.html" class="dropdown-item">
+          <span class="item-icon">⚡</span><span class="item-text"><strong>Reader CLI (`llrp`)</strong><small>现场连接、配置、盘点与抓包分析</small></span>
+        </a>
+        <a href="cli-device.html" class="dropdown-item">
+          <span class="item-icon">🖥️</span><span class="item-text"><strong>Virtual Device CLI</strong><small>单台虚拟 LLRP 设备服务与联调</small></span>
+        </a>
+      </div>
+    </div>
+    <a href="releases.html">发布资源</a>
+  </nav>
+  <a class="github" href="https://github.com/newton5555/LLRPCSharp" target="_blank" rel="noreferrer">GitHub ↗</a>
+</header>
+
+<aside class="shell"><p><strong>V2 历史文档（2.0.5 站点快照）。当前 V3 SDK 与 CLI 请使用 V3 文档。</strong> <a href="../v3/">V3 文档首页</a> · <a href="https://github.com/newton5555/LLRPCSharp/releases/tag/v3.0.0">v3.0.0</a> · <a href="https://github.com/newton5555/LLRPCSharp/releases/tag/v2.0.6">v2.0.6</a></p></aside>
+  <main class="shell docs-home">
+  <section class="docs-home-head">
+    <p class="eyebrow">LLRPCSHARP / READER SDK</p>
+    <h1>连接 LLRP Reader</h1>
+    <p class="doc-lead">
+      <code>LlrpSdk</code> 是面向 .NET 应用的托管 Reader SDK。用一个 <code>LlrpReader</code> 完成连接、读取能力、应用设置、启动盘点和消费标签报告；需要查找类型和签名时，再进入 Reader SDK API Reference。
+    </p>
+    <div class="docs-home-actions">
+      <a class="button primary" href="#quick-start">5 分钟快速开始 →</a>
+      <a class="button secondary" href="reader-api.html">浏览 Reader SDK API</a>
+    </div>
+    <div class="docs-home-badges">
+      <div class="badge-item"><span class="status-dot"></span>.NET 10</div>
+      <div class="badge-item"><span class="status-dot blue"></span>LlrpSdk v2.0.5</div>
+      <div class="badge-item"><span class="status-dot amber"></span>LLRP 1.0.1 / 1.1</div>
+      <div class="badge-item"><span class="status-dot purple"></span>异步标签流</div>
+    </div>
+  </section>
+
+  <section class="docs-home-grid docs-home-start-grid" id="starting">
+    <div>
+      <p class="eyebrow">FROM PACKAGE TO TAG</p>
+      <h2>从安装包到第一条标签报告</h2>
+      <div class="quick-step-list">
+        <div class="quick-step">
+          <span class="quick-step-number">01</span>
+          <div><b>安装 LlrpSdk</b><code>dotnet add package LlrpSdk --version 2.0.5</code></div>
+        </div>
+        <div class="quick-step">
+          <span class="quick-step-number">02</span>
+          <div><b>创建 Reader 客户端</b><span>用 <code>LlrpReader.CreateBuilder</code> 设置地址和端口。</span></div>
+        </div>
+        <div class="quick-step">
+          <span class="quick-step-number">03</span>
+          <div><b>连接并应用设置</b><span>先读取设备能力，再通过 <code>ApplySettingsAsync</code> 部署配置。</span></div>
+        </div>
+        <div class="quick-step">
+          <span class="quick-step-number">04</span>
+          <div><b>启动盘点并消费报告</b><span>使用 <code>InventorySession.ReadReportsAsync</code> 获取标签流。</span></div>
+        </div>
+      </div>
+    </div>
+    <aside class="api-quick-card">
+      <p class="eyebrow">READER SDK API</p>
+      <h3>先记住这几个类型</h3>
+      <a class="api-quick-link" href="reader-api.html#type-llrpreader"><code>LlrpReader</code><span>连接、配置、盘点与报告出口</span><i>→</i></a>
+      <a class="api-quick-link" href="reader-api.html#type-readersettings"><code>ReaderSettings</code><span>表达应用想要的读写器配置</span><i>→</i></a>
+      <a class="api-quick-link" href="reader-api.html#type-inventorysession"><code>InventorySession</code><span>独占异步标签报告流</span><i>→</i></a>
+      <a class="api-quick-link" href="reader-api.html#type-tagaccessrequest"><code>TagAccessRequest</code><span>标准 C1G2 内存操作</span><i>→</i></a>
+      <a class="text-link" href="reader-api.html">打开完整 API Reference →</a>
+    </aside>
+  </section>
+
+  <section class="docs-home-section quick-start-section" id="quick-start">
+    <div class="quick-start-heading">
+      <div>
+        <p class="eyebrow">READER SDK / MINIMAL EXAMPLE</p>
+        <h2>复制这段代码，开始读取标签</h2>
+        <p class="muted">这是从连接到盘点的最短路径。需要调整天线、RF Mode 或 Tag Access 时，再进入完整指南和 API Reference。</p>
+      </div>
+      <span class="quick-start-badge">C# / .NET 10</span>
+    </div>
+    <div class="quick-start-layout">
+      <div class="code-block quick-start-code">
+        <div class="code-caption"><span>Program.cs</span><span>LlrpSdk</span></div>
+        <button class="copy-code" type="button">复制</button>
+        <pre><code>using LlrpSdk;
+
+await using var reader = LlrpReader
+    .CreateBuilder("192.168.1.100")
+    .WithPort(5084)
+    .Build();
+
+await reader.ConnectAsync();
+await reader.ApplySettingsAsync(
+    (await reader.GetDefaultSettingsAsync()).Settings);
+
+await using var inventory = await reader.StartInventoryAsync();
+await foreach (var tag in inventory.ReadReportsAsync())
+{
+    Console.WriteLine(tag.EpcHex);
+}</code></pre>
+      </div>
+      <div class="quick-start-notes">
+        <div class="quick-start-checklist">
+          <div><span>01</span><div><b>连接</b><p><code>ConnectAsync</code> 完成 TCP 会话与协议协商。</p></div></div>
+          <div><span>02</span><div><b>配置</b><p>默认设置来自当前设备能力，可按需编辑后应用。</p></div></div>
+          <div><span>03</span><div><b>盘点</b><p><code>ReadReportsAsync</code> 返回统一的 <code>TagReport</code>。</p></div></div>
+        </div>
+        <div class="quick-start-actions">
+          <a class="button primary" href="reader-sdk.html">阅读完整使用指南 →</a>
+          <a class="text-link" href="reader-api.html">查找公开类型和方法 →</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="docs-home-section">
+    <p class="eyebrow">THE SDK PATH</p>
+    <h2>按开发阶段继续深入</h2>
+    <div class="cards">
+      <div class="card featured">
+        <span>01 / FIRST APP</span>
+        <h3>Reader SDK Guide</h3>
+        <p>了解连接策略、设备能力、ReaderSettings、资源接管和托管盘点的完整应用流程。</p>
+        <a class="text-link" href="reader-sdk.html">进入 Programmer’s Guide →</a>
+      </div>
+      <div class="card">
+        <span>02 / API LOOKUP</span>
+        <h3>Reader SDK API</h3>
+        <p>按类型查找门面、配置、盘点、Tag Access、专家通道和厂商扩展的公开契约。</p>
+        <a class="text-link" href="reader-api.html">打开 API Reference →</a>
+      </div>
+      <div class="card">
+        <span>03 / WIRE LEVEL</span>
+        <h3>LlrpNet Protocol API</h3>
+        <p>只有在需要帧、Codec、TCP 会话或版本化协议类型时，才进入底层协议参考。</p>
+        <a class="text-link" href="protocol-api.html">查看 Protocol API →</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="docs-home-section docs-home-next">
+    <div class="next-step-banner">
+      <div>
+        <p class="eyebrow">REAL READER / TEST DEVICE</p>
+        <h2>准备连接真实设备，还是先做联调？</h2>
+        <p>真实 Reader 使用 Reader CLI 做连接验证；没有硬件时使用 Virtual Device CLI 提供确定性的 LLRP 服务端。</p>
+      </div>
+      <div class="next-step-actions">
+        <a class="button secondary" href="releases.html">获取 v2.0.5 →</a>
+        <a class="text-link" href="cli-reader.html">查看 Reader CLI →</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="shell footer">
+  <span>LLRPCSharp · .NET LLRP SDK & CLI Documentation</span>
+  <span><a href="https://github.com/newton5555/LLRPCSharp" target="_blank" rel="noreferrer">GitHub Repository ↗</a></span>
+</footer>
+
+<script src="assets/app.js"></script>
+</body>
+</html>

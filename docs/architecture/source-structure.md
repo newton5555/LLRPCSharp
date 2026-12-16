@@ -10,7 +10,10 @@
 LLRPCSharp/
 ├── LLRPCSharp.slnx             [解决方案]
 ├── /src/                       [源代码根目录]
-│   ├── LlrpCli/                [手写] 通用客户端 CLI，直接位于 src 根下
+│   ├── LlrpCli/                [手写] C# 客户端命令行入口
+│   ├── LlrpCli.Core/           [手写] 共享命令目录及业务层
+│   ├── LlrpCli.Host/           [手写] Rust TUI 的私有 .NET Host（NDJSON IPC）
+│   ├── LlrpCli.Tui/            [Rust] Reader Console 前端（V3.0.0 Windows x64）
 │   ├── LlrpVirtualDevice.Cli/  [手写] 虚拟设备 CLI，直接位于 src 根下
 │   │
 │   ├── LlrpNet/                [解决方案文件夹：通信层 + 协议层]

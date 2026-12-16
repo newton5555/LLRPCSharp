@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="LLRPCSharp Icon">
+  <defs>
+    <linearGradient id="canvasBg" x1="0" y1="0" x2="1024" y2="1024" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#090E17"/><stop offset="50%" stop-color="#0F172A"/><stop offset="100%" stop-color="#030712"/></linearGradient>
+    <radialGradient id="coreGlow" cx="512" cy="512" r="420" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#06B6D4" stop-opacity="0.32"/><stop offset="45%" stop-color="#3B82F6" stop-opacity="0.12"/><stop offset="100%" stop-color="#090E17" stop-opacity="0"/></radialGradient>
+    <linearGradient id="waveGradLeft" x1="140" y1="512" x2="480" y2="512" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#10B981"/><stop offset="50%" stop-color="#06B6D4"/><stop offset="100%" stop-color="#38BDF8"/></linearGradient>
+    <linearGradient id="waveGradRight" x1="544" y1="512" x2="884" y2="512" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#38BDF8"/><stop offset="50%" stop-color="#6366F1"/><stop offset="100%" stop-color="#8B5CF6"/></linearGradient>
+    <linearGradient id="chipGrad" x1="412" y1="412" x2="612" y2="612" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#22D3EE"/><stop offset="40%" stop-color="#0EA5E9"/><stop offset="100%" stop-color="#6366F1"/></linearGradient>
+    <linearGradient id="chipInner" x1="412" y1="412" x2="612" y2="612" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#0F172A"/><stop offset="100%" stop-color="#020617"/></linearGradient>
+    <linearGradient id="dotGrad" x1="480" y1="480" x2="544" y2="544" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#67E8F9"/><stop offset="100%" stop-color="#38BDF8"/></linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="230" fill="url(#canvasBg)"/>
+  <rect width="1024" height="1024" rx="230" fill="none" stroke="#1E293B" stroke-width="3.5"/>
+  <rect width="1024" height="1024" rx="230" fill="url(#coreGlow)"/>
+  <g fill="none" stroke-linecap="round">
+    <path d="M 232 272 A 340 340 0 0 0 232 752" stroke="url(#waveGradLeft)" stroke-width="20" opacity="0.35"/>
+    <path d="M 792 272 A 340 340 0 0 1 792 752" stroke="url(#waveGradRight)" stroke-width="20" opacity="0.35"/>
+    <path d="M 312 342 A 240 240 0 0 0 312 682" stroke="url(#waveGradLeft)" stroke-width="26" opacity="0.75"/>
+    <path d="M 712 342 A 240 240 0 0 1 712 682" stroke="url(#waveGradRight)" stroke-width="26" opacity="0.75"/>
+    <path d="M 386 406 A 150 150 0 0 0 386 618" stroke="url(#waveGradLeft)" stroke-width="32"/>
+    <path d="M 638 406 A 150 150 0 0 1 638 618" stroke="url(#waveGradRight)" stroke-width="32"/>
+  </g>
+  <g>
+    <rect x="412" y="412" width="200" height="200" rx="36" fill="url(#chipInner)" stroke="url(#chipGrad)" stroke-width="14"/>
+    <circle cx="512" cy="512" r="32" fill="url(#dotGrad)"/>
+    <circle cx="512" cy="512" r="14" fill="#FFFFFF"/>
+  </g>
+</svg>

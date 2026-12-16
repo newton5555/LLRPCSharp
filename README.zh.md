@@ -6,7 +6,7 @@
 ![LLRP](https://img.shields.io/badge/LLRP-1.0.1%20%7C%201.1%20%7C%202.0-2563eb?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)
 
-[V3 文档](docs/README.md) · [V3 文档站](https://newton5555.github.io/LLRPCSharp/v3/) · [V3 发布说明](docs/releases/v3.0.0.md) · [V2 文档站](https://newton5555.github.io/LLRPCSharp/)
+[V3 文档](docs/README.md) · [V3 文档站](https://yankai0227.me/LLRPCSharp/) · [V3 发布说明](docs/releases/v3.0.0.md) · [V2 文档站](https://yankai0227.me/LLRPCSharp/v2/)
 
 V3 面向 .NET 10，包含不兼容变更。**3.0.0** 是当前 V3 正式版本。
 
@@ -139,7 +139,7 @@ await using LlrpReader reader = LlrpReader
 | 范围 | 当前状态 |
 |---|---|
 | **LLRP 1.0.1** | 主线客户端与虚拟设备路径；维护中的基线设备已完成真实 Reader 工作流验收。 |
-| **LLRP 1.1** | 已有生成协议、SDK Adapter、协商、CLI、虚拟 Server 和自动互操作基线；更广泛的真机覆盖仍按设备确认。 |
+| **LLRP 1.1** | 已有生成协议、SDK Adapter、协商、CLI、虚拟 Server 和自动互操作基线；仅虚拟互操作验收；V3.0.0 不宣称真机认证。 |
 | **LLRP 2.0** | 已有生成协议和 Codec、SDK Adapter、Auto/Force20 协商、CLI、虚拟 Server 与自动往返覆盖；尚未完成真实 Reader 互操作验收。 |
 | **Impinj** | 主线扩展路径。R420 基线覆盖连接、能力/设置、盘存、扩展报告和非破坏性 Tag Access。 |
 | **Zebra** | 已有线协议包和 SDK 扩展基线。部分 FX9600 能力/配置与报告映射有真机证据，其余自定义参数仍需逐字节验证。 |
@@ -180,6 +180,8 @@ await using LlrpReader reader = LlrpReader
 ## 命令行工具
 
 V3 的读写器 CLI 是 Rust 实现的 [`llrp` Reader Console](docs/guides/reader-console.md)。该包支持 Windows x64，已内置 .NET Host。
+
+独立的 [C# 命令行客户端](docs/guides/csharp-cli.md)（`LlrpCli`）提供 Windows x64、Linux x64、macOS x64 与 macOS ARM64 自包含压缩包；Rust TUI 仍仅发布 Windows x64。参见[下载中心](https://yankai0227.me/LLRPCSharp/v3/#downloads)及[V2 到 V3 迁移指南](docs/guides/migrate-v2-to-v3.md)。
 
 以交互 Live 模式运行虚拟 Reader：
 
@@ -235,7 +237,7 @@ dotnet test tests/LlrpSdk.Hardware.Tests/LlrpSdk.Hardware.Tests.csproj
 
 - [文档导航](docs/README.md)
 - [SDK API 指南](docs/guides/sdk-api-guide.md)
-- [V3 公共 API 设计审查](docs/guides/v3-public-api.md)及[完整声明索引](docs/guides/v3-public-api-reference.md)（开发分支，非已发布版本）
+- [V3 公共 API 指南](docs/guides/v3-public-api.md)及[完整声明索引](docs/guides/v3-public-api-reference.md)
 
 - [Virtual Device SDK 与 CLI](docs/guides/virtual-device-cli.md)
 - [架构总览](docs/architecture/overview.zh.md)

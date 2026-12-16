@@ -6,7 +6,7 @@
 ![LLRP](https://img.shields.io/badge/LLRP-1.0.1%20%7C%201.1%20%7C%202.0-2563eb?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)
 
-[V3 documentation](docs/README.md) · [V3 site](https://newton5555.github.io/LLRPCSharp/v3/) · [V3 release notes](docs/releases/v3.0.0.md) · [V2 documentation site](https://newton5555.github.io/LLRPCSharp/)
+[V3 documentation](docs/README.md) · [V3 site](https://yankai0227.me/LLRPCSharp/) · [V3 release notes](docs/releases/v3.0.0.md) · [V2 documentation site](https://yankai0227.me/LLRPCSharp/v2/)
 
 V3 targets .NET 10 and introduces breaking changes. **3.0.0** is the current V3 release.
 
@@ -142,7 +142,7 @@ Support is separated from hardware acceptance. Generated types and passing virtu
 | Area | Current state |
 |---|---|
 | **LLRP 1.0.1** | Mainline client and virtual-device path; physical-reader workflows are accepted on the maintained baseline devices. |
-| **LLRP 1.1** | Generated protocol, SDK adapter, negotiation, CLI, virtual server, and automated interoperability baseline; broader physical-reader coverage remains device-specific. |
+| **LLRP 1.1** | Generated protocol, SDK adapter, negotiation, CLI, virtual server, and automated interoperability baseline; virtual interoperability only; no V3.0.0 physical certification. |
 | **LLRP 2.0** | Generated protocol and codecs, SDK adapter, Auto/Force20 negotiation, CLI, virtual server, and automated round-trip coverage; physical-reader interoperability is not yet accepted. |
 | **Impinj** | Mainline extension path. The R420 baseline covers connection, capabilities/settings, inventory, report extensions, and non-destructive Tag Access workflows. |
 | **Zebra** | Wire package and SDK extension baseline. Selected FX9600 capability/configuration and report mappings have physical evidence; remaining custom parameters still require byte-level validation. |
@@ -183,6 +183,8 @@ Generated protocol files are committed build assets, but their source of truth i
 ## Command-line tools
 
 The V3 reader CLI is the Rust-based [`llrp` Reader Console](docs/guides/reader-console.md). The package supports Windows x64 and includes its .NET Host.
+
+The separate [C# CLI](docs/guides/csharp-cli.md) (`LlrpCli`) ships self-contained Windows x64, Linux x64, macOS x64 and macOS ARM64 archives. The Rust TUI remains Windows x64 only. See [downloads](https://yankai0227.me/LLRPCSharp/v3/#downloads) and [V2 to V3 migration](docs/guides/migrate-v2-to-v3.md).
 
 Run a virtual reader in interactive live mode:
 
@@ -238,7 +240,7 @@ Hardware tests may skip when no configured reader is reachable. A release accept
 
 - [Documentation index](docs/README.md)
 - [SDK API guide](docs/guides/sdk-api-guide.md)
-- [V3 public API design review](docs/guides/v3-public-api.md) and [declaration index](docs/guides/v3-public-api-reference.md) (development branch, not released)
+- [V3 public API guide](docs/guides/v3-public-api.md) and [declaration index](docs/guides/v3-public-api-reference.md)
 
 - [Virtual Device SDK and CLI](docs/guides/virtual-device-cli.md)
 - [Architecture overview](docs/architecture/overview.md)

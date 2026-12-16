@@ -1,6 +1,6 @@
 # Reader CLI (`llrp`, V3)
 
-Reader Console is the Rust-based reader command-line interface for LLRPCSharp V3. The currently distributed Rust CLI package is Windows x64 only; Linux and macOS are not qualified for this CLI. The Console and its .NET Host are distributed together, not as a NuGet package.
+Reader Console is the Rust-based reader command-line interface for LLRPCSharp V3. The currently distributed Rust CLI package is Windows x64 only; Linux and macOS are not qualified for this CLI. The Console and its .NET Host are distributed together, not as a NuGet package. For the separate C# client distributed on Windows, Linux and macOS, see [C# CLI](csharp-cli.md).
 
 ## Start the console
 

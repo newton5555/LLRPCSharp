@@ -1,7 +1,7 @@
 # Documentation Index
 
-The V3 [documentation site](https://newton5555.github.io/LLRPCSharp/v3/) and the
-legacy V2 [SDK documentation site](https://newton5555.github.io/LLRPCSharp/) are
+The V3 [documentation site](https://yankai0227.me/LLRPCSharp/) and the
+legacy V2 [SDK documentation site](https://yankai0227.me/LLRPCSharp/v2/) are
 deployed automatically from docs-site/ on pushes to master.
 
 The root [README](../README.md) is the short project introduction. This
@@ -12,11 +12,14 @@ the project.
 
 Start with the [V3 quick start](../README.md#quick-start) or the [compatibility matrix](guides/compatibility.md). Installation examples use the current V3 release.
 
-- [V3 public API design review](guides/v3-public-api.md) and [declaration index](guides/v3-public-api-reference.md).
+- [V3 public API guide](guides/v3-public-api.md) and [declaration index](guides/v3-public-api-reference.md).
 
 - [SDK API Guide](guides/sdk-api-guide.md): managed `LlrpReader`, settings,
   inventory, and tag reports.
-- [Reader CLI (`llrp`)](guides/reader-console.md): Windows x64, live inventory, and diagnostics.
+- [Reader Console (`llrp`, Rust TUI)](guides/reader-console.md): Windows x64, live inventory, and diagnostics.
+- [C# CLI (`LlrpCli`)](guides/csharp-cli.md): separate multi-platform command-line client.
+- [Virtual Device SDK and CLI](guides/virtual-device-cli.md): deterministic test endpoints.
+- [V2 → V3 migration](guides/migrate-v2-to-v3.md): breaking changes and upgrade checklist.
 - [WinForms SDK Demo](../samples/LlrpSdk.Demo.WinForms/README.md): source sample, inventory profiles and safe replacement.
 - [Current Status](status.md): what is implemented and what is not.
 
@@ -43,6 +46,7 @@ Start with the [V3 quick start](../README.md#quick-start) or the [compatibility 
 
 - [v3.0.0 release notes](releases/v3.0.0.md) and [stable release checklist](releases/v3.0.0-checklist.md)
 - [v3.0.0-preview.1 Release Notes](releases/v3.0.0-preview.1.md)
+- [v2.0.6 Release Notes](releases/v2.0.6.md)
 - [v2.0.5 Release Notes](releases/v2.0.5.md)
 - [v2.0.4 Release Notes](releases/v2.0.4.md)
 - [v2.0.3 Release Notes](releases/v2.0.3.md)

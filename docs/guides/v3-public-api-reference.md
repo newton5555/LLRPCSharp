@@ -1,6 +1,6 @@
 # V3 public API declaration index
 
-Source-derived index of the five hand-authored SDK packages on next/v3. Includes declared public types, public members, interface contracts, record primary constructors, enums, and parameter defaults. Method bodies and property implementations are omitted; inherited and compiler-synthesized record members are not repeated. Generated LlrpNet protocol types and device/server APIs are separate packages. See [V3 public API guide](v3-public-api.md) for supported workflows and limits. These are declaration excerpts, not a compilable source file.
+Source-derived index of the five hand-authored SDK packages on the V3 mainline (master). Includes declared public types, public members, interface contracts, record primary constructors, enums, and parameter defaults. Method bodies and property implementations are omitted; inherited and compiler-synthesized record members are not repeated. Generated LlrpNet protocol types and device/server APIs are separate packages. See [V3 public API guide](v3-public-api.md) for supported workflows and limits. These are declaration excerpts, not a compilable source file.
 
 ## LlrpSdk
 

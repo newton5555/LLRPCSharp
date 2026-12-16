@@ -1,5 +1,7 @@
 # v3 decision map (Wayfinder)
 
+Historical design navigation (pre-release). V3.0.0 is released and this map is not an open work list; see [status](../status.md), [roadmap](../roadmap.md), and [public API](../guides/v3-public-api.md) for current guidance.
+
 Baseline: v2.0.6 / 010ae529. This map is a temporary navigation aid until tracked work is placed in the agreed issue tracker; do not duplicate detailed issue checklists here.
 
 ## Accepted direction
@@ -8,7 +10,7 @@ See [ADR 0009](../adr/0009-v3-reader-control-boundaries.md) and [GLOSSARY](../..
 
 The maintainer permits breaking public API redesign in v3; v2 API compatibility is not a design constraint. Preserve protocol correctness and provide migration guidance.
 
-## Open decisions, in dependency order
+## Historical design questions, in dependency order
 
 1. Settings and configuration: writable intent vs read-only status; defaults and partial update semantics.
 2. Inventory plan: immutable versus editable representation, protocol version, validation, ID allocation, extension preservation, edited plan identity.
@@ -22,7 +24,7 @@ The maintainer permits breaking public API redesign in v3; v2 API compatibility 
 
 Resolve each decision against existing source/tests, record only durable decisions as ADR/glossary changes. Use a small issue or focused task for each implementation slice, with observable acceptance tests. Ask the owner for material unresolved product/compatibility choices; do not invent semantics.
 
-## Execution order
+## Historical execution order
 
 - Establish clean v2 baseline and focused regression tests.
 - Stabilize inventory/session ownership and server transport/report loops; preserve v2 behavior except demonstrated fixes.

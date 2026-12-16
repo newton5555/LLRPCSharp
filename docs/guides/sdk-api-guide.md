@@ -28,7 +28,7 @@ CurrentInventorySettings is removed: use reader.AppliedInventory?.SourceSettings
 
 ### V3 independent configuration API
 
-Available on next/v3, not the v2 release line. Use the independent configuration APIs when you do not intend to deploy or inspect inventory:
+Available in the released V3 SDK; not part of the V2 API. Use the independent configuration APIs when you do not intend to deploy or inspect inventory:
 
 ```csharp
 ReaderConfigurationSnapshot readback = await reader.QueryConfigurationAsync();
