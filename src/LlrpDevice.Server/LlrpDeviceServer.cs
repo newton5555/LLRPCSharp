@@ -327,7 +327,7 @@ public sealed class LlrpDeviceServer : IAsyncDisposable
             {
                 await SendMessageAsync(connection, message, version, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception exception) when (exception is IOException or SocketException or LlrpSessionDisconnectedException or ObjectDisposedException)
+            catch (Exception exception) when (IsConnectionTermination(connection, exception))
             {
                 _logger.LogDebug(exception, "Failed to send a scheduled LLRP device message to {ConnectionId}.", connection.ConnectionId);
             }
@@ -364,7 +364,7 @@ public sealed class LlrpDeviceServer : IAsyncDisposable
                         },
                         _options.LoggerFactory,
                         _options.FrameObserver);
-                    connection = new LlrpDeviceConnection(transport);
+                    connection = new LlrpDeviceConnection(transport, client);
                 }
                 catch
                 {
@@ -411,41 +411,54 @@ public sealed class LlrpDeviceServer : IAsyncDisposable
 
     private bool TryReserveClientSlot(TcpClient client)
     {
-        LlrpDeviceConnection[] existing;
+        LlrpDeviceConnection[] stale;
+        LlrpDeviceConnection[] existing = [];
+        bool allowed;
         lock (_connectionGate)
         {
-            // A client can close its socket before RunConnectionAsync reaches its
-            // final dictionary cleanup.  Count only live sessions so a single-client
-            // virtual Reader does not reject the legitimate reconnect that follows a
-            // completed disconnect.  The final cleanup remains idempotent.
+            // A client can close its socket before the receive loop observes EOF and
+            // marks the session disconnected. Treat a closed peer as a free slot so
+            // a single-client reader accepts the legitimate reconnect immediately.
+            // Final session cleanup remains idempotent.
+            stale = _connections.Values
+                .Where(static connection => connection.IsConnected && connection.IsPeerClosed)
+                .ToArray();
+            foreach (LlrpDeviceConnection connection in stale)
+            {
+                _connections.Remove(connection.ConnectionId);
+            }
+
             int activeConnectionCount = _connections.Values.Count(static connection => connection.IsConnected);
             if (activeConnectionCount < _options.MaximumClientConnections)
             {
-                return true;
+                allowed = true;
             }
-
-            if (_options.ConnectionLimitPolicy == LlrpDeviceConnectionLimitPolicy.RejectAdditional)
+            else if (_options.ConnectionLimitPolicy == LlrpDeviceConnectionLimitPolicy.RejectAdditional)
             {
                 _logger.LogWarning(
                     "Rejected an LLRP client from {RemoteEndPoint} because the connection limit {Limit} was reached.",
                     client.Client.RemoteEndPoint,
                     _options.MaximumClientConnections);
-                return false;
+                allowed = false;
             }
-
-            existing = _connections.Values.Take(1).ToArray();
-            foreach (LlrpDeviceConnection connection in existing)
+            else
             {
-                _connections.Remove(connection.ConnectionId);
+                existing = _connections.Values.Where(static connection => connection.IsConnected).Take(1).ToArray();
+                foreach (LlrpDeviceConnection connection in existing)
+                {
+                    _connections.Remove(connection.ConnectionId);
+                }
+
+                allowed = true;
             }
         }
 
-        foreach (LlrpDeviceConnection connection in existing)
+        foreach (LlrpDeviceConnection connection in stale.Concat(existing))
         {
             _ = connection.DisposeAsync();
         }
 
-        return true;
+        return allowed;
     }
 
     private async Task RunConnectionAsync(LlrpDeviceConnection connection, CancellationToken hostCancellationToken)
@@ -479,7 +492,7 @@ public sealed class LlrpDeviceServer : IAsyncDisposable
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
         }
-        catch (Exception exception) when (exception is IOException or SocketException or EndOfStreamException or LlrpSessionDisconnectedException or ObjectDisposedException)
+        catch (Exception exception) when (IsConnectionTermination(connection, exception))
         {
             _logger.LogDebug(exception, "LLRP device client {ConnectionId} disconnected.", connection.ConnectionId);
         }
@@ -668,6 +681,10 @@ public sealed class LlrpDeviceServer : IAsyncDisposable
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
         }
+        catch (Exception exception) when (IsConnectionTermination(connection, exception))
+        {
+            _logger.LogDebug(exception, "LLRP device keepalive stopped for {ConnectionId}.", connection.ConnectionId);
+        }
     }
 
     private async Task TriggerLoopAsync(CancellationToken cancellationToken)
@@ -738,7 +755,7 @@ public sealed class LlrpDeviceServer : IAsyncDisposable
                     report with { MessageId = connection.NextAsyncMessageId() });
                 await SendMessageAsync(connection, translated, version, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception exception) when (exception is IOException or SocketException or LlrpSessionDisconnectedException or ObjectDisposedException)
+            catch (Exception exception) when (IsConnectionTermination(connection, exception))
             {
                 _logger.LogDebug(exception, "Final ROSpec report delivery failed for {ConnectionId}.", connection.ConnectionId);
             }
@@ -828,7 +845,7 @@ public sealed class LlrpDeviceServer : IAsyncDisposable
                                 cancellationToken.ThrowIfCancellationRequested();
                                 await SendMessageAsync(connection, translated, version, CancellationToken.None).ConfigureAwait(false);
                             }
-                            catch (Exception exception) when (exception is IOException or SocketException or LlrpSessionDisconnectedException or ObjectDisposedException)
+                            catch (Exception exception) when (IsConnectionTermination(connection, exception))
                             {
                                 _logger.LogDebug(exception, "Inventory report delivery failed for {ConnectionId}.", connection.ConnectionId);
                             }
@@ -1048,7 +1065,7 @@ public sealed class LlrpDeviceServer : IAsyncDisposable
                     version,
                     _lifetime?.Token ?? CancellationToken.None).ConfigureAwait(false);
             }
-            catch (Exception exception) when (exception is IOException or SocketException or LlrpSessionDisconnectedException or ObjectDisposedException)
+            catch (Exception exception) when (IsConnectionTermination(connection, exception))
             {
                 _logger.LogDebug(exception, "Failed to send reader event notification to {ConnectionId}.", connection.ConnectionId);
             }
@@ -1062,6 +1079,10 @@ public sealed class LlrpDeviceServer : IAsyncDisposable
         await session.ConnectionCompletion.ConfigureAwait(false);
         cancellation.Cancel();
     }
+
+    private static bool IsConnectionTermination(LlrpDeviceConnection connection, Exception exception) =>
+        exception is IOException or SocketException or LlrpSessionDisconnectedException or ObjectDisposedException ||
+        (exception is InvalidOperationException && !connection.IsConnected);
 
     private static async Task IgnoreExpectedShutdownAsync(Task task)
     {
@@ -1094,14 +1115,16 @@ public sealed class LlrpDeviceServer : IAsyncDisposable
     private sealed class LlrpDeviceConnection : IAsyncDisposable
     {
         private readonly LlrpAcceptedTcpTransport _transport;
+        private readonly TcpClient _client;
         private readonly EndPoint? _remoteEndPoint;
         private int _disposed;
         private int _nextAsyncMessageId;
         private int _protocolVersion = (int)LlrpProtocolVersion.Version101;
 
-        public LlrpDeviceConnection(LlrpAcceptedTcpTransport transport)
+        public LlrpDeviceConnection(LlrpAcceptedTcpTransport transport, TcpClient client)
         {
             _transport = transport;
+            _client = client;
             _remoteEndPoint = transport.RemoteEndPoint;
             Session = new LlrpSession(transport, new LlrpSessionOptions
             {
@@ -1116,6 +1139,27 @@ public sealed class LlrpDeviceServer : IAsyncDisposable
         public DateTimeOffset ConnectedAt { get; }
         public LlrpSession Session { get; }
         public bool IsConnected => Session.IsConnected && Volatile.Read(ref _disposed) == 0;
+
+        public bool IsPeerClosed
+        {
+            get
+            {
+                if (!IsConnected)
+                {
+                    return false;
+                }
+
+                try
+                {
+                    Socket? socket = _client.Client;
+                    return socket is null || (socket.Poll(0, SelectMode.SelectRead) && socket.Available == 0);
+                }
+                catch (Exception exception) when (exception is ObjectDisposedException or SocketException)
+                {
+                    return true;
+                }
+            }
+        }
         public LlrpProtocolVersion ProtocolVersion => (LlrpProtocolVersion)Volatile.Read(ref _protocolVersion);
 
         public void SetProtocolVersion(LlrpProtocolVersion version) => Volatile.Write(ref _protocolVersion, (int)version);

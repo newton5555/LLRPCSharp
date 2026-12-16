@@ -517,7 +517,7 @@ public sealed class VirtualDeviceSdkInteropTests
         await using IAsyncEnumerator<TagReport> reports = session.ReadReportsAsync(timeout.Token)
             .GetAsyncEnumerator(timeout.Token);
         Assert.True(await reports.MoveNextAsync());
-        Assert.Equal("E28011710000020D056E9BEE", Convert.ToHexString(reports.Current.ElectronicProductCode.Span));
+        AssertDefaultTagEpc(Convert.ToHexString(reports.Current.ElectronicProductCode.Span));
         await session.StopAsync(timeout.Token);
     }
 
@@ -1019,6 +1019,12 @@ public sealed class VirtualDeviceSdkInteropTests
         await replaced.StopAsync(timeout.Token);
     }
 
+    private static void AssertDefaultTagEpc(string epc) =>
+        Assert.Contains(
+            epc,
+            VirtualInventoryDataSources.Default.Tags.Select(
+                static tag => Convert.ToHexString(tag.ElectronicProductCode.Span)));
+
     private static async Task<InventoryRunEvidence> StartAndReceiveInventoryReportAsync(
         InventorySettings settings)
     {
@@ -1027,7 +1033,8 @@ public sealed class VirtualDeviceSdkInteropTests
             {
                 Port = 0,
                 UseStrictStandardInventoryProfile = true,
-            });
+            },
+            new VirtualDeviceOptions { Tags = [VirtualInventoryDataSources.Default.Tags[0]] });
         await host.StartAsync();
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));

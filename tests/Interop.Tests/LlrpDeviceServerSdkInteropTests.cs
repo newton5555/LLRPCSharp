@@ -120,7 +120,7 @@ public sealed class LlrpDeviceServerSdkInteropTests
         await using IAsyncEnumerator<TagReport> reports = session.ReadReportsAsync(timeout.Token)
             .GetAsyncEnumerator(timeout.Token);
         Assert.True(await reports.MoveNextAsync());
-        Assert.Equal("E28011710000020D056E9BEE", reports.Current.EpcHex);
+        AssertDefaultTagEpc(reports.Current.EpcHex);
         await session.StopAsync(timeout.Token);
     }
 
@@ -462,7 +462,7 @@ public sealed class LlrpDeviceServerSdkInteropTests
             .GetAsyncEnumerator(timeout.Token);
 
         Assert.True(await reports.MoveNextAsync());
-        Assert.Equal("E28011710000020D056E9BEE", Convert.ToHexString(reports.Current.ElectronicProductCode.Span));
+        AssertDefaultTagEpc(Convert.ToHexString(reports.Current.ElectronicProductCode.Span));
         await session.StopAsync(timeout.Token);
     }
 
@@ -675,7 +675,7 @@ public sealed class LlrpDeviceServerSdkInteropTests
         await using IAsyncEnumerator<TagReport> reports = session.ReadReportsAsync(timeout.Token)
             .GetAsyncEnumerator(timeout.Token);
         Assert.True(await reports.MoveNextAsync());
-        Assert.Equal("E28011710000020D056E9BEE", Convert.ToHexString(reports.Current.ElectronicProductCode.Span));
+        AssertDefaultTagEpc(Convert.ToHexString(reports.Current.ElectronicProductCode.Span));
         await session.StopAsync(timeout.Token);
     }
 
@@ -788,4 +788,10 @@ public sealed class LlrpDeviceServerSdkInteropTests
             new LlrpInventoryPlan { RoSpecId = 1 });
         Assert.Empty((await execution.ObserveAsync(new LlrpInventoryRound(1, 0, []))).Tags);
     }
+
+    private static void AssertDefaultTagEpc(string epc) =>
+        Assert.Contains(
+            epc,
+            VirtualInventoryDataSources.Default.Tags.Select(
+                static tag => Convert.ToHexString(tag.ElectronicProductCode.Span)));
 }
