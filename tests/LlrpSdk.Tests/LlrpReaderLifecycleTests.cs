@@ -581,6 +581,88 @@ public sealed class LlrpReaderLifecycleTests
         }
     }
 
+    [Fact]
+    public async Task DisconnectAsync_CancelsAutomaticReconnectAttemptInFlight()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var transport = new ScriptedLlrpTransport();
+        await using var reader = LlrpReader.CreateBuilder("scripted.local")
+            .WithTransportFactory(_ => transport)
+            .WithAutomaticReconnect(new LlrpAutomaticReconnectOptions(
+                maximumAttempts: 3, initialDelay: TimeSpan.FromMilliseconds(10),
+                maximumDelay: TimeSpan.FromMilliseconds(10)))
+            .Build();
+        var faulted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        reader.ConnectionChanged += (_, args) =>
+        {
+            if (args.CurrentState == ReaderConnectionState.Faulted) { faulted.TrySetResult(); }
+        };
+        await reader.ConnectAsync(timeout.Token);
+        transport.ConnectGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.EnqueueFailure(new IOException("simulated receive failure"));
+        await faulted.Task.WaitAsync(timeout.Token);
+        while (transport.ConnectCallCount < 2)
+        {
+            await Task.Delay(10, timeout.Token);
+        }
+
+        await reader.DisconnectAsync(timeout.Token).WaitAsync(timeout.Token);
+
+        Assert.Equal(ReaderConnectionState.Disconnected, reader.ConnectionState);
+        int connectsAfterDisconnect = transport.ConnectCallCount;
+        await Task.Delay(100, timeout.Token);
+        Assert.Equal(connectsAfterDisconnect, transport.ConnectCallCount);
+    }
+
+    [Fact]
+    public async Task AutomaticReconnect_RestartsWhenFaultArrivesDuringPreviousAttemptCleanup()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var transport = new ScriptedLlrpTransport();
+        await using var reader = LlrpReader.CreateBuilder("scripted.local")
+            .WithTransportFactory(_ => transport)
+            .WithAutomaticReconnect(new LlrpAutomaticReconnectOptions(
+                maximumAttempts: 2, initialDelay: TimeSpan.FromMilliseconds(10),
+                maximumDelay: TimeSpan.FromMilliseconds(10)))
+            .Build();
+        int readyCount = 0;
+        int faultedCount = 0;
+        int secondFaultTriggered = 0;
+        var secondFaulted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thirdReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        reader.ConnectionChanged += (_, args) =>
+        {
+            if (args.CurrentState == ReaderConnectionState.Faulted)
+            {
+                if (Interlocked.Increment(ref faultedCount) == 2)
+                {
+                    secondFaulted.TrySetResult();
+                }
+            }
+            else if (args.CurrentState == ReaderConnectionState.Ready)
+            {
+                int count = Interlocked.Increment(ref readyCount);
+                if (count == 2 && Interlocked.Exchange(ref secondFaultTriggered, 1) == 0)
+                {
+                    transport.EnqueueFailure(new IOException("second failure during cleanup"));
+                    secondFaulted.Task.Wait(TimeSpan.FromSeconds(5));
+                    Thread.Sleep(100);
+                }
+                else if (count >= 3)
+                {
+                    thirdReady.TrySetResult();
+                }
+            }
+        };
+
+        await reader.ConnectAsync(timeout.Token);
+        transport.EnqueueFailure(new IOException("first failure"));
+        await thirdReady.Task.WaitAsync(timeout.Token);
+
+        Assert.Equal(3, transport.ConnectCallCount);
+        Assert.Equal(ReaderConnectionState.Ready, reader.ConnectionState);
+    }
+
     internal static LlrpReader CreateReader(ScriptedLlrpTransport transport)
     {
         LlrpReaderOptions options = new LlrpReaderBuilder("scripted.local")

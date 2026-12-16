@@ -390,6 +390,49 @@ public sealed class LlrpSessionTests
     }
 
     [Fact]
+    public async Task ConnectAsync_AfterReceiveFailure_FailsOldTransactionsBeforeReplacingGeneration()
+    {
+        using var timeoutSource = CreateTestTimeout();
+        await using var transport = new TestTransport();
+        using var loggerFactory = new BlockingErrorLoggerFactory();
+        await using var session = new LlrpSession(transport, loggerFactory: loggerFactory);
+        await session.ConnectAsync(timeoutSource.Token);
+        Task<LlrpSessionTermination> firstCompletion = session.ConnectionCompletion;
+        Task<ReadOnlyMemory<byte>> oldTransaction = session.TransactAsync(
+            CreateFrame(messageType: 1, messageId: 91, payload: []),
+            MatchAnyResponse,
+            cancellationToken: timeoutSource.Token);
+        await transport.ReadSentFrameAsync(timeoutSource.Token);
+        var receiveFailure = new IOException("old generation failed");
+
+        transport.QueueReceiveFailure(receiveFailure);
+        LlrpSessionTermination firstTermination = await firstCompletion.WaitAsync(timeoutSource.Token);
+        await loggerFactory.WaitForErrorAsync(timeoutSource.Token);
+        Task reconnect = session.ConnectAsync(timeoutSource.Token).AsTask();
+
+        LlrpSessionDisconnectedException oldFailure =
+            await Assert.ThrowsAsync<LlrpSessionDisconnectedException>(
+                async () => await oldTransaction.WaitAsync(TimeSpan.FromSeconds(1), timeoutSource.Token));
+        Assert.Same(receiveFailure, oldFailure.InnerException);
+
+        loggerFactory.ReleaseError();
+        await reconnect.WaitAsync(timeoutSource.Token);
+        Assert.True(session.IsConnected);
+        Assert.Equal(2, session.ConnectionGeneration);
+        Assert.Equal(2, transport.ConnectCount);
+        Assert.NotNull(firstTermination.Error);
+
+        byte[] response = CreateFrame(messageType: 11, messageId: 92, payload: [0x92]);
+        Task<ReadOnlyMemory<byte>> newTransaction = session.TransactAsync(
+            CreateFrame(messageType: 1, messageId: 92, payload: []),
+            MatchAnyResponse,
+            cancellationToken: timeoutSource.Token);
+        await transport.ReadSentFrameAsync(timeoutSource.Token);
+        transport.QueueReceivedFrame(response);
+        Assert.Equal(response, (await newTransaction).ToArray());
+    }
+
+    [Fact]
     public async Task TransactAsync_WhenSendFails_ReleasesMessageIdentifierForRetry()
     {
         using var timeoutSource = CreateTestTimeout();

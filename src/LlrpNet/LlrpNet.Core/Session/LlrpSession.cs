@@ -134,13 +134,18 @@ public sealed class LlrpSession : IAsyncDisposable
                 return;
             }
 
-            if (Volatile.Read(ref _connected) != 0)
+            if (Volatile.Read(ref _connected) != 0 ||
+                _receiveCancellation is not null ||
+                _receiveLoop is not null)
             {
-                await DisconnectCoreAsync(
-                    new LlrpSessionDisconnectedException(
-                        ConnectionId,
-                        $"LLRP session {ConnectionId} discarded an unhealthy connection generation before reconnecting."))
-                    .ConfigureAwait(false);
+                Exception transactionFailure = _connectionCompletion is { } previousCompletion &&
+                    previousCompletion.Task.IsCompletedSuccessfully &&
+                    previousCompletion.Task.Result.Error is { } previousFailure
+                        ? previousFailure
+                        : new LlrpSessionDisconnectedException(
+                            ConnectionId,
+                            $"LLRP session {ConnectionId} discarded an unhealthy connection generation before reconnecting.");
+                await DisconnectCoreAsync(transactionFailure).ConfigureAwait(false);
             }
 
             DiscardQueuedFramesBeforeReconnect();
