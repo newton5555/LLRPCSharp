@@ -16,7 +16,7 @@ From the repository root:
 ./tools/Package-InlineTuiMsix.ps1
 ```
 
-The default output is `artifacts/msix/LlrpTui-3.0.0.0-x64.msix`. The package script requires a self-contained Host publish (`host/coreclr.dll` must exist) and fails for `-FrameworkDependent` output. Version defaults to the four-part form of `Version` in `Directory.Build.props`. Before staging, it verifies `build-manifest.json` from `Publish-InlineTui.ps1`: the manifest version must match the first three MSIX version parts, every published file must match its recorded SHA-256, and extra or missing files, non-`win-x64` or non-self-contained input, and output paths inside the input directory are rejected. Republish instead of editing files in the publish directory.
+The default output is `artifacts/msix/LlrpTui-3.0.0.0-x64.msix`. The package script requires a self-contained Host publish (`host/coreclr.dll` must exist) and fails for `-FrameworkDependent` output. Version defaults to the four-part form of `Version` in `Directory.Build.props`. It requires `build-manifest.json` from `Publish-InlineTui.ps1`: the manifest version must match the first three MSIX version parts, the file list must match the publish directory with no missing or extra files, and non-`win-x64`, non-self-contained input, output paths inside the input directory, and junctions/symlinks in the input or output path are rejected. Files are staged into a private directory and their SHA-256 hashes are verified again before `makeappx` packs them. Republish instead of editing files in the publish directory.
 
 Before Store submission, replace the placeholder identity values with the values shown in Partner Center **Product identity**:
 

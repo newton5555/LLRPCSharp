@@ -10,6 +10,23 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+
+function Assert-NoReparsePointInPath {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    $current = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Path))
+    while ($current) {
+        if ([IO.File]::Exists($current) -or [IO.Directory]::Exists($current)) {
+            $item = Get-Item -LiteralPath $current -Force
+            if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                throw "Unsupported reparse point (junction or symlink) in path: $current"
+            }
+        }
+        $parent = Split-Path $current -Parent
+        if (-not $parent -or $parent -eq $current) { break }
+        $current = $parent
+    }
+}
+
 if (-not $InputDirectory) {
     $InputDirectory = Join-Path $root 'artifacts\llrp-tui\win-x64'
 }
@@ -17,6 +34,7 @@ $InputDirectory = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath
 if (-not (Test-Path -LiteralPath $InputDirectory -PathType Container)) {
     throw "Missing self-contained publish directory: $InputDirectory. Run tools/Publish-InlineTui.ps1 without -FrameworkDependent first."
 }
+Assert-NoReparsePointInPath $InputDirectory
 
 $manifestPath = Join-Path $InputDirectory 'build-manifest.json'
 if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
@@ -32,6 +50,9 @@ if ($manifest.version -isnot [string] -or $manifest.version -notmatch '^[0-9]+\.
 }
 if ($manifest.commit -isnot [string] -or [string]::IsNullOrWhiteSpace($manifest.commit)) {
     throw 'build-manifest.json is missing commit.'
+}
+if ($null -eq $manifest.dirty -or $manifest.dirty -isnot [bool]) {
+    throw 'build-manifest.json dirty must be true or false.'
 }
 if ($manifest.runtime -ne 'win-x64') {
     throw "build-manifest.json runtime must be win-x64 (got '$($manifest.runtime)')."
@@ -97,24 +118,34 @@ $outputDir = Split-Path $OutputPath -Parent
 if ([IO.File]::Exists($outputDir)) {
     throw "Output directory path is a file: $outputDir"
 }
+Assert-NoReparsePointInPath $outputDir
+if ([IO.File]::Exists($OutputPath)) {
+    $existingOutput = Get-Item -LiteralPath $OutputPath -Force
+    if (($existingOutput.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw "Output path must not be a reparse point: $OutputPath"
+    }
+}
 New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
 
-$inputFiles = @(Get-ChildItem -LiteralPath $InputDirectory -Recurse -File -Force)
-$seen = @{}
+$inputEntries = @(Get-ChildItem -LiteralPath $InputDirectory -Recurse -Force)
+foreach ($entry in $inputEntries) {
+    if (($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+        $relativeEntry = [IO.Path]::GetRelativePath($InputDirectory, $entry.FullName).Replace('\', '/')
+        throw "Unsupported reparse point in publish directory: $relativeEntry"
+    }
+}
+$inputFiles = @($inputEntries | Where-Object { -not $_.PSIsContainer })
+$listed = @{}
 foreach ($file in $inputFiles) {
     $relative = [IO.Path]::GetRelativePath($InputDirectory, $file.FullName).Replace('\', '/')
     if ($relative -eq 'build-manifest.json') { continue }
     if (-not $manifestMap.ContainsKey($relative)) {
         throw "Unexpected file in publish directory not listed in build-manifest.json: $relative"
     }
-    $actualHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($actualHash -cne $manifestMap[$relative]) {
-        throw "File hash mismatch for $relative. Republish the Reader Console instead of modifying the publish directory."
-    }
-    $seen[$relative] = $true
+    $listed[$relative] = $true
 }
 foreach ($relative in $manifestMap.Keys) {
-    if (-not $seen.ContainsKey($relative)) {
+    if (-not $listed.ContainsKey($relative)) {
         throw "Missing file listed in build-manifest.json: $relative"
     }
 }
@@ -174,6 +205,27 @@ try {
     $settings.Indent = $true
     $writer = [System.Xml.XmlWriter]::Create((Join-Path $stage 'AppxManifest.xml'), $settings)
     try { $manifestXml.Save($writer) } finally { $writer.Dispose() }
+
+    foreach ($relative in $manifestMap.Keys) {
+        $stagedPath = Join-Path $stage ($relative.Replace('/', '\'))
+        if (-not (Test-Path -LiteralPath $stagedPath -PathType Leaf)) {
+            throw "Missing file in staging directory: $relative"
+        }
+        $stagedHash = (Get-FileHash -LiteralPath $stagedPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($stagedHash -cne $manifestMap[$relative]) {
+            throw "Staged file hash mismatch for $relative. Republish the Reader Console instead of modifying the publish directory."
+        }
+    }
+    $allowed = @{}
+    foreach ($relative in $manifestMap.Keys) { $allowed[$relative] = $true }
+    $allowed['AppxManifest.xml'] = $true
+    foreach ($stagedFile in @(Get-ChildItem -LiteralPath $stage -Recurse -File -Force)) {
+        $relative = [IO.Path]::GetRelativePath($stage, $stagedFile.FullName).Replace('\', '/')
+        if ($relative.StartsWith('Assets/', [StringComparison]::OrdinalIgnoreCase)) { continue }
+        if (-not $allowed.ContainsKey($relative)) {
+            throw "Unexpected file in staging directory: $relative"
+        }
+    }
 
     & $makeAppxPath pack /d $stage /p $tempOutput /o
     if ($LASTEXITCODE -ne 0) { throw 'MakeAppx failed' }

@@ -5,6 +5,7 @@ param(
     [string]$RuntimeFrameworkVersion = '',
     [switch]$FrameworkDependent,
     [switch]$UseEnvironmentRust,
+    [switch]$RequireClean,
     [switch]$Offline
 )
 $ErrorActionPreference = 'Stop'
@@ -89,7 +90,7 @@ try {
             Copy-Item -Destination $dest
     }
     @"
-LLRPCSharp Reader Console $version (Windows x64, self-contained)
+LLRPCSharp Reader Console $version (Windows x64, $(if ($FrameworkDependent) { 'framework-dependent' } else { 'self-contained' }))
 Run llrp.exe to start SDK mode. No device is connected automatically.
 Run llrp.exe --sim for simulation.
 Keep the host folder with the executable.
@@ -111,6 +112,14 @@ Vendor-specific completion and PCAPNG integration remain deferred.
         throw 'Unable to determine the git commit for build-manifest.json.'
     }
     $commit = $commit.Trim()
+    $dirtyStatus = & git -C $root status --porcelain 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Unable to determine the git working tree status for build-manifest.json.'
+    }
+    $dirty = @($dirtyStatus | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }).Count -gt 0
+    if ($RequireClean -and $dirty) {
+        throw 'Working tree has uncommitted changes. Commit or clean the source tree before a release build.'
+    }
     $manifestFiles = [ordered]@{}
     foreach ($file in (Get-ChildItem -LiteralPath $stage -Recurse -File | Sort-Object FullName)) {
         $relative = [IO.Path]::GetRelativePath($stage, $file.FullName).Replace('\', '/')
@@ -119,6 +128,7 @@ Vendor-specific completion and PCAPNG integration remain deferred.
     $manifest = [ordered]@{
         version = $version
         commit = $commit
+        dirty = $dirty
         runtime = 'win-x64'
         selfContained = (-not $FrameworkDependent)
         files = $manifestFiles

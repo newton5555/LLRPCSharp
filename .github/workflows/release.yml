@@ -71,7 +71,7 @@ jobs:
           rustup target add x86_64-pc-windows-msvc
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $package = Join-Path $PWD 'artifacts/win-x64-tui'
-          ./tools/Publish-InlineTui.ps1 -UseEnvironmentRust -OutputDirectory $package
+          ./tools/Publish-InlineTui.ps1 -UseEnvironmentRust -RequireClean -OutputDirectory $package
           cargo test --locked --manifest-path src/LlrpCli.Tui/Cargo.toml
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test --locked --manifest-path src/LlrpCli.Tui/Cargo.toml --no-default-features
