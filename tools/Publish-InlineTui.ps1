@@ -16,6 +16,22 @@ if ($versionNodes.Count -ne 1 -or [string]::IsNullOrWhiteSpace($versionNodes[0].
     throw 'Expected a single Version in Directory.Build.props.'
 }
 $version = $versionNodes[0].InnerText.Trim()
+function Get-GitState {
+    $head = @(& git -C $root rev-parse HEAD 2>$null)
+    if ($LASTEXITCODE -ne 0 -or $head.Count -eq 0 -or [string]::IsNullOrWhiteSpace([string]$head[0])) {
+        throw 'Unable to determine the git commit for build-manifest.json.'
+    }
+    $status = & git -C $root status --porcelain 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Unable to determine the git working tree status for build-manifest.json.'
+    }
+    $dirty = @($status | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }).Count -gt 0
+    return [pscustomobject]@{ Commit = ([string]$head[0]).Trim(); Dirty = $dirty }
+}
+$initialGit = Get-GitState
+if ($RequireClean -and $initialGit.Dirty) {
+    throw 'Working tree has uncommitted changes. Commit or clean the source tree before a release build.'
+}
 $defaultOutput = [IO.Path]::GetFullPath((Join-Path $root 'artifacts\llrp-tui\win-x64'))
 if (-not $OutputDirectory) { $OutputDirectory = $defaultOutput }
 $OutputDirectory = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($OutputDirectory))
@@ -107,16 +123,11 @@ Vendor-specific completion and PCAPNG integration remain deferred.
 "@ | Set-Content -LiteralPath (Join-Path $stage 'README.txt') -Encoding UTF8
     & (Join-Path $stage 'llrp.exe') --help
     if ($LASTEXITCODE -ne 0) { throw 'Launcher help failed' }
-    $commit = (& git -C $root rev-parse HEAD 2>$null | Select-Object -First 1)
-    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($commit)) {
-        throw 'Unable to determine the git commit for build-manifest.json.'
+    $finalGit = Get-GitState
+    if ($finalGit.Commit -cne $initialGit.Commit) {
+        throw "Git HEAD changed during the build ($($initialGit.Commit) -> $($finalGit.Commit)). Rebuild from a stable checkout."
     }
-    $commit = $commit.Trim()
-    $dirtyStatus = & git -C $root status --porcelain 2>$null
-    if ($LASTEXITCODE -ne 0) {
-        throw 'Unable to determine the git working tree status for build-manifest.json.'
-    }
-    $dirty = @($dirtyStatus | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }).Count -gt 0
+    $dirty = $initialGit.Dirty -or $finalGit.Dirty
     if ($RequireClean -and $dirty) {
         throw 'Working tree has uncommitted changes. Commit or clean the source tree before a release build.'
     }
@@ -127,7 +138,7 @@ Vendor-specific completion and PCAPNG integration remain deferred.
     }
     $manifest = [ordered]@{
         version = $version
-        commit = $commit
+        commit = $initialGit.Commit
         dirty = $dirty
         runtime = 'win-x64'
         selfContained = (-not $FrameworkDependent)

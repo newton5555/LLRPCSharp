@@ -48,16 +48,16 @@ try {
 if ($manifest.version -isnot [string] -or $manifest.version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') {
     throw "build-manifest.json version must be MAJOR.MINOR.PATCH (got '$($manifest.version)')."
 }
-if ($manifest.commit -isnot [string] -or [string]::IsNullOrWhiteSpace($manifest.commit)) {
-    throw 'build-manifest.json is missing commit.'
+if ($manifest.commit -isnot [string] -or $manifest.commit -notmatch '^[0-9a-f]{40}$') {
+    throw 'build-manifest.json commit must be a 40-character lowercase hexadecimal Git SHA.'
 }
 if ($null -eq $manifest.dirty -or $manifest.dirty -isnot [bool]) {
     throw 'build-manifest.json dirty must be true or false.'
 }
-if ($manifest.runtime -ne 'win-x64') {
+if ($manifest.runtime -isnot [string] -or $manifest.runtime -cne 'win-x64') {
     throw "build-manifest.json runtime must be win-x64 (got '$($manifest.runtime)')."
 }
-if ($manifest.selfContained -ne $true) {
+if ($manifest.selfContained -isnot [bool] -or -not $manifest.selfContained) {
     throw 'build-manifest.json selfContained must be true for MSIX packaging.'
 }
 $manifestMap = @{}
