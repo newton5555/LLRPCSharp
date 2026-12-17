@@ -1,5 +1,7 @@
 # v3 runtime regression evidence
 
+> **Historical regression evidence (V3 development).** Each dated entry refers to its own baseline and environment; counts are not cumulative or current. Use [current status](../status.md), [release checklist](../releases/v3.0.0-checklist.md) and [physical interoperability record](../acceptance/reader-interoperability.md) for released scope. Preserve this evidence; do not treat unfinished work in older entries as current.
+
 2026-12-08; seuic_yanki; Windows; .NET SDK 10.0.401; next/v3; base 010ae529.
 
 - SDK baseline: 125 passed, 0 failed, 0 skipped.

@@ -46,14 +46,13 @@ LLRP 1.0.1、1.1 和 2.0 的差异被收敛在协议适配器之后。普通业�
 
 LLRPCSharp 提供两个资源所有权模型：
 
-1. **托管控制面**——使用 SDK 领域模型完成设置、托管盘存、报告和 Tag Access；SDK 固定管理保留
-   ROSpec 14150、AttachedData AccessSpec 14151 及临时 Tag Access 资源。编号相同不代表当前连接拥有这些资源。
+1. **托管控制面**——使用 SDK 领域模型完成设置、托管盘存、报告和 Tag Access；SDK 使用默认
+   ROSpec 14150、AttachedData AccessSpec 14151 及临时 Tag Access 资源。编号相同不代表当前连接拥有这些资源；当前会话必须具有已确认的归属声明。
 2. **专家协议控制面**——通过与 **reader.Protocol** 平级的 **reader.RoSpecs** 和 **reader.AccessSpecs**
    直接操作协议资源；这些便利 API 不代替调用方负责生命周期。
 
 两个控制面共用同一操作锁。读写器 Ready 后即可执行专家写入；专家写入会结束当前托管 session、将
-ObservedState 标为 stale，但保留 DesiredSettings。`ObserveResourcesAsync()` 用于刷新设备快照检查，托管
-API 可直接重新协调保留资源。默认 `PreserveForeign` 保留外部资源，只有显式选择 `ReplaceAll` 才会执行
+ObservedState 标为 stale，但保留 DesiredSettings。`ObserveResourcesAsync()` 用于刷新设备快照供检查，不会恢复已失效的归属声明。托管 API 无需预先执行观察调用，但只能在已确认的归属范围内协调资源。默认 `PreserveForeign` 保留外部资源，只有显式选择 `ReplaceAll` 才会执行
 破坏性全量删除。能力模型暴露可空资源上限，便于在专家写入或托管部署前进行容量规划。
 
 ## 快速开始
@@ -231,9 +230,11 @@ dotnet test LLRPCSharp.slnx --no-build
 dotnet test tests/LlrpSdk.Hardware.Tests/LlrpSdk.Hardware.Tests.csproj
 ~~~
 
-没有可达的已配置 Reader 时，硬件测试可能跳过。发布验收记录必须确认目标测试确实执行，并写入互操作文档。
+没有可达的已配置 Reader 时，硬件测试可能提前返回而不报告正式 skip。发布验收记录必须确认目标测试确实执行，并写入互操作文档。
 
 ## 文档
+
+[官方站点](https://yankai0227.me/LLRPCSharp/) 是当前统一入口；[V2 归档站点](https://yankai0227.me/LLRPCSharp/v2/) 描述历史 API。Reader Console 的隐私说明见[隐私政策](https://yankai0227.me/LLRPCSharp/privacy.html)。
 
 - [文档导航](docs/README.md)
 - [SDK API 指南](docs/guides/sdk-api-guide.md)

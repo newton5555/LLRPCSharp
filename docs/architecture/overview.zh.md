@@ -233,4 +233,5 @@ LLRP 版本差异由 `ILlrpProtocolAdapter` 屏蔽。业务层面对统一的 `L
 - WinForms 是公共 SDK 源码示例，不是完整的读写器管理产品。
 - 不把规划中的 API 当作当前 API；当前能力以 `docs/status.md` 为准。
 - 不手写生成目录下的 `.g.cs`。
-- 不让 Raw Protocol 操作悄悄污染 Managed 意图：只读 `GET_*` 保持观测有效，写入和精确帧只把设备观测标为 Stale/Unknown，不清空 DesiredState。默认 `PreserveForeign` 只协调已确认定义及归属的资源，ID 本身不证明所有权，并保留外部 ROSpec/AccessSpec，只有显式 `ReplaceAll` 才用 LLRP ID=0 全量删除；`ObserveResourcesAsync()` 刷新快照供检查，但不是托管 API 前置条件。
+- 高层盘点与 Tag Access 通过已确认定义和应答获得资源归属，而不是仅凭 SDK 默认 ROSpec/AccessSpec ID；期望设置与设备观测快照分离。默认 `PreserveForeign` 协调已确认的 SDK 自有资源并保留外部资源，只有显式 `ReplaceAll` 才用 LLRP ID=0 全量删除标准资源。专家写入与托管操作串行，可随后执行托管调用，但仍受已确认归属和冲突检查约束。
+- 不让 Raw Protocol 操作悄悄污染托管意图：只读 `GET_*` 保持观测有效；写入和精确帧可能使已确认部署失效、结束本地托管会话，并将观测标为过时，但不清空期望意图。`ObserveResourcesAsync()` 刷新快照供检查，不是托管 API 前置条件。

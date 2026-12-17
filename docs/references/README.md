@@ -24,3 +24,12 @@ This file records the exact protocol-definition and standards-reference versions
 - The local Impinj definition is marked confidential/proprietary and remains excluded by `.gitignore`. The hash here is only for local traceability and generation consistency; it is not redistribution permission.
 - The Zebra Interface Control Guide is a vendor reference document without a corresponding LTK `def.xml`; any Zebra-specific extensions derived from it must be authored as hand-maintained YAML definitions under `definitions/extensions/`.
 - The current input was verified from the user-provided `LTK_Impinj_Definition_Files_10_58_0.zip`. Future updates must record source version, updated hashes, and protocol regression results.
+
+## Vendor research notes
+
+- [Impinj LLRP extension alignment](impinj/llrp-extension-alignment.md)
+- [Impinj Octane SDK architecture analysis](impinj/octane-sdk-architecture.md)
+- [Zebra LLRP 1.0.1 extensions](zebra/llrp-1.0.1-extensions.md)
+- [Zebra definition drift](zebra/llrp-1.0.1-definition-drift.md)
+
+These are reference and research records, not blanket compatibility or redistribution claims.

@@ -1,5 +1,7 @@
 # V3 inline TUI experiment
 
+> **Historical prototype record — superseded for current behavior.** This is the pre-release experiment, not the V3.0.0 console contract. Intermediate queue limits, test counts and unported components are dated evidence; Q26 removed queued execution. See [Reader Console](../guides/reader-console.md), [product boundary ADR](../adr/0010-v3-tui-product-boundary.md) and [current status](../status.md).
+
 Status: framework checkpoint; experimental, not a replacement CLI contract.
 Branch feature/v3-tui. The original CLI and frozen SDK remain unchanged.
 The default Rust frontend uses the extracted Grok inline renderer, TextArea,

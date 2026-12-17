@@ -47,14 +47,14 @@ LLRP 1.0.1, 1.1, and 2.0 differences are contained behind protocol adapters. Ord
 LLRPCSharp exposes two ownership models:
 
 1. **Managed control plane** — settings, managed inventory, reports, and Tag Access using SDK domain models. The
-   SDK uses reserved ROSpec 14150, AttachedData AccessSpec 14151, and temporary Tag Access resources. An ID alone does not establish ownership; the current session needs a confirmed claim.
+   SDK uses default ROSpec 14150, AttachedData AccessSpec 14151, and temporary Tag Access resources. An ID alone does not establish ownership; the current session needs a confirmed claim.
 2. **Expert protocol control plane** — explicit ROSpec/AccessSpec operations through **reader.RoSpecs** and
    **reader.AccessSpecs**, alongside typed or exact-frame transactions through **reader.Protocol**. These are
    direct protocol conveniences; callers own their lifecycle.
 
 The two control planes share one operation lock. Expert writes are available whenever the reader is Ready; they end
 the current managed session and mark ObservedState stale while retaining DesiredSettings. `ObserveResourcesAsync()`
-refreshes the device snapshot for inspection, and managed APIs can immediately reconcile their reserved resources.
+refreshes the device snapshot for inspection; it does not restore an invalidated claim. Managed APIs do not require a preliminary observation call, but can only reconcile resources within their confirmed authority.
 The default `PreserveForeign` policy keeps foreign resources, while `ReplaceAll` is an explicit destructive choice.
 Reader capabilities expose nullable resource limits so callers can plan capacity before expert writes or managed
 deployment.
@@ -234,9 +234,11 @@ Physical-reader acceptance is separate from automated tests:
 dotnet test tests/LlrpSdk.Hardware.Tests/LlrpSdk.Hardware.Tests.csproj
 ~~~
 
-Hardware tests may skip when no configured reader is reachable. A release acceptance record must confirm that the intended tests actually ran and must be entered in the interoperability document.
+Hardware tests may return early without reporting a formal skip when no configured reader is reachable. A release acceptance record must confirm that the intended tests actually ran and must be entered in the interoperability document.
 
 ## Documentation
+
+The [official site](https://yankai0227.me/LLRPCSharp/) is the canonical public entry; the [V2 archive](https://yankai0227.me/LLRPCSharp/v2/) describes historical APIs. For the Reader Console see its [privacy policy](https://yankai0227.me/LLRPCSharp/privacy.html).
 
 - [Documentation index](docs/README.md)
 - [SDK API guide](docs/guides/sdk-api-guide.md)

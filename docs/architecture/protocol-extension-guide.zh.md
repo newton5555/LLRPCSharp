@@ -5,8 +5,8 @@
 > **文档路径**：`docs/architecture/protocol-extension-guide.zh.md`  
 > **适用对象**：项目开发者、集成商、客户技术团队  
 > **核心原则**：XML 是固定历史基线；SDK 已内置 1.0.1 / 1.1 / 2.0 的版本化协议资产，
-> 2.0 的 V2 Adapter 与协商基线已经接入，真实设备互操作仍单列验收；客户仅需为厂商扩展
-> 及未来新协议编写 YAML 增量。
+> 各版本 Adapter 与协商路径已正式发布。V3.0.0 对 1.1/2.0 采用虚拟互操作验收，
+> 两者均不宣称真机认证；仅新增扩展或未来版本开发需要编写 YAML 增量。
 
 ## 1. XML 基线与 YAML 增量
 
@@ -37,34 +37,16 @@
 - **项目处理机制**：
   - 1.0.1 标准与 Impinj 1.0.1 扩展已基于本地 XML 预编译。当前 Impinj 输入为 LTK Definition Files 10.58.0，包含 4 条 Custom Message、104 个 Custom Parameter、49 个 Custom Enumeration。原始 XML 不随包分发；生成模型和 Codec 位于不依赖 SDK 的 `LlrpNet.Protocol.Impinj`，高层映射位于 `LlrpSdk.Extensions.Impinj`。
   - LLRP 1.1 已由 SDK 内置 `llrp-1.1.yaml` 并生成代码；LLRP 2.0 使用入库的
-    `llrp-2.0-delta.yaml`，V2 Adapter 与协商路径已经接入，可作为协议/SDK 基线使用，
-    但真实设备互操作仍待验收。
+    `llrp-2.0-delta.yaml`，2.0 Adapter 与协商路径已在 V3.0.0 发布，具有虚拟互操作证据，
+    不代表真机认证。
 
 ### 场景 2：接入第三方新厂商设备
 
 - **客户需要准备什么**：
   1. 查阅目标厂商的 LLRP 扩展手册，获取官方 Vendor ID、私有参数/消息 Subtype 和字段定义。
-  2. 在 `definitions/extensions/` 下新建增量 YAML，例如 `definitions/extensions/zebra.yaml`。
+  2. 在 `definitions/extensions/` 下新建增量 YAML，参照入库的[定义 Schema](../../definitions/llrp-definition.schema.yaml)与[Zebra 定义](../../definitions/extensions/zebra.yml)。Zebra 已有实现的 Vendor ID 为 161，不是可覆盖的模板。
 
-```yaml
-# definitions/extensions/zebra.yaml
-name: "ZebraExtension"
-vendor_id: 10086
-base_version: "1.0.1"
-
-parameters:
-  - name: "ZebraCustomFrequencySpec"
-    subtype: 1
-    type: "TLV"
-    fields:
-      - name: "ChannelHopRate"
-        type: "U16"
-
-parameter_extensions:
-  - target_parameter: "ROReportSpec"
-    allowed_custom_parameters:
-      - "ZebraCustomFrequencySpec"
-```
+以 Schema 和入库定义为准。依据厂商资料及抓包核对 Vendor ID、Subtype、允许使用的上下文和线协议字段位宽；不得随意编造字段或复用其他厂商身份。
 
 ### 场景 3：客户项目私有扩展
 
@@ -73,7 +55,7 @@ parameter_extensions:
 
 ### 场景 4：未来更高标准协议版本
 
-若未来出现 SDK 尚未内置支持的更高标准版本，可在 `definitions/` 下编写对应差量 YAML，例如 `definitions/llrp-3.0-delta.yaml`。
+若未来出现 SDK 尚未内置支持的更高标准版本，可在 `definitions/` 下编写对应差量 YAML，并参考现有版本增量。新版本还需要 Adapter、注册、协商及回归验收，不能仅凭 YAML 文件宣称 SDK 已支持。
 
 ## 3. 工具链合成机制
 
@@ -97,8 +79,8 @@ parameter_extensions:
 |---|---|---|---|
 | 1.0.1 标准设备 | XML | 本项目提供 | 否 |
 | Impinj 1.0.1 设备 | 本地 XML | 本项目提供已编译扩展 DLL | 否 |
-| LLRP 1.1 标准 | YAML 差量 | 本 SDK 提供 | 否 |
-| LLRP 2.0 标准 | YAML 差量 | 本 SDK 提供，V2 Adapter 已接入 | 标准路径可用，真实设备互操作待验收 |
+| LLRP 1.1 标准 | YAML 差量 | 本 SDK 提供；虚拟互操作 | 否 |
+| LLRP 2.0 标准 | YAML 差量 | 本 SDK 提供；虚拟互操作 | 否 |
 | 新厂商设备 | YAML 增量 | 客户或集成商 | 是 |
 | 项目私有报文 | YAML 增量 | 客户项目团队 | 是 |
 | 未来新协议标准 | YAML 差量 | 开发者或集成商 | 是 |

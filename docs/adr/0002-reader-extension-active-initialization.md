@@ -25,7 +25,7 @@ LLRP SDK 在与读写器连接（`ConnectAsync`）并初始化时，需要获取
 
 ### 2. 引入扩展主动初始化生命周期钩子（Active Initialization Hooks）
 
-修改 [IReaderExtension](file:///c:/Users/yankai/source/repos/LLRPCSharp/src/LlrpSdk.Extensions.Abstractions/IReaderExtension.cs) 接口定义，为其增加一个异步初始化方法：
+修改 [IReaderExtension](../../src/LlrpSdk.Extensions.Abstractions/IReaderExtension.cs) 接口定义，为其增加一个异步初始化方法：
 
 ```csharp
 public interface IReaderExtension

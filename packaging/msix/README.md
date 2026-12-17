@@ -32,5 +32,5 @@ Before Store submission, replace the placeholder identity values with the values
 
 - Microsoft Store re-signs submitted MSIX packages; the local script produces an unsigned `.msix`. For local install testing, sign it with a development certificate whose subject matches `Publisher`.
 - Minimum OS is Windows 10 1809 (`10.0.17763.0`), x64 only. ARM64 is not packaged yet; Windows 11 ARM64 can run the x64 package through emulation.
-- The Store requires a privacy policy URL for Win32/Desktop Bridge apps, screenshots, and the reserved app name. Certification testers have no LLRP reader, so describe `llrp.exe --sim` and disconnected SDK-mode startup in the submission notes.
+- The Store requires a privacy policy URL for Win32/Desktop Bridge apps: use the [published LLRP-TUI privacy policy](https://yankai0227.me/LLRPCSharp/privacy.html). It also requires screenshots, and the reserved app name. Certification testers have no LLRP reader, so describe `llrp.exe --sim` and disconnected SDK-mode startup in the submission notes.
 - Keep `llrp.exe`, `host/`, and `licenses/` together; the launcher resolves `host\LlrpCli.Host.exe` relative to its own directory.

@@ -10,3 +10,5 @@ This project uses lightweight Grill with Docs, domain modeling, ADRs, deep modul
 - For runtime changes, include cancellation, timeout, failure, disconnect and generation isolation cases. For performance claims, measure baseline and candidate with the same workload.
 - Independently review public API or resource/protocol semantics before integration. Record actual evidence and distinguish unrun/skipped tests from passing tests.
 - Maintain V3 on master; keep historical V2 tags and documentation intact. Respect AGENTS.md commit and release permission requirements; never publish or merge without required approval.
+
+- Follow the [local artifact policy](local-artifact-policy.md); preserve unique evidence and private inputs, keep custom outputs organized, and obtain explicit approval before deleting local files.

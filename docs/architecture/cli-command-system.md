@@ -1,5 +1,7 @@
 # CLI 命令系统架构
 
+> **Historical design and development record.** This file retains the original command-system design and implementation checkpoints. Items marked pending, old command names and test counts are not a current backlog. For current usage see [Reader Console](../guides/reader-console.md) and [C# CLI](../guides/csharp-cli.md); for the product contract see [ADR 0010](../adr/0010-v3-tui-product-boundary.md) and [current status](../status.md).
+
 > 基准日期：2026-08-19
 
 ## 已确定的边界

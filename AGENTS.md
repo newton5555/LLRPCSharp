@@ -116,10 +116,14 @@ Version must always be explicit in SDK/CLI/tool code — never rely on a
 ## Documentation Rules
 
 - Keep `docs/status.md` factual and current. It is the single source for what is
-  implemented, missing, or blocked now.
+  implemented, missing, or blocked now. Keep it concise (aim for at most 150 lines); move dated implementation logs into the [development archive](docs/archive/v3-development/status-history.md) without losing evidence. Historical handoffs and test counts are not current contracts.
 - Keep `docs/roadmap.md` about future work and priority.
 - Keep `README.md` user-facing and brief.
 - Mark planned APIs clearly as planned when they appear in design documents.
+
+## Local artifacts
+
+- Follow [local artifact policy](docs/agents/local-artifact-policy.md). Keep custom outputs in root `artifacts/` where practical; preserve established packaging paths, vendor sources, private inputs, and hardware evidence. Preview and obtain explicit approval for deletion. Never treat every ignored file as disposable.
 
 ## AI Documentation Navigation
 
@@ -131,7 +135,8 @@ convention; update them in the same change.
 ## Bilingual Documentation Convention
 
 Files that exist in both languages (`README.md`/`README.zh.md`,
-`docs/architecture/overview*.md`, `docs/showcase*.md`) keep **English as the
+`docs/architecture/overview*.md`, `docs/showcase*.md`,
+`docs/architecture/protocol-extension-guide*.md`) keep **English as the
 authoritative version** and the Chinese copy as a translation. Never let the two
 versions diverge — edit both together, and treat the English version as truth on
 conflicts.

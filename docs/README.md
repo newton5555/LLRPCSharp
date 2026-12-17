@@ -22,7 +22,9 @@ Start with the [V3 quick start](../README.md#quick-start) or the [compatibility 
 - [V2 → V3 migration](guides/migrate-v2-to-v3.md): breaking changes and upgrade checklist.
 - [Console SDK Demo](guides/sdk-demo.md): public API scenarios, virtual interop and hardware boundaries.
 - [WinForms SDK Demo](../samples/LlrpSdk.Demo.WinForms/README.md): source sample, inventory profiles and safe replacement.
-- [Current Status](status.md): what is implemented and what is not.
+- [Current Status](status.md): released scope and current limits; not a development log.
+- [Architecture and capability map](showcase.md) · [中文](showcase.zh.md).
+- [LLRP-TUI privacy policy](https://yankai0227.me/LLRPCSharp/privacy.html).
 
 ## Develop The Project
 
@@ -34,6 +36,8 @@ Start with the [V3 quick start](../README.md#quick-start) or the [compatibility 
 - [Protocol Extension Guide](architecture/protocol-extension-guide.md): adding
   protocol or vendor extensions.
 - [Decision Records](adr/README.md): decisions that affect long-term design.
+- [Local artifact policy](agents/local-artifact-policy.md): output layout, retention and safe cleanup.
+- [Historical LlrpNet/SDK analysis](architecture/llrpnet-llrpsdk-analysis.md): design analysis; check the current API guide for released contracts.
 - [Historical Virtual Reader Core and Manager Decision](adr/0006-preset-driven-virtual-reader-manager.md): superseded preset/Manager design retained for architectural history.
 
 ## Validate And Reference
@@ -42,6 +46,7 @@ Start with the [V3 quick start](../README.md#quick-start) or the [compatibility 
 - [Reader Interoperability Acceptance](acceptance/reader-interoperability.md):
   real-device and virtual-device release checks.
 - [Protocol References](references/README.md): standards and vendor references.
+- [Coverage: standard SDK](coverage/llrp101-sdk-coverage.md) · [device server](coverage/llrp101-device-server-coverage.md) · [Impinj](coverage/impinj-extension-coverage.md). These are scoped coverage records, not hardware certification.
 - [Protocol Definitions](../definitions/README.md): definition and code
   generation workflow.
 
@@ -53,5 +58,6 @@ Start with the [V3 quick start](../README.md#quick-start) or the [compatibility 
 - [v2.0.5 Release Notes](releases/v2.0.5.md)
 - [v2.0.4 Release Notes](releases/v2.0.4.md)
 - [v2.0.3 Release Notes](releases/v2.0.3.md)
+- [Complete release history](releases/README.md): all available historical release notes.
 
-Current maintenance priorities: [roadmap](roadmap.md). Dated development notes, ADRs and [pre-release roadmap](roadmap-v3-development.md) are historical evidence, not current release blockers.
+Current maintenance priorities: [roadmap](roadmap.md). For dated evidence see the [development archive](archive/v3-development/status-history.md), [runtime evidence](agents/v3-runtime-evidence.md), [TUI handoff](agents/v3-tui-handoff.md), [TUI prototype](architecture/v3-inline-tui-spike.md), [CLI design history](architecture/cli-command-system.md) and [pre-release roadmap](roadmap-v3-development.md). These records do not override current guides or create release blockers.

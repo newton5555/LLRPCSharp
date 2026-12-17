@@ -54,3 +54,7 @@ Run `./tools/Test-ReleaseVersion.ps1` and `./tools/Test-ReleaseRef.ps1` for the 
 ### Microsoft Store MSIX packaging
 
 `./tools/Package-InlineTuiMsix.ps1` packs the self-contained output of `Publish-InlineTui.ps1` into a Windows x64 `.msix` using `packaging/msix/Package.appxmanifest`, the Store assets under `packaging/msix/Assets/`, and the Windows SDK `makeappx.exe`. It produces an unsigned package that Microsoft Store re-signs; `-PackageName`, `-Publisher`, `-PublisherDisplayName`, and `-Version` override the Partner Center identity values. See [packaging/msix/README.md](../packaging/msix/README.md).
+
+## Local output retention
+
+Follow the [local artifact policy](../docs/agents/local-artifact-policy.md) for root `artifacts/` staging, evidence retention and safe cleanup. This convention does not change existing script output paths or release asset names.
