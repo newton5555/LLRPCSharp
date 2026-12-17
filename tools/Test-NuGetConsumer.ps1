@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory = $true)][string]$PackageDirectory,
     [Parameter(Mandatory = $true)][string]$Version,
-    [string]$DependencySource = 'https://api.nuget.org/v3/index.json'
+    [string]$DependencySource = 'https://api.nuget.org/v3/index.json',
+    [switch]$KeepWorkspace
 )
 
 $ErrorActionPreference = 'Stop'
@@ -57,11 +58,33 @@ foreach (var version in new[] { LlrpProtocolVersion.Version101, LlrpProtocolVers
 Console.WriteLine("PACKAGE_CONSUMER_OK");
 '@
 [IO.File]::WriteAllText((Join-Path $root 'Program.cs'), $program, $enc)
+$succeeded = $false
 Push-Location $root
 try {
     dotnet restore --configfile NuGet.Config --packages (Join-Path $root 'packages') --verbosity quiet
     if ($LASTEXITCODE -ne 0) { throw "Consumer restore failed: $LASTEXITCODE" }
     dotnet run -c Release --no-restore
     if ($LASTEXITCODE -ne 0) { throw "Consumer execution failed: $LASTEXITCODE" }
+    $succeeded = $true
 }
-finally { Pop-Location }
+finally {
+    Pop-Location
+    if ($succeeded -and -not $KeepWorkspace) {
+        $resolvedRoot = [IO.Path]::GetFullPath($root)
+        $tempRoot = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath([IO.Path]::GetTempPath()))
+        $leaf = Split-Path $resolvedRoot -Leaf
+        if (-not $resolvedRoot.StartsWith($tempRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or
+            $leaf -notmatch '^llrp-package-smoke-[0-9a-f]{32}$') {
+            Write-Warning "Refusing to remove unexpected workspace path: $resolvedRoot"
+        } else {
+            try {
+                Remove-Item -LiteralPath $resolvedRoot -Recurse -Force
+                Write-Output "Consumer workspace removed: $resolvedRoot"
+            } catch {
+                Write-Warning "Could not remove consumer workspace $resolvedRoot`: $($_.Exception.Message)"
+            }
+        }
+    } else {
+        Write-Output "Consumer workspace retained: $root"
+    }
+}

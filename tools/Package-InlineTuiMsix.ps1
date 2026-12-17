@@ -13,10 +13,57 @@ $root = Split-Path $PSScriptRoot -Parent
 if (-not $InputDirectory) {
     $InputDirectory = Join-Path $root 'artifacts\llrp-tui\win-x64'
 }
-$InputDirectory = [IO.Path]::GetFullPath($InputDirectory)
+$InputDirectory = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($InputDirectory))
 if (-not (Test-Path -LiteralPath $InputDirectory -PathType Container)) {
     throw "Missing self-contained publish directory: $InputDirectory. Run tools/Publish-InlineTui.ps1 without -FrameworkDependent first."
 }
+
+$manifestPath = Join-Path $InputDirectory 'build-manifest.json'
+if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+    throw "Missing build-manifest.json in $InputDirectory. Republish with tools/Publish-InlineTui.ps1 before packaging."
+}
+try {
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+} catch {
+    throw "Invalid build-manifest.json in ${InputDirectory}: $($_.Exception.Message)"
+}
+if ($manifest.version -isnot [string] -or $manifest.version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') {
+    throw "build-manifest.json version must be MAJOR.MINOR.PATCH (got '$($manifest.version)')."
+}
+if ($manifest.commit -isnot [string] -or [string]::IsNullOrWhiteSpace($manifest.commit)) {
+    throw 'build-manifest.json is missing commit.'
+}
+if ($manifest.runtime -ne 'win-x64') {
+    throw "build-manifest.json runtime must be win-x64 (got '$($manifest.runtime)')."
+}
+if ($manifest.selfContained -ne $true) {
+    throw 'build-manifest.json selfContained must be true for MSIX packaging.'
+}
+$manifestMap = @{}
+foreach ($entry in @($manifest.files.PSObject.Properties)) {
+    $relative = [string]$entry.Name
+    if ([string]::IsNullOrWhiteSpace($relative) -or [IO.Path]::IsPathRooted($relative) -or
+        $relative -match '\\' -or $relative -match '(^|/)\.\.(/|$)' -or $relative -eq 'build-manifest.json') {
+        throw "Invalid manifest file path: '$relative'."
+    }
+    $expectedHash = [string]$entry.Value
+    if ($expectedHash -notmatch '^[0-9a-f]{64}$') {
+        throw "Invalid SHA-256 value for '$relative' in build-manifest.json."
+    }
+    if ($manifestMap.ContainsKey($relative)) {
+        throw "Duplicate manifest entry: '$relative'."
+    }
+    $manifestMap[$relative] = $expectedHash
+}
+if ($manifestMap.Count -eq 0) {
+    throw 'build-manifest.json files is empty.'
+}
+foreach ($required in @('llrp.exe', 'host/LlrpCli.Host.exe', 'host/coreclr.dll')) {
+    if (-not $manifestMap.ContainsKey($required)) {
+        throw "build-manifest.json does not list required file $required."
+    }
+}
+
 if (-not $Version) {
     [xml]$props = Get-Content (Join-Path $root 'Directory.Build.props') -Raw
     $versions = @($props.SelectNodes('/Project/PropertyGroup/Version'))
@@ -30,17 +77,45 @@ if (-not $Version) {
 if ($Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$') {
     throw "MSIX Version must have four numeric parts, for example 3.0.0.0 (got '$Version')."
 }
+$versionBase = ($Version.Split('.')[0..2] -join '.')
+if ($versionBase -cne $manifest.version) {
+    throw "MSIX version $Version does not match build-manifest.json version $($manifest.version). Rebuild the publish directory or pass a matching -Version."
+}
+
 if (-not $OutputPath) {
     $OutputPath = Join-Path $root "artifacts\msix\LlrpTui-$Version-x64.msix"
 }
-$OutputPath = [IO.Path]::GetFullPath($OutputPath)
+$OutputPath = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($OutputPath))
+if ([IO.Directory]::Exists($OutputPath)) {
+    throw "Output path is a directory: $OutputPath"
+}
+if ($OutputPath.Equals($InputDirectory, [StringComparison]::OrdinalIgnoreCase) -or
+    $OutputPath.StartsWith($InputDirectory + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "Output path must not be inside the input publish directory: $OutputPath"
+}
 $outputDir = Split-Path $OutputPath -Parent
+if ([IO.File]::Exists($outputDir)) {
+    throw "Output directory path is a file: $outputDir"
+}
 New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
 
-$required = @('llrp.exe', 'host\LlrpCli.Host.exe', 'host\coreclr.dll')
-foreach ($relative in $required) {
-    if (-not (Test-Path -LiteralPath (Join-Path $InputDirectory $relative) -PathType Leaf)) {
-        throw "Missing $relative in $InputDirectory. The MSIX package requires a self-contained Host publish."
+$inputFiles = @(Get-ChildItem -LiteralPath $InputDirectory -Recurse -File -Force)
+$seen = @{}
+foreach ($file in $inputFiles) {
+    $relative = [IO.Path]::GetRelativePath($InputDirectory, $file.FullName).Replace('\', '/')
+    if ($relative -eq 'build-manifest.json') { continue }
+    if (-not $manifestMap.ContainsKey($relative)) {
+        throw "Unexpected file in publish directory not listed in build-manifest.json: $relative"
+    }
+    $actualHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actualHash -cne $manifestMap[$relative]) {
+        throw "File hash mismatch for $relative. Republish the Reader Console instead of modifying the publish directory."
+    }
+    $seen[$relative] = $true
+}
+foreach ($relative in $manifestMap.Keys) {
+    if (-not $seen.ContainsKey($relative)) {
+        throw "Missing file listed in build-manifest.json: $relative"
     }
 }
 
@@ -65,16 +140,25 @@ $stage = Join-Path $outputDir ('.msix-stage-' + [guid]::NewGuid().ToString('N'))
 $tempOutput = Join-Path $outputDir ('.llrp-tui-' + [guid]::NewGuid().ToString('N') + '.msix')
 New-Item -ItemType Directory -Path $stage | Out-Null
 try {
-    Copy-Item -Path (Join-Path $InputDirectory '*') -Destination $stage -Recurse -Force
+    foreach ($file in $inputFiles) {
+        $relative = [IO.Path]::GetRelativePath($InputDirectory, $file.FullName).Replace('\', '/')
+        if ($relative -eq 'build-manifest.json') { continue }
+        $destination = Join-Path $stage ($relative.Replace('/', '\'))
+        $destinationParent = Split-Path $destination -Parent
+        if (-not (Test-Path -LiteralPath $destinationParent -PathType Container)) {
+            New-Item -ItemType Directory -Path $destinationParent -Force | Out-Null
+        }
+        Copy-Item -LiteralPath $file.FullName -Destination $destination
+    }
     Copy-Item -LiteralPath (Join-Path $root 'packaging\msix\Assets') -Destination (Join-Path $stage 'Assets') -Recurse -Force
 
-    [xml]$manifest = Get-Content -LiteralPath (Join-Path $root 'packaging\msix\Package.appxmanifest') -Raw
-    $ns = New-Object System.Xml.XmlNamespaceManager($manifest.NameTable)
+    [xml]$manifestXml = Get-Content -LiteralPath (Join-Path $root 'packaging\msix\Package.appxmanifest') -Raw
+    $ns = New-Object System.Xml.XmlNamespaceManager($manifestXml.NameTable)
     $ns.AddNamespace('f', 'http://schemas.microsoft.com/appx/manifest/foundation/windows10')
     $ns.AddNamespace('uap', 'http://schemas.microsoft.com/appx/manifest/uap/windows10')
-    $identity = $manifest.SelectSingleNode('/f:Package/f:Identity', $ns)
-    $properties = $manifest.SelectSingleNode('/f:Package/f:Properties', $ns)
-    $visual = $manifest.SelectSingleNode('/f:Package/f:Applications/f:Application/uap:VisualElements', $ns)
+    $identity = $manifestXml.SelectSingleNode('/f:Package/f:Identity', $ns)
+    $properties = $manifestXml.SelectSingleNode('/f:Package/f:Properties', $ns)
+    $visual = $manifestXml.SelectSingleNode('/f:Package/f:Applications/f:Application/uap:VisualElements', $ns)
     if (-not $identity -or -not $properties -or -not $visual) {
         throw 'Package.appxmanifest is missing Identity, Properties or VisualElements.'
     }
@@ -89,7 +173,7 @@ try {
     $settings.Encoding = New-Object System.Text.UTF8Encoding($false)
     $settings.Indent = $true
     $writer = [System.Xml.XmlWriter]::Create((Join-Path $stage 'AppxManifest.xml'), $settings)
-    try { $manifest.Save($writer) } finally { $writer.Dispose() }
+    try { $manifestXml.Save($writer) } finally { $writer.Dispose() }
 
     & $makeAppxPath pack /d $stage /p $tempOutput /o
     if ($LASTEXITCODE -ne 0) { throw 'MakeAppx failed' }

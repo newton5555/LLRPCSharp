@@ -1,13 +1,32 @@
 param(
-    [string]$RustRoot = 'F:\Tools\RustToolchain',
+    [string]$RustRoot = '',
     [string]$VisualStudio = '',
+    [switch]$UseEnvironmentRust,
     [switch]$Vendor
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$env:RUSTUP_HOME = Join-Path $RustRoot 'rustup'
-$env:CARGO_HOME = Join-Path $RustRoot 'cargo'
-$env:PATH = (Join-Path $env:CARGO_HOME 'bin') + ';' + $env:PATH
+if ($UseEnvironmentRust) {
+    if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+        throw 'cargo not found on PATH. Install Rust or pass -RustRoot <path>.'
+    }
+} elseif ($RustRoot) {
+    if (-not (Test-Path -LiteralPath $RustRoot -PathType Container)) {
+        throw "RustRoot not found: $RustRoot"
+    }
+    $env:RUSTUP_HOME = Join-Path $RustRoot 'rustup'
+    $env:CARGO_HOME = Join-Path $RustRoot 'cargo'
+    $env:PATH = (Join-Path $env:CARGO_HOME 'bin') + ';' + $env:PATH
+} elseif (Get-Command cargo -ErrorAction SilentlyContinue) {
+    # Use the Rust toolchain already available on PATH.
+} elseif (Test-Path -LiteralPath 'F:\Tools\RustToolchain' -PathType Container) {
+    $RustRoot = 'F:\Tools\RustToolchain'
+    $env:RUSTUP_HOME = Join-Path $RustRoot 'rustup'
+    $env:CARGO_HOME = Join-Path $RustRoot 'cargo'
+    $env:PATH = (Join-Path $env:CARGO_HOME 'bin') + ';' + $env:PATH
+} else {
+    throw 'Rust toolchain not found. Add cargo to PATH, pass -UseEnvironmentRust, or pass -RustRoot <path>.'
+}
 $env:CARGO_HTTP_MULTIPLEXING = 'false'
 $env:CARGO_HTTP_TIMEOUT = '120'
 $env:CARGO_HTTP_LOW_SPEED_LIMIT = '1'

@@ -21,6 +21,15 @@ Paths are relative to the repository root; the following are preferred destinati
 
 Some existing Release/CI scripts produce ZIPs or other files directly under `artifacts/`, and `Publish-InlineTui.ps1` uses its existing default `artifacts/llrp-tui/win-x64`. The convention does not move or rename those files, change outputs, or change the release artifact contract. New manual validation should prefer root-level task directories rather than accumulating custom outputs below source projects. Record command, commit, timestamp, device/firmware if relevant and result in retained evidence.
 
+## Current tool behavior
+
+- Root `Directory.Build.props` removes project-local `artifacts/**` from `Compile`, `None`, `Content` and `EmbeddedResource` default items. Temporary `.cs` or other files below a project's `artifacts/` directory are not compiled; this does not change `.gitignore` or build-cache locations.
+- `Publish-InlineTui.ps1` copies the executable path reported by the Cargo build output (so `CARGO_TARGET_DIR` is honored), writes a version-correct `README.txt`, and creates `build-manifest.json` in the publish directory with `version`, `commit`, `runtime`, `selfContained` and SHA-256 hashes for every published file.
+- `Package-InlineTuiMsix.ps1` requires that manifest, rejects missing/malformed manifests, version mismatches, non-self-contained or non-`win-x64` input, modified/missing files, unrelated extra files, and output paths inside the input directory. It does not change the existing output path or MSIX asset name.
+- `Test-NuGetConsumer.ps1` removes its temporary workspace after a successful consumer run; a failed run retains the workspace for inspection, and `-KeepWorkspace` retains a successful one.
+- `Test-InlineTui.ps1` uses `cargo` from `PATH` when present, falls back to the existing `F:\Tools\RustToolchain` only when no environment `cargo` exists, and accepts `-UseEnvironmentRust` or `-RustRoot <path>`.
+- None of these changes move `.NET` `bin/`/`obj/`, move Rust `target/`, rename release archives, or alter published NuGet package names.
+
 ## Protect by default
 
 - Tracked source, generated protocol files, `src/LlrpCli.Tui/vendor/`, definitions, screenshots, docs, accepted evidence, and release scripts.

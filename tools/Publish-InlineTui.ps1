@@ -9,6 +9,12 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+[xml]$buildProps = Get-Content -LiteralPath (Join-Path $root 'Directory.Build.props') -Raw
+$versionNodes = @($buildProps.SelectNodes('/Project/PropertyGroup/Version'))
+if ($versionNodes.Count -ne 1 -or [string]::IsNullOrWhiteSpace($versionNodes[0].InnerText)) {
+    throw 'Expected a single Version in Directory.Build.props.'
+}
+$version = $versionNodes[0].InnerText.Trim()
 $defaultOutput = [IO.Path]::GetFullPath((Join-Path $root 'artifacts\llrp-tui\win-x64'))
 if (-not $OutputDirectory) { $OutputDirectory = $defaultOutput }
 $OutputDirectory = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($OutputDirectory))
@@ -36,10 +42,21 @@ if ($VisualStudio) {
 }
 Push-Location $root
 try {
-    $cargoArgs = @('build','--release','--locked','--manifest-path','src/LlrpCli.Tui/Cargo.toml','--target','x86_64-pc-windows-msvc')
+    $cargoArgs = @('build','--release','--locked','--manifest-path','src/LlrpCli.Tui/Cargo.toml','--target','x86_64-pc-windows-msvc','--message-format=json-render-diagnostics')
     if ($Offline) { $cargoArgs += '--offline' }
-    & cargo @cargoArgs
+    $cargoOutput = & cargo @cargoArgs
     if ($LASTEXITCODE -ne 0) { throw 'Rust publish build failed' }
+    $exe = $null
+    foreach ($line in @($cargoOutput)) {
+        if ([string]::IsNullOrWhiteSpace($line)) { continue }
+        try { $message = $line | ConvertFrom-Json } catch { continue }
+        if ($message.reason -eq 'compiler-artifact' -and $message.target.name -eq 'llrp-tui' -and $message.executable) {
+            $exe = [string]$message.executable
+        }
+    }
+    if (-not $exe -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+        throw 'Cargo did not report a built llrp-tui executable. Check the Rust target directory and build output.'
+    }
     $publishArgs = @('publish','src/LlrpCli.Host/LlrpCli.Host.csproj','-c','Release','-r','win-x64',
         '--self-contained',(-not $FrameworkDependent).ToString().ToLowerInvariant(),
         '-o',(Join-Path $stage 'host'),'-p:PublishTrimmed=false','-p:DebugType=None','-p:DebugSymbols=false','--nologo')
@@ -54,7 +71,6 @@ try {
     }
     & dotnet @publishArgs
     if ($LASTEXITCODE -ne 0) { throw 'Host publish failed' }
-    $exe = Join-Path $root 'src\LlrpCli.Tui\target\x86_64-pc-windows-msvc\release\llrp-tui.exe'
     Copy-Item -LiteralPath $exe -Destination (Join-Path $stage 'llrp.exe')
     $hostExe = Join-Path $stage 'host\LlrpCli.Host.exe'
     if (-not (Test-Path $hostExe)) { throw 'Missing Host apphost' }
@@ -73,7 +89,7 @@ try {
             Copy-Item -Destination $dest
     }
     @"
-LLRPCSharp V3 TUI acceptance candidate
+LLRPCSharp Reader Console $version (Windows x64, self-contained)
 Run llrp.exe to start SDK mode. No device is connected automatically.
 Run llrp.exe --sim for simulation.
 Keep the host folder with the executable.
@@ -86,11 +102,29 @@ Use /language zh-CN or /language en-US to save a preference. --lang overrides it
 /diagnostics opens the event viewer. Press c to start or stop capture. Esc leaves it running.
 Capture can include sensitive bytes. Press x to clear, / to filter, Enter for detail, t for fields.
 Inventory takeover can remove listed resources. Review the full preview and cancel if unsure.
-Candidate for physical-reader acceptance, not a production release.
-Vendor-specific completion and PCAPNG integration are deferred.
+Vendor-specific completion and PCAPNG integration remain deferred.
 "@ | Set-Content -LiteralPath (Join-Path $stage 'README.txt') -Encoding UTF8
     & (Join-Path $stage 'llrp.exe') --help
     if ($LASTEXITCODE -ne 0) { throw 'Launcher help failed' }
+    $commit = (& git -C $root rev-parse HEAD 2>$null | Select-Object -First 1)
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($commit)) {
+        throw 'Unable to determine the git commit for build-manifest.json.'
+    }
+    $commit = $commit.Trim()
+    $manifestFiles = [ordered]@{}
+    foreach ($file in (Get-ChildItem -LiteralPath $stage -Recurse -File | Sort-Object FullName)) {
+        $relative = [IO.Path]::GetRelativePath($stage, $file.FullName).Replace('\', '/')
+        $manifestFiles[$relative] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+    $manifest = [ordered]@{
+        version = $version
+        commit = $commit
+        runtime = 'win-x64'
+        selfContained = (-not $FrameworkDependent)
+        files = $manifestFiles
+    }
+    $manifestJson = ($manifest | ConvertTo-Json -Depth 4) + "`n"
+    [IO.File]::WriteAllText((Join-Path $stage 'build-manifest.json'), $manifestJson, [Text.UTF8Encoding]::new($false))
     $backup = $null
     if ($OutputDirectory -eq $defaultOutput -and [IO.Directory]::Exists($defaultOutput)) {
         $existing = Get-Item -LiteralPath $defaultOutput -Force
@@ -122,6 +156,7 @@ Vendor-specific completion and PCAPNG integration are deferred.
     Write-Output "PUBLISHED: $OutputDirectory"
     Write-Output "SELF_CONTAINED: $(-not $FrameworkDependent)"
     Write-Output "BYTES: $bytes"
+    Write-Output "MANIFEST: $(Join-Path $OutputDirectory 'build-manifest.json')"
 }
 finally {
     Pop-Location
