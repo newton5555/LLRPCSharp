@@ -1,38 +1,28 @@
-# Reader SDK Programmer’s Guide (`LlrpSdk`)
-For the V3 SDK, see [V3 public API](v3-public-api.md) and [declaration index](v3-public-api-reference.md).
+# Reader SDK 开发指南 (`LlrpSdk`)
 
+> 本指南面向使用 `LlrpSdk` 开发 .NET 应用的开发者，按典型场景介绍连接、配置、盘点、标签读写与厂商扩展用法。完整 V3 公共 API 行为契约见 [V3 Public API](v3-public-api.md) 与 [声明索引](v3-public-api-reference.md)；V2 升级变更见 [V2 → V3 迁移指南](migrate-v2-to-v3.md)；真机验收范围见 [兼容性矩阵](compatibility.md)。
 
-Use the [README installation and bounded inventory example](../../README.md#quick-start). Check [compatibility](compatibility.md) before targeting a new reader.
+`LlrpSdk` 是参考 **Impinj Octane SDK** 理念重新实现的托管高层 API。通过 `LlrpReader`，应用程序可直接管理连接、配置天线与功率、启动盘点以及执行标准 C1G2 标签内存操作，无需手动组装底层的 `ROSpec` 或 `AccessSpec` 消息。
 
-### V3 resource API consolidation
+如需直接操作底层编解码与原始报文（**LTK.NET** 的现代化替代），请参阅 [架构总览](../architecture/overview.zh.md) 中的 `LlrpNet` 协议层说明；如需在测试中托管确定性虚拟读写器，请参阅 [Virtual Device SDK 与 CLI 指南](virtual-device-cli.md)。
 
-- ObserveResourcesAsync replaces SynchronizeStateAsync. It returns the observed resource graph while reconciling local runtime and definition authority. It does not claim foreign resources or overwrite desired intent.
-- DeleteAllResourcesAsync(ResourceTakeoverPolicy.ReplaceAll) replaces PrepareInventoryTakeoverAsync. Stop and clear a scoped Plan or explicitly release it first. The operation sends destructive standard resource deletion commands without a preliminary GET; partial failure invalidates the local claim, retains desired Settings, and marks observation stale.
-- ClearInventorySettingsAsync replaces ClearManagedSettingsAsync; it removes the confirmed Settings graph and clears its retained inventory intent, not device configuration.
-- IsManagedStateSynchronized is removed. Inspect AppliedInventory, ResourceObservation.State and Snapshot.HasManagedAccessStateMismatch independently; a stale observation cannot be treated as a current mismatch result.
-- InventorySession.IsCompleted is public. Completion describes the local handle, not proof of device resource removal; buffered reports can remain.
+## 0. V3 核心状态模型与独立配置 API
 
-### V3 state access
+V3 将“期望意图”“已确认部署”“设备观测快照”与“运行时状态”拆分为四个独立契约，避免把设备读回误当作可编辑意图：
 
-Use the four distinct state contracts rather than treating device readback as editable intent:
-
-| Property | Meaning |
+| 属性 | 含义 |
 |---|---|
-| DesiredSettings | Retained requested intent, not proof of deployment |
-| AppliedInventory | Confirmed local deployment claim, including SourceSettings for SDK-compiled intent |
-| ResourceObservation | Last resource snapshot with its freshness; HasForeignResources is nullable |
-| RuntimeState | Coherent local operation and resource mode |
+| `DesiredSettings` | 本地保留的期望配置意图，不代表设备已部署成功 |
+| `AppliedInventory` | 当前会话已确认的本地部署声明（SDK 编译产物可通过 `SourceSettings` 读取源意图） |
+| `ResourceObservation` | 最近一次资源观测快照及其新鲜度（`HasForeignResources` 为可空值） |
+| `RuntimeState` | 当前本地操作与资源运行模式 |
 
-CurrentInventorySettings is removed: use reader.AppliedInventory?.SourceSettings. A lost claim no longer leaves a separate stale source-settings projection. Caller-authored Plans and attached ROSpec sessions have no high-level source intent. Read-only observations are independent of the stored intent, and each record is a separate publication rather than one atomic device-state snapshot.
-
-
-### V3 independent configuration API
-
-Available in the released V3 SDK; not part of the V2 API. Use the independent configuration APIs when you do not intend to deploy or inspect inventory:
+如果只需读写设备全局配置（如 Keepalive、天线参数、GPO）而不涉及盘点资源部署，可使用独立的配置 API（`QueryConfigurationAsync` / `ApplyConfigurationAsync` / `SetGpoAsync`）：
 
 ```csharp
 ReaderConfigurationSnapshot readback = await reader.QueryConfigurationAsync();
 ReaderConfiguration configuration = readback.Configuration;
+
 await reader.ApplyConfigurationAsync(configuration with
 {
     Keepalive = new KeepaliveConfiguration
@@ -43,14 +33,7 @@ await reader.ApplyConfigurationAsync(configuration with
 });
 ```
 
-This is a full high-level configuration write, not a sparse patch. Standard peripheral observations are separate: readback.Status.Antennas and readback.Status.Gpis. QuerySettingsAsync also returns Status. Apply only Configuration, never Status. Antenna properties without an RF configuration do not create writable antenna entries. Vendor observations are available in readback.Status.Extensions. ImpinjReaderFacts is no longer a writable configuration extension; remove impinj.facts from older settings exports before importing. Use SetGpoAsync for a targeted single-port write. QuerySettingsAsync/ApplySettingsAsync remain the combined workflow; ObserveResourcesAsync reads the resource graph. Device configuration can affect RF/reporting behavior, and a reader may reject a write during inventory. No ROSpec/AccessSpec redeployment or implicit ownership transfer is performed by these independent APIs.
-
-
-`LlrpSdk` 是参考 **Impinj Octane SDK** 理念重新实现的托管高层 API。通过 `LlrpReader`，应用程序可直接管理连接、配置天线/功率、启动盘点以及执行标签内存操作，无需手动组装底层的 `ROSpec` 或 `AccessSpec` 消息。
-
-如需使用底层的编解码和原始消息（**LTK.NET** 的现代化替代），请直接查阅 `LlrpNet` 协议层架构说明。
-
-当前真机证据见[兼容性与验收说明](compatibility.md)：R420 和 FX9600 已验证相应的 LLRP 1.0.1 只读流程；LLRP 1.1 和 2.0 的虚拟设备结果不代表真机验收。设备端虚拟读写器不在 `LlrpSdk` 内部实现，见 [Virtual Device SDK and CLI 指南](virtual-device-cli.md)。
+> 说明：`ApplyConfigurationAsync` 是完整的配置写入（非局部 Patch），只接受可写的 `Configuration`，不要把只读的 `Status`（天线连接状态、GPI 状态、厂商只读观测信息）作为配置回写。单端口 GPO 更新可使用 `SetGpoAsync`；组合读写配置与盘点请使用 `QuerySettingsAsync` / `ApplySettingsAsync`；刷新资源图快照请使用 `ObserveResourcesAsync`。
 
 ---
 

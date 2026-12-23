@@ -1,6 +1,6 @@
 # 路线图
 
-> 基线：2026-12-16，V3.0.0 已正式发布，master 为 V3 主线。已交付事实见 [status.md](status.md)，历史规划见 [V3 开发期路线图](roadmap-v3-development.md)。以下是候选后续工作，不构成版本承诺。
+> 基线：2026-12-16，V3.0.0 已正式发布，master 为 V3 主线。已交付事实见 [status.md](status.md)，历史规划见 [V3 开发期路线图](archive/v3-development/roadmap-v3-development.md)。以下是候选后续工作，不构成版本承诺。
 
 ## 优先：稳定维护
 

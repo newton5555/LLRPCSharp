@@ -72,4 +72,4 @@
 
 - [官方站点](https://yankai0227.me/LLRPCSharp/) 和英文根入口跳转到 V3；旧 V2 归档于 [v2/](https://yankai0227.me/LLRPCSharp/v2/)，旧深层 URL 保留兼容跳转。GitHub Pages 原生域名为同一站点的历史入口。
 - [用户/开发文档索引](README.md) · [Reader Console](guides/reader-console.md) · [C# CLI](guides/csharp-cli.md) · [Virtual Device](guides/virtual-device-cli.md) · [本地产物规范](agents/local-artifact-policy.md)。
-- 历史记录：[状态归档](archive/v3-development/status-history.md) · [SDK runtime evidence](agents/v3-runtime-evidence.md) · [TUI handoff](agents/v3-tui-handoff.md) · [开发期路线图](roadmap-v3-development.md)。历史快照不可作为当前 API、测试数量或待办的依据。
+- 历史记录：[状态归档](archive/v3-development/status-history.md) · [SDK runtime evidence](archive/v3-development/v3-runtime-evidence.md) · [TUI handoff](archive/v3-development/v3-tui-handoff.md) · [开发期路线图](archive/v3-development/roadmap-v3-development.md)。历史快照不可作为当前 API、测试数量或待办的依据。

@@ -261,7 +261,7 @@ New wire-level tests verify reuse of the identical prepared ROSpec without ADD/D
 
 On feature/v3-tui at 7b69cd6, implemented uncommitted slices 3–5: InteractiveCommandCatalog (13 operations), ReaderCapabilitiesSnapshot shared with legacy CLI and typed Host/Rust results, and connection-scoped InventoryIntentSession with shared InventoryPatch and validation. Inventory get/set/validate/prepare/start/stop support local next-run intent, explicit PreserveForeign deployment, confirmed ordinary deployment reuse attempt, and pending-edit reconnect refusal. Explicit disconnect resets the local intent. Legacy grammar/one-shot JSON preserved; no SDK source change. Rust presentation is structured text, not the final editor.
 
-Verified focused regression: CLI 146/146; LLRP 1.0.1/1.1/2.0 loopback; Rust default and no-default features each 295/295; debug build, SDK ConPTY (including new inventory commands), NDJSON protocol, cancellation ConPTY and git diff --check passed (processes 1904/3564 exit 0). Rust lifetime-style warnings remain. Full solution/release/hardware acceptance and independent review not performed for this checkpoint. No commit or push. See [V3 TUI handoff](../../agents/v3-tui-handoff.md) for exact resume instructions and remaining work.
+Verified focused regression: CLI 146/146; LLRP 1.0.1/1.1/2.0 loopback; Rust default and no-default features each 295/295; debug build, SDK ConPTY (including new inventory commands), NDJSON protocol, cancellation ConPTY and git diff --check passed (processes 1904/3564 exit 0). Rust lifetime-style warnings remain. Full solution/release/hardware acceptance and independent review not performed for this checkpoint. No commit or push. See [V3 TUI handoff](v3-tui-handoff.md) for exact resume instructions and remaining work.
 
 
 ## V3 TUI formal development: shared reader lifecycle (2026-12-10)
@@ -725,7 +725,7 @@ Impinj R420 `192.168.40.87` 12/12 通过(证据见
 
 ## V3 architecture reorganization (next/v3)
 
-Development preview, not the v2 release contract. InventoryPlan compilation and scoped caller-authored deployment, internal ResourceCoordinator, independent ObserveResourcesAsync, wire-based Typed/Raw resource-effect classification, and confirmed AppliedInventory identity are implemented. See [runtime evidence](../../agents/v3-runtime-evidence.md). SDK 134, Interop 53 and CLI 37 passed on Windows Release. Full state/lifetime unification, hardware acceptance and release remain open.
+Development preview, not the v2 release contract. InventoryPlan compilation and scoped caller-authored deployment, internal ResourceCoordinator, independent ObserveResourcesAsync, wire-based Typed/Raw resource-effect classification, and confirmed AppliedInventory identity are implemented. See [runtime evidence](v3-runtime-evidence.md). SDK 134, Interop 53 and CLI 37 passed on Windows Release. Full state/lifetime unification, hardware acceptance and release remain open.
 
 ### Experimental Rust TUI (feature/v3-tui)
 
@@ -741,7 +741,7 @@ collapsible Keyboard Shortcuts with detail view, fullscreen completion count,
 a concise idle dock, contextual output modal hints and compact live EPC table.
 Source changes and new tests await
 compilation and Windows regression; Q28's recorded passing counts do not
-validate Q29. See [TUI handoff](../../agents/v3-tui-handoff.md), [ADR 0010](../../adr/0010-v3-tui-product-boundary.md)
+validate Q29. See [TUI handoff](v3-tui-handoff.md), [ADR 0010](../../adr/0010-v3-tui-product-boundary.md)
 and the [retired Q29 captures](../../images/tui-q29/README.md).
 
 Q30 presentation candidate: main transcript reflows retained typed results; Dashboard combines the existing bounded live tag sample with read-only Overview and Diagnostics tabs. F2 opens Dashboard, F5 remains a compatibility alias to Tags, /dashboard is a local command; unsupported alternate screen falls back to compact sample. No Host/SDK changes. Compile, Windows terminal and hardware acceptance remain pending.

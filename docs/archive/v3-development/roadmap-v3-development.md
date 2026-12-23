@@ -1,10 +1,10 @@
-> Historical pre-release roadmap; superseded by [the current roadmap](roadmap.md). Dates, tasks and branch references below are retained as originally recorded.
+> Historical pre-release roadmap; superseded by [the current roadmap](../../roadmap.md). Dates, tasks and branch references below are retained as originally recorded.
 
 # 路线图
 
 > 基准日期：2026-08-19
 
-本文档只保留未完成事项；当前实现事实见 [status.md](status.md)。
+本文档只保留未完成事项；当前实现事实见 [status.md](../../status.md)。
 
 ## 已交付基线
 
@@ -31,7 +31,7 @@
 ## 已完成计划（归档）
 
 以下计划对应的实现已经合入当前主线，文档保留为设计决策和验收历史；当前事实以
-[status.md](status.md) 及用户指南为准：
+[status.md](../../status.md) 及用户指南为准：
 
 - `llrpcli-optimization-plan.md`：CLI WP1-WP8 优化已完成。
 - `llrpcli-remaining-workplan.md`：CLI WP4 收尾、Settings 编辑器和 WP7 诊断工作已完成。
@@ -44,7 +44,7 @@
 
 ## V3 Reader Console 后续验收
 
-- 已合入 next/v3：[真实 Diagnostics 采集](agents/v3-tui-diagnostics.md)、有界队列、报文查阅与过滤；R420 已验证实时标签和采集，虚拟设备覆盖三个协议版本。
+- 已合入 next/v3：[真实 Diagnostics 采集](../../agents/v3-tui-diagnostics.md)、有界队列、报文查阅与过滤；R420 已验证实时标签和采集，虚拟设备覆盖三个协议版本。
 - 待办：Zebra 的 TUI 端到端、代表性负载下的长时间采集、断线场景、以及读写器 CLI 在 Linux 和 macOS 上的打包与验收。
 
 ## 近期
@@ -63,12 +63,12 @@
 ## LLRP Device Server / Virtual Device 下一阶段
 
 完整实施顺序、冻结范围、目标项目结构、接口合同、迁移阶段和验收门禁见
-[LLRP Device Server 与 Virtual Device 下一阶段实施计划](architecture/llrp-device-server-virtual-device-migration-plan.md)。
+[LLRP Device Server 与 Virtual Device 下一阶段实施计划](llrp-device-server-virtual-device-migration-plan.md)。
 该计划已完整实施：Virtual Device 已从设备端核心调整为 `ILlrpDevice` 的一种具体实现；
 `LlrpSdk` 客户端产品代码和 `LlrpNet` 产品代码保持冻结。
 
-本专项决策来源为 [ADR 0007](adr/0007-llrp-device-server-device-abstraction.md) 和
-[ADR 0008](adr/0008-single-virtual-device-sdk-and-cli.md)。它只负责
+本专项决策来源为 [ADR 0007](../../adr/0007-llrp-device-server-device-abstraction.md) 和
+[ADR 0008](../../adr/0008-single-virtual-device-sdk-and-cli.md)。它只负责
 报文级 TCP/LLRP 虚拟设备；`LlrpReaderPlatform` 的进程内 Session 替身仍属于平台仓库，
 不与本运行时共享依赖。
 

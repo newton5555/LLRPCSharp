@@ -16,7 +16,7 @@ Source candidate baseline: bbab26abe00d949b3531eedc061d3e246f7b1d49
 Local Windows worktree: F:\Projects\LLRP\LLRPCSharp-v3-tui
 Grok reference checkout: F:\Projects\LLRP\References\grok-build (NOTICE revision 2bdd1d6)
 Reference executable/captures: Grok Build 1.0.106; docs/images/tui-q29.
-Read AGENTS.md, docs/adr/0010-v3-tui-product-boundary.md, docs/agents/v3-tui-handoff.md and docs/status.md first. Later Q30 decisions and this handoff override older Welcome/Monitor instructions where stated. Do not rerun the whole Grill with Docs process.
+Read AGENTS.md, docs/adr/0010-v3-tui-product-boundary.md, docs/archive/v3-development/v3-tui-handoff.md and docs/status.md first. Later Q30 decisions and this handoff override older Welcome/Monitor instructions where stated. Do not rerun the whole Grill with Docs process.
 
 ## Objective
 

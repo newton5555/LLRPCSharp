@@ -1,57 +1,219 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 780" width="100%" height="100%">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" width="100%" height="100%" role="img" aria-label="LLRPCSharp V3 架构总览">
   <defs>
+    <pattern id="dotGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#CBD5E1" opacity="0.55" />
+    </pattern>
+    <filter id="cardShadow" x="-4%" y="-8%" width="108%" height="124%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.06" />
+    </filter>
+    <marker id="arrowSlate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#64748B" />
+    </marker>
     <style>
-      .layer-title { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-weight: 700; font-size: 20px; fill: #FFFFFF; text-anchor: middle; }
-      .box-title { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-weight: 600; font-size: 16px; fill: #FFFFFF; text-anchor: middle; }
-      .box-desc { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-weight: 400; font-size: 13px; fill: rgba(255,255,255,0.85); text-anchor: middle; }
+      .font { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+      .title { font-size: 22px; font-weight: 700; fill: #0F172A; letter-spacing: -0.2px; }
+      .subtitle { font-size: 13px; font-weight: 400; fill: #475569; }
+      .pill-text { font-size: 11.5px; font-weight: 600; text-anchor: middle; }
+      .zone-label { font-size: 12px; font-weight: 700; letter-spacing: 0.4px; }
+      .zone-sub { font-size: 12px; font-weight: 500; fill: #64748B; }
+      .card-title { font-size: 14px; font-weight: 700; fill: #0F172A; }
+      .card-desc { font-size: 11.5px; font-weight: 400; fill: #475569; }
+      .card-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; fill: #334155; }
+      .wire-label { font-size: 11.5px; font-weight: 600; fill: #0F766E; text-anchor: middle; }
     </style>
   </defs>
 
-  <!-- LAYER 3: Applications & CLI (Blue) -->
-  <rect x="20" y="20" width="1160" height="160" rx="12" fill="#0284C7" />
-  <text x="600" y="52" class="layer-title">Layer 3 · 应用与命令行 (Client &amp; CLI)</text>
-  
-  <rect x="40" y="70" width="540" height="90" rx="8" fill="#0369A1" />
-  <text x="310" y="108" class="box-title">LlrpCli 命令行调试工具</text>
-  <text x="310" y="134" class="box-desc">交互式 Live Shell / Agent 自动化脚本 / 现场设备调试</text>
+  <!-- Outer Canvas (renders cleanly on both light and dark GitHub themes) -->
+  <rect x="2" y="2" width="1196" height="716" rx="18" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5" />
+  <rect x="2" y="2" width="1196" height="716" rx="18" fill="url(#dotGrid)" />
 
-  <rect x="620" y="70" width="540" height="90" rx="8" fill="#0369A1" />
-  <text x="890" y="108" class="box-title">自定义 C# 业务应用</text>
-  <text x="890" y="134" class="box-desc">仓储门禁 / 智能柜 / 生产线 RFID 物料跟踪微服务</text>
+  <!-- Header -->
+  <text x="38" y="42" class="font title">LLRPCSharp V3 架构总览</text>
+  <text x="38" y="64" class="font subtitle">客户端 SDK 与设备端虚拟读写器职责隔离，共享同一套自动生成的 LLRP 协议底层</text>
 
-  <!-- LAYER 2: Managed SDK Layer (Purple) -->
-  <rect x="20" y="200" width="1160" height="170" rx="12" fill="#6D28D9" />
-  <text x="600" y="232" class="layer-title">Layer 2 · 托管 SDK 层 (LlrpSdk - 参考 Impinj Octane SDK 理念)</text>
+  <!-- Header Pills -->
+  <g transform="translate(812, 26)">
+    <rect x="0" y="0" width="84" height="26" rx="13" fill="#EEF2FF" stroke="#C7D2FE" />
+    <text x="42" y="17" class="font pill-text" fill="#4338CA">.NET 10</text>
+    <rect x="94" y="0" width="166" height="26" rx="13" fill="#EFF6FF" stroke="#BFDBFE" />
+    <text x="177" y="17" class="font pill-text" fill="#1D4ED8">LLRP 1.0.1 · 1.1 · 2.0</text>
+    <rect x="270" y="0" width="82" height="26" rx="13" fill="#ECFDF5" stroke="#A7F3D0" />
+    <text x="311" y="17" class="font pill-text" fill="#047857">V3.0.0</text>
+  </g>
 
-  <rect x="40" y="250" width="350" height="100" rx="8" fill="#5B21B6" />
-  <text x="215" y="292" class="box-title">LlrpReader 门面 API</text>
-  <text x="215" y="318" class="box-desc">连接管理 / 自动协议协商</text>
+  <!-- ==================== LEFT COLUMN: CLIENT SIDE ==================== -->
 
-  <rect x="415" y="250" width="370" height="100" rx="8" fill="#5B21B6" />
-  <text x="600" y="292" class="box-title">ReaderSettings 配置管理</text>
-  <text x="600" y="318" class="box-desc">自动 ROSpec / AccessSpec 资源编排</text>
+  <!-- Band 1: Applications & CLIs -->
+  <rect x="36" y="88" width="744" height="114" rx="14" fill="#F0F9FF" stroke="#BAE6FD" stroke-width="1.2" />
+  <text x="54" y="112" class="font zone-label" fill="#0369A1">客户端应用与命令行工具</text>
+  <text x="762" y="112" class="font zone-sub" text-anchor="end">统一消费公开 LlrpSdk API</text>
 
-  <rect x="810" y="250" width="350" height="100" rx="8" fill="#5B21B6" />
-  <text x="985" y="292" class="box-title">厂商扩展管道 (UseImpinj)</text>
-  <text x="985" y="318" class="box-desc">TID / 相位角 / 扩展参数注入</text>
+  <!-- Card 1.1 -->
+  <g filter="url(#cardShadow)">
+    <rect x="52" y="126" width="226" height="62" rx="9" fill="#FFFFFF" stroke="#E0F2FE" />
+    <rect x="52" y="126" width="4" height="62" rx="2" fill="#0284C7" />
+    <text x="68" y="150" class="font card-title">.NET 业务应用</text>
+    <text x="68" y="170" class="font card-desc">后台服务 · WinForms Demo · Web</text>
+  </g>
+  <!-- Card 1.2 -->
+  <g filter="url(#cardShadow)">
+    <rect x="294" y="126" width="226" height="62" rx="9" fill="#FFFFFF" stroke="#E0F2FE" />
+    <rect x="294" y="126" width="4" height="62" rx="2" fill="#0284C7" />
+    <text x="310" y="150" class="font card-title">读写器控制台 (llrp)</text>
+    <text x="310" y="170" class="font card-desc">Rust TUI + .NET Host (Win x64)</text>
+  </g>
+  <!-- Card 1.3 -->
+  <g filter="url(#cardShadow)">
+    <rect x="536" y="126" width="226" height="62" rx="9" fill="#FFFFFF" stroke="#E0F2FE" />
+    <rect x="536" y="126" width="4" height="62" rx="2" fill="#0284C7" />
+    <text x="552" y="150" class="font card-title">C# CLI (LlrpCli)</text>
+    <text x="552" y="170" class="font card-desc">Win · Linux · macOS · 离线帧工具</text>
+  </g>
 
-  <!-- LAYER 1: Protocol & Net Layer (Teal/Cyan) -->
-  <rect x="20" y="390" width="1160" height="170" rx="12" fill="#0D9488" />
-  <text x="600" y="422" class="layer-title">Layer 1 · 协议与网络层 (LlrpNet - LTK.NET 现代化改造)</text>
+  <!-- Connector: Apps -> SDK -->
+  <line x1="408" y1="202" x2="408" y2="226" stroke="#64748B" stroke-width="1.5" marker-end="url(#arrowSlate)" />
 
-  <rect x="40" y="440" width="540" height="100" rx="8" fill="#0F766E" />
-  <text x="310" y="482" class="box-title">LlrpNet.Core (网络与传输)</text>
-  <text x="310" y="508" class="box-desc">TCP 连接生命周期 / 拆帧粘包 / 帧观测器</text>
+  <!-- Band 2: Managed SDK Layer -->
+  <rect x="36" y="230" width="744" height="166" rx="14" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="1.2" />
+  <text x="54" y="254" class="font zone-label" fill="#4338CA">LlrpSdk · 版本中立托管 SDK</text>
+  <text x="762" y="254" class="font zone-sub" text-anchor="end">单一连接 · 共享操作锁</text>
 
-  <rect x="620" y="440" width="540" height="100" rx="8" fill="#0F766E" />
-  <text x="890" y="482" class="box-title">LlrpNet.Protocol (二进制编解码)</text>
-  <text x="890" y="508" class="box-desc">LTK.NET 现代化改造 / 强类型消息与自动生成代码 (.g.cs)</text>
+  <!-- Card 2.1 -->
+  <g filter="url(#cardShadow)">
+    <rect x="52" y="268" width="226" height="112" rx="9" fill="#FFFFFF" stroke="#E0E7FF" />
+    <rect x="52" y="268" width="226" height="4" rx="2" fill="#4F46E5" />
+    <text x="66" y="294" class="font card-title">托管控制面</text>
+    <text x="66" y="316" class="font card-mono">LlrpReader · InventorySession</text>
+    <text x="66" y="336" class="font card-desc">设备配置、盘点流与 C1G2 标签读写</text>
+    <text x="66" y="356" class="font card-desc">默认 PreserveForeign 保护外部资源</text>
+  </g>
+  <!-- Card 2.2 -->
+  <g filter="url(#cardShadow)">
+    <rect x="294" y="268" width="226" height="112" rx="9" fill="#FFFFFF" stroke="#E0E7FF" />
+    <rect x="294" y="268" width="226" height="4" rx="2" fill="#6366F1" />
+    <text x="308" y="294" class="font card-title">专家协议控制面</text>
+    <text x="308" y="316" class="font card-mono">RoSpecs · AccessSpecs · Protocol</text>
+    <text x="308" y="336" class="font card-desc">直接收发强类型或原始二进制帧</text>
+    <text x="308" y="356" class="font card-desc">显式四状态契约与连接代际隔离</text>
+  </g>
+  <!-- Card 2.3 -->
+  <g filter="url(#cardShadow)">
+    <rect x="536" y="268" width="226" height="112" rx="9" fill="#FFFFFF" stroke="#E0E7FF" />
+    <rect x="536" y="268" width="226" height="4" rx="2" fill="#818CF8" />
+    <text x="550" y="294" class="font card-title">按需厂商扩展</text>
+    <text x="550" y="316" class="font card-mono">.UseImpinj() · .UseZebra()</text>
+    <text x="550" y="336" class="font card-desc">按设备身份与协议自动匹配激活</text>
+    <text x="550" y="356" class="font card-desc">含 Seuic 标准协议 Profile 源码路径</text>
+  </g>
 
-  <!-- LAYER 0: Readers (Emerald) -->
-  <rect x="20" y="580" width="1160" height="170" rx="12" fill="#059669" />
-  <text x="600" y="612" class="layer-title">硬件设备层 (Readers)</text>
+  <!-- Connector: SDK -> LlrpNet -->
+  <line x1="408" y1="396" x2="408" y2="420" stroke="#64748B" stroke-width="1.5" marker-end="url(#arrowSlate)" />
 
-  <rect x="40" y="630" width="1120" height="100" rx="8" fill="#047857" />
-  <text x="600" y="672" class="box-title">📡 物理 LLRP RFID 读写器硬件</text>
-  <text x="600" y="698" class="box-desc">Impinj / Seuic / 标准 LLRP 1.0.1 &amp; 1.1 硬件设备</text>
+  <!-- ==================== RIGHT COLUMN: DEVICE SIDE ==================== -->
+
+  <!-- Band 1R: Virtual Device Entry -->
+  <rect x="804" y="88" width="360" height="114" rx="14" fill="#FFFBEB" stroke="#FDE68A" stroke-width="1.2" />
+  <text x="822" y="112" class="font zone-label" fill="#B45309">设备端 / 虚拟读写器入口</text>
+
+  <g filter="url(#cardShadow)">
+    <rect x="820" y="126" width="158" height="62" rx="9" fill="#FFFFFF" stroke="#FEF3C7" />
+    <rect x="820" y="126" width="4" height="62" rx="2" fill="#D97706" />
+    <text x="834" y="150" class="font card-title">Virtual.Hosting</text>
+    <text x="834" y="170" class="font card-desc">公开测试托管门面</text>
+  </g>
+  <g filter="url(#cardShadow)">
+    <rect x="990" y="126" width="158" height="62" rx="9" fill="#FFFFFF" stroke="#FEF3C7" />
+    <rect x="990" y="126" width="4" height="62" rx="2" fill="#D97706" />
+    <text x="1004" y="150" class="font card-title">VirtualDevice.Cli</text>
+    <text x="1004" y="170" class="font card-desc">独立 Live 命令行</text>
+  </g>
+
+  <!-- Connector: Virtual Entry -> Device Server -->
+  <line x1="984" y1="202" x2="984" y2="226" stroke="#64748B" stroke-width="1.5" marker-end="url(#arrowSlate)" />
+
+  <!-- Band 2R: LlrpDevice Server & Virtual Engine -->
+  <rect x="804" y="230" width="360" height="166" rx="14" fill="#FFF7ED" stroke="#FED7AA" stroke-width="1.2" />
+  <text x="822" y="254" class="font zone-label" fill="#C2410C">LlrpDevice · 确定性虚拟设备</text>
+
+  <g filter="url(#cardShadow)">
+    <rect x="820" y="268" width="328" height="50" rx="9" fill="#FFFFFF" stroke="#FFEDD5" />
+    <rect x="820" y="268" width="4" height="50" rx="2" fill="#EA580C" />
+    <text x="836" y="290" class="font card-title">LlrpDevice.Server</text>
+    <text x="836" y="308" class="font card-desc">通用 LLRP 1.0.1 / 1.1 / 2.0 会话与资源服务端</text>
+  </g>
+  <g filter="url(#cardShadow)">
+    <rect x="820" y="328" width="328" height="52" rx="9" fill="#FFFFFF" stroke="#FFEDD5" />
+    <rect x="820" y="328" width="4" height="52" rx="2" fill="#F97316" />
+    <text x="836" y="350" class="font card-title">LlrpDevice.Virtual + Virtual.Impinj</text>
+    <text x="836" y="368" class="font card-desc">确定性 ILlrpDevice · 标签报告 · Tag Access · 故障钩子</text>
+  </g>
+
+  <!-- Connector: Device Server -> LlrpNet -->
+  <line x1="984" y1="396" x2="984" y2="420" stroke="#64748B" stroke-width="1.5" marker-end="url(#arrowSlate)" />
+
+  <!-- ==================== SHARED FOUNDATION: LLRPNET ==================== -->
+
+  <rect x="36" y="424" width="1128" height="118" rx="14" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1.2" />
+  <text x="54" y="448" class="font zone-label" fill="#0F766E">LlrpNet · 共享异步传输与生成协议底层</text>
+  <text x="1146" y="448" class="font zone-sub" text-anchor="end">LTK.NET 现代替代 · definitions/ → *.g.cs</text>
+
+  <g filter="url(#cardShadow)">
+    <rect x="52" y="462" width="354" height="64" rx="9" fill="#FFFFFF" stroke="#CCFBF1" />
+    <rect x="52" y="462" width="4" height="64" rx="2" fill="#0D9488" />
+    <text x="68" y="486" class="font card-title">LlrpNet.Core</text>
+    <text x="68" y="506" class="font card-desc">异步 TCP 传输 · 分帧粘包 · 事务匹配 · FrameObserver</text>
+  </g>
+  <g filter="url(#cardShadow)">
+    <rect x="422" y="462" width="354" height="64" rx="9" fill="#FFFFFF" stroke="#CCFBF1" />
+    <rect x="422" y="462" width="4" height="64" rx="2" fill="#0D9488" />
+    <text x="438" y="486" class="font card-title">LlrpNet.Protocol</text>
+    <text x="438" y="506" class="font card-desc">自动生成 V1_0_1 / V1_1 / V2_0 报文、Codec 与注册表</text>
+  </g>
+  <g filter="url(#cardShadow)">
+    <rect x="792" y="462" width="354" height="64" rx="9" fill="#FFFFFF" stroke="#CCFBF1" />
+    <rect x="792" y="462" width="4" height="64" rx="2" fill="#14B8A6" />
+    <text x="808" y="486" class="font card-title">厂商线协议与代码生成</text>
+    <text x="808" y="506" class="font card-desc">Protocol.Impinj · Protocol.Zebra · ProtocolGenerator</text>
+  </g>
+
+  <!-- ==================== WIRE BOUNDARY ==================== -->
+  <line x1="60" y1="564" x2="1140" y2="564" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="6 5" />
+  <rect x="478" y="551" width="244" height="26" rx="13" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.2" />
+  <text x="600" y="568" class="font wire-label">TCP / LLRP 二进制线协议 · 端口 5084</text>
+
+  <!-- ==================== BOTTOM LAYER: ENDPOINTS ==================== -->
+  <rect x="36" y="586" width="1128" height="106" rx="14" fill="#ECFDF5" stroke="#A7F3D0" stroke-width="1.2" />
+
+  <!-- Physical Readers Card -->
+  <g filter="url(#cardShadow)">
+    <rect x="52" y="602" width="538" height="74" rx="10" fill="#FFFFFF" stroke="#D1FAE5" />
+    <rect x="52" y="602" width="4" height="74" rx="2" fill="#059669" />
+    <!-- Clean Vector RF Icon -->
+    <g transform="translate(72, 623)" fill="none" stroke="#059669" stroke-width="1.8" stroke-linecap="round">
+      <circle cx="16" cy="16" r="2.5" fill="#059669" />
+      <path d="M 10 10 A 8.5 8.5 0 0 0 10 22" />
+      <path d="M 22 10 A 8.5 8.5 0 0 1 22 22" />
+      <path d="M 5.5 6 A 14.5 14.5 0 0 0 5.5 26" opacity="0.65" />
+      <path d="M 26.5 6 A 14.5 14.5 0 0 1 26.5 26" opacity="0.65" />
+    </g>
+    <text x="116" y="631" class="font card-title">物理 LLRP 读写器硬件</text>
+    <text x="116" y="652" class="font card-desc">1.0.1 真机验收：Impinj R420 (6.4.1.240) · Zebra FX9600 (3.32.37.0)</text>
+  </g>
+
+  <!-- Virtual Endpoints Card -->
+  <g filter="url(#cardShadow)">
+    <rect x="610" y="602" width="538" height="74" rx="10" fill="#FFFFFF" stroke="#D1FAE5" />
+    <rect x="610" y="602" width="4" height="74" rx="2" fill="#10B981" />
+    <!-- Clean Vector Server/Test Icon -->
+    <g transform="translate(630, 623)" fill="none" stroke="#059669" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="4" width="26" height="10" rx="2.5" />
+      <rect x="3" y="18" width="26" height="10" rx="2.5" />
+      <circle cx="9" cy="9" r="1.2" fill="#059669" />
+      <circle cx="9" cy="23" r="1.2" fill="#059669" />
+      <line x1="15" y1="9" x2="23" y2="9" />
+      <line x1="15" y1="23" x2="23" y2="23" />
+    </g>
+    <text x="674" y="631" class="font card-title">虚拟 LLRP 端点</text>
+    <text x="674" y="652" class="font card-desc">确定性 TCP 1.0.1 / 1.1 / 2.0 端点 · 用于 CI 与多版本互操作测试（非物理 RF）</text>
+  </g>
 </svg>

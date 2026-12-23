@@ -118,7 +118,7 @@ InteractiveCommandCatalog provides 13 registered Host operations with stable IDs
 
 InventoryPatch moves to Core, including the shared antenna parser. InventoryIntentSession shares intent resolution and patch validation with the legacy CLI, while the TUI applies Q19's distinct single-intent workflow. Current intent is connection-scoped and may be edited during inventory without deploying; prepare deploys disabled, start explicitly uses current intent or attempts reuse of the unchanged confirmed ordinary graph, stop retains. PreserveForeign and caller-authored Plan boundaries remain enforced. Pending changes block reconnect/replacement; explicit disconnect resets intent. Host returns typed current/applied snapshots and pending/validation flags, rendered by Rust. No global configuration draft or final interactive form added. Remaining inventory commands, detailed diagnostics, dynamic parameter metadata, confirmation cards and queue generation semantics are pending.
 
-See [handoff checkpoint](../agents/v3-tui-handoff.md) and [status](../status.md) for verified tests and resume order.
+See [handoff checkpoint](../archive/v3-development/v3-tui-handoff.md) and [status](../status.md) for verified tests and resume order.
 
 
 ### Phase-one Q19 continuation: reset, clear and Settings files

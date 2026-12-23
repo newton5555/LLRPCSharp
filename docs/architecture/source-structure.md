@@ -4,61 +4,59 @@
 
 ---
 
-## 1. 最终仓库结构与解决方案分组 (`LLRPCSharp.slnx` / `src/`)
+## 1. 最终仓库物理目录与解决方案分组 (`LLRPCSharp.slnx` / `src/`)
+
+> 注：下表按磁盘**实际物理目录**列出；在 `LLRPCSharp.slnx` 解决方案视图中，`LlrpSdk` 与 `LlrpSdk.Extensions.*` 逻辑归组于 `LlrpSdk` 解决方案文件夹下，但物理目录均平级位于 `src/` 根下。
 
 ```text
 LLRPCSharp/
-├── LLRPCSharp.slnx             [解决方案]
-├── /src/                       [源代码根目录]
-│   ├── LlrpCli/                [手写] C# 客户端命令行入口
-│   ├── LlrpCli.Core/           [手写] 共享命令目录及业务层
-│   ├── LlrpCli.Host/           [手写] Rust TUI 的私有 .NET Host（NDJSON IPC）
-│   ├── LlrpCli.Tui/            [Rust] Reader Console 前端（V3.0.0 Windows x64）
-│   ├── LlrpVirtualDevice.Cli/  [手写] 虚拟设备 CLI，直接位于 src 根下
+├── LLRPCSharp.slnx                     [解决方案]
+├── src/                                [源代码根目录]
+│   ├── LlrpCli/                        [手写] 跨平台 C# 客户端命令行入口
+│   ├── LlrpCli.Core/                   [手写] 共享命令目录及业务层
+│   ├── LlrpCli.Host/                   [手写] Rust TUI 的私有 .NET Host（NDJSON IPC）
+│   ├── LlrpCli.Tui/                    [Rust] Reader Console 前端（V3.0.0 Windows x64）
+│   ├── LlrpVirtualDevice.Cli/          [手写] 独立虚拟设备 CLI
 │   │
-│   ├── LlrpNet/                [解决方案文件夹：通信层 + 协议层]
-│   │   ├── LlrpNet.Core/       [手写] Client/accepted TCP、IO、流式帧切分、LlrpSession、FrameObserver
-│   │   ├── LlrpNet.Protocol/   [生成 + 注册] LLRP 标准 Message/Parameter/Codec/Registry
-│   │   ├── LlrpNet.Protocol.Impinj/ [生成] Impinj 线协议扩展与 Codec（不依赖 LlrpSdk）
-│   │   ├── LlrpNet.Protocol.Zebra/  [生成] Zebra 线协议扩展与 Codec（不依赖 LlrpSdk）
-│   │   ├── LlrpNet.ProtocolModel/   [手写] 协议定义模型与 LTK XML 导入器
-│   │   ├── LlrpNet.ProtocolGenerator/ [手写] C# 协议源码生成引擎
+│   ├── LlrpNet/                        [通信层 + 协议层子目录]
+│   │   ├── LlrpNet.Core/               [手写] Client/accepted TCP、IO、流式帧切分、LlrpSession、FrameObserver
+│   │   ├── LlrpNet.Protocol/           [生成 + 注册] LLRP 1.0.1/1.1/2.0 标准 Message/Parameter/Codec/Registry
+│   │   ├── LlrpNet.Protocol.Impinj/    [生成] Impinj 线协议扩展与 Codec（不依赖 LlrpSdk）
+│   │   ├── LlrpNet.Protocol.Zebra/     [生成] Zebra 线协议扩展与 Codec（不依赖 LlrpSdk）
+│   │   ├── LlrpNet.ProtocolModel/      [手写] 协议定义模型与 LTK XML 导入器
+│   │   ├── LlrpNet.ProtocolGenerator/  [手写] C# 协议源码生成引擎
 │   │   └── LlrpNet.ProtocolGenerator.Tool/ [手写] 生成器命令行工具
 │   │
-│   ├── LlrpSdk/                [解决方案文件夹：SDK 层]
-│   │   ├── LlrpSdk/            [手写] LlrpReader、Reader 会话、Inventory、Resources、TagAccess、Reports、Protocol
-│   │   ├── LlrpSdk.Extensions.Abstractions/ [手写] SDK 扩展抽象
-│   │   ├── LlrpSdk.Extensions.Impinj/ [手写] Impinj 高层 SDK 映射与 Contributor
-│   │   ├── LlrpSdk.Extensions.Seuic/  [手写] Seuic SDK 扩展入口
-│   │   └── LlrpSdk.Extensions.Zebra/  [手写] Zebra 高层 SDK 映射与 Contributor
+│   ├── LlrpSdk/                        [手写] LlrpReader、Reader 会话、Inventory、Resources、TagAccess、Reports、Protocol
+│   ├── LlrpSdk.Extensions.Abstractions/ [手写] SDK 扩展抽象
+│   ├── LlrpSdk.Extensions.Impinj/      [手写] Impinj 高层 SDK 映射与 Contributor
+│   ├── LlrpSdk.Extensions.Seuic/       [手写] Seuic 设备 Profile / 默认值扩展（源码路径）
+│   ├── LlrpSdk.Extensions.Zebra/       [手写] Zebra 高层 SDK 映射与 Contributor
 │   │
-│   ├── LlrpDevice.Abstractions/ [手写] 版本中立的设备行为合同
-│   ├── LlrpDevice.Server/       [手写] 通用 LLRP 设备端服务、资源状态与版本分发
-│   ├── LlrpDevice.Virtual/      [手写] 确定性标签、RF 观察和 Tag Access 实现
-│   └── LlrpDevice.Virtual.Hosting/ [手写] 虚拟设备公开 SDK 门面与生命周期
+│   ├── LlrpDevice.Abstractions/        [手写] 版本中立的设备行为合同
+│   ├── LlrpDevice.Server/              [手写] 通用 LLRP 设备端服务、资源状态与版本分发
+│   ├── LlrpDevice.Virtual/             [手写] 确定性标签、RF 观察和 Tag Access 实现
+│   ├── LlrpDevice.Virtual.Hosting/     [手写] 虚拟设备公开 SDK 门面与生命周期
+│   └── LlrpDevice.Virtual.Impinj/      [手写] Impinj 虚拟设备 Profile
 │
-├── /tests/                     [测试项目根目录]
-│   ├── LlrpNet.*.Tests/        [通信层、协议层、生成器与厂商 Wire Codec 测试]
-│   ├── LlrpSdk.*.Tests/        [SDK、扩展与硬件验收测试]
-│   ├── LlrpDevice.Abstractions.Tests/ [合同与依赖边界测试]
-│   ├── LlrpDevice.Server.Tests/ [通用 Server 与 Scripted Device 测试]
-│   ├── LlrpDevice.Virtual.Tests/ [Virtual RF、Tag Access、隔离测试]
+├── tests/                              [测试项目根目录]
+│   ├── LlrpNet.*.Tests/                [通信层、协议层、生成器与厂商 Wire Codec 测试]
+│   ├── LlrpSdk.*.Tests/                [SDK、扩展与硬件验收测试]
+│   ├── LlrpDevice.Abstractions.Tests/  [合同与依赖边界测试]
+│   ├── LlrpDevice.Server.Tests/        [通用 Server 与 Scripted Device 测试]
+│   ├── LlrpDevice.Virtual.Tests/       [Virtual RF、Tag Access、隔离测试]
 │   ├── LlrpDevice.Virtual.Hosting.Tests/ [设备 SDK 门面与生命周期测试]
-│   ├── LlrpVirtualDevice.Cli.Tests/ [设备 CLI 测试]
-│   ├── LlrpCli.Tests/          [CLI 测试]
-│   └── Interop.Tests/          [互操作测试]
+│   ├── LlrpVirtualDevice.Cli.Tests/    [设备 CLI 测试]
+│   ├── LlrpCli.Tests/                  [CLI 测试]
+│   └── Interop.Tests/                  [多版本互操作测试]
 │
-└── /tools/                     [开发辅助工具；LiveSmoke 纳入解决方案]
-    ├── LlrpSdk.LiveSmoke/      [真实读写器 Smoke 工具]
-    └── LlrpSdk.Probe.ClientRequestOp/ [协议客户端探针]
+└── tools/                              [开发辅助工具与构建/验收脚本]
+    ├── LlrpSdk.LiveSmoke/              [真实读写器 Smoke 工具]
+    ├── LlrpSdk.Probe.ClientRequestOp/  [协议客户端探针]
+    └── *.ps1 / *.py                    [协议代码生成、TUI ConPTY/IPC 测试、发布与打包脚本]
 ```
 
-这里的 `LlrpSdk`、`LlrpDevice` 与两个 CLI 是同一解决方案下的并列能力域：设备端不
-嵌套在 `src/LlrpSdk/` 物理目录中，而是由 `LlrpDevice.Server` 通过
-`LlrpNet.Core` 和 `LlrpNet.Protocol` 复用通信与报文解析/编码能力；
-`LlrpDevice.Virtual` 只实现 `ILlrpDevice`，`LlrpDevice.Virtual.Hosting` 负责组合
-Server 与 Virtual 并提供公开生命周期门面；`LlrpCli` 只消费客户端 SDK，
-`LlrpVirtualDevice.Cli` 只消费设备端 Hosting 门面。
+这里的 `LlrpSdk`、`LlrpDevice` 与两个 CLI 是同一解决方案下的并列能力域：设备端不嵌套在 `src/LlrpSdk/` 物理目录中，而是由 `LlrpDevice.Server` 通过 `LlrpNet.Core` 和 `LlrpNet.Protocol` 复用通信与报文解析/编码能力；`LlrpDevice.Virtual` 与 `LlrpDevice.Virtual.Impinj` 实现确定性设备行为与厂商 Profile，`LlrpDevice.Virtual.Hosting` 负责组合 Server 与 Virtual 并提供公开生命周期门面；`LlrpCli` 与 `LlrpCli.Host` 只消费客户端 SDK，`LlrpVirtualDevice.Cli` 只消费设备端 Hosting 门面。
 
 ---
 
