@@ -18,7 +18,7 @@
       .zone-sub { font-size: 12px; font-weight: 500; fill: #64748B; }
       .card-title { font-size: 14px; font-weight: 700; fill: #0F172A; }
       .card-desc { font-size: 11.5px; font-weight: 400; fill: #475569; }
-      .card-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; fill: #334155; }
+      .card-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10px; fill: #334155; }
       .wire-label { font-size: 11.5px; font-weight: 600; fill: #0F766E; text-anchor: middle; }
     </style>
   </defs>
@@ -92,7 +92,7 @@
     <rect x="294" y="268" width="226" height="112" rx="9" fill="#FFFFFF" stroke="#E0E7FF" />
     <rect x="294" y="268" width="226" height="4" rx="2" fill="#6366F1" />
     <text x="308" y="294" class="font card-title">专家协议控制面</text>
-    <text x="308" y="316" class="font card-mono">RoSpecs · AccessSpecs · Protocol</text>
+    <text x="308" y="316" class="font card-mono">RoSpecs / AccessSpecs / Protocol</text>
     <text x="308" y="336" class="font card-desc">直接收发强类型或原始二进制帧</text>
     <text x="308" y="356" class="font card-desc">显式四状态契约与连接代际隔离</text>
   </g>

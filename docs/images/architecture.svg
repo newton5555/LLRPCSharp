@@ -18,7 +18,7 @@
       .zone-sub { font-size: 12px; font-weight: 500; fill: #64748B; }
       .card-title { font-size: 14px; font-weight: 700; fill: #0F172A; }
       .card-desc { font-size: 11.5px; font-weight: 400; fill: #475569; }
-      .card-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; fill: #334155; }
+      .card-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10px; fill: #334155; }
       .wire-label { font-size: 11.5px; font-weight: 600; fill: #0F766E; text-anchor: middle; }
     </style>
   </defs>
@@ -92,7 +92,7 @@
     <rect x="294" y="268" width="226" height="112" rx="9" fill="#FFFFFF" stroke="#E0E7FF" />
     <rect x="294" y="268" width="226" height="4" rx="2" fill="#6366F1" />
     <text x="308" y="294" class="font card-title">Expert Protocol Plane</text>
-    <text x="308" y="316" class="font card-mono">RoSpecs · AccessSpecs · Protocol</text>
+    <text x="308" y="316" class="font card-mono">RoSpecs / AccessSpecs / Protocol</text>
     <text x="308" y="336" class="font card-desc">Direct typed &amp; raw wire transactions</text>
     <text x="308" y="356" class="font card-desc">Explicit state &amp; generation guards</text>
   </g>
@@ -161,7 +161,7 @@
     <rect x="52" y="462" width="354" height="64" rx="9" fill="#FFFFFF" stroke="#CCFBF1" />
     <rect x="52" y="462" width="4" height="64" rx="2" fill="#0D9488" />
     <text x="68" y="486" class="font card-title">LlrpNet.Core</text>
-    <text x="68" y="506" class="font card-desc">Async TCP transport · Framing · Transactions · FrameObserver</text>
+    <text x="68" y="506" class="font card-desc">Async TCP · Framing · Transactions · FrameObserver</text>
   </g>
   <g filter="url(#cardShadow)">
     <rect x="422" y="462" width="354" height="64" rx="9" fill="#FFFFFF" stroke="#CCFBF1" />
