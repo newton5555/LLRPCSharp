@@ -139,9 +139,7 @@ public sealed class LlrpReader : IAsyncDisposable
         _inventory = new InventoryController(this, Options.TagReportCapacity);
         _events = new ReaderEventDispatcher(this, Options.ReaderEventCapacity);
         _reports = new ReportDispatcher(this, _inventory, Options.TagReportCapacity,
-            session => session.OwnsResource
-                ? ResourceMode == ReaderResourceMode.HighLevelRunning
-                : CanRouteMissingRoSpecId(session));
+            CanRouteMissingRoSpecId);
         _protocolAccess = new ReaderProtocolAccess(_session, _registry, _connection, _messageIds,
             () => NegotiatedVersion, EnsureProtocolAvailable, MarkResourceObservationStale);
         Protocol = _protocolAccess;
@@ -1267,7 +1265,7 @@ public sealed class LlrpReader : IAsyncDisposable
             var (_, generation) = _resources.BeginScopedDeployment(preflightGeneration,
                 graph.RoSpecId, graph.AccessSpecIds, lifetime);
             return (await DeployInventoryGraphCoreAsync(plan, graph, generation, settings: null,
-                startAfterDeployment: true, createSession: true, prepare: async () =>
+                startAfterDeployment: true, createSession: true, hasOtherRoSpecs: false, prepare: async () =>
                 {
                     if (replaceSettings)
                     {
@@ -1364,7 +1362,7 @@ public sealed class LlrpReader : IAsyncDisposable
         return applied;
     }
 
-    private async Task<InventoryRuntimeState> VerifyConfirmedDeploymentAsync(InventoryDeployment expected, bool requireDisabled,
+    private async Task<(InventoryRuntimeState State, bool HasOtherRoSpecs)> VerifyConfirmedDeploymentAsync(InventoryDeployment expected, bool requireDisabled,
         CancellationToken cancellationToken)
     {
         try
@@ -1839,7 +1837,7 @@ public sealed class LlrpReader : IAsyncDisposable
     /// The check is intentionally skipped when the reader did not advertise the corresponding resource limits;
     /// the device remains authoritative in that case.
     /// </summary>
-    private async Task<(bool Ro, bool Access)> PreflightManagedDeploymentAsync(
+    private async Task<(bool Ro, bool Access, bool HasOtherRoSpecs)> PreflightManagedDeploymentAsync(
         InventorySettings settings,
         ResourceTakeoverPolicy takeoverPolicy,
         CancellationToken cancellationToken)
@@ -1899,7 +1897,7 @@ public sealed class LlrpReader : IAsyncDisposable
             "The managed graph requires one ROSpec. Existing foreign resources are preserved.");
         EnsureCapacity("AccessSpec", limits.MaxNumAccessSpecs, (uint)accessSpecs.Count, requiredAccessSpecs, takeoverPolicy,
             "AttachedData requires one AccessSpec; disabled resources still consume capacity.");
-        return (ownsRo, ownsAccess);
+        return (ownsRo, ownsAccess, requiredRoSpecs > 1);
     }
 
 
@@ -1952,7 +1950,7 @@ public sealed class LlrpReader : IAsyncDisposable
         EnsureProtocolAvailable();
         long generation = _resources.BeginSettingsDeployment(preflightGeneration);
         return await DeployInventoryGraphCoreAsync(plan, graph, generation, settings,
-            startAfterDeployment, createSession, async () =>
+            startAfterDeployment, createSession, replacement.HasOtherRoSpecs, async () =>
             {
                 PrepareForManagedTakeover();
                 if (takeoverPolicy == ResourceTakeoverPolicy.ReplaceAll)
@@ -1983,7 +1981,7 @@ public sealed class LlrpReader : IAsyncDisposable
     // The materialized graph is the wire authority; Settings are optional source intent.
     private async Task<InventorySession?> DeployInventoryGraphCoreAsync(
         InventoryPlan plan, InventoryPlanGraph graph, long generation, InventorySettings? settings,
-        bool startAfterDeployment, bool createSession, Func<Task> prepare, CancellationToken cancellationToken)
+        bool startAfterDeployment, bool createSession, bool hasOtherRoSpecs, Func<Task> prepare, CancellationToken cancellationToken)
     {
         var deployment = new ResourceCoordinator.Deployment(graph);
         bool callerAuthored = settings is null;
@@ -2011,6 +2009,7 @@ public sealed class LlrpReader : IAsyncDisposable
                     // Install the outlet before any first reports can arrive.
                     session = _inventory.Create(settings, graph.RoSpecId, graph.AccessSpecIds,
                         InventoryRuntimeState.Enabled);
+                    session.HasOtherRoSpecs = hasOtherRoSpecs;
                     _inventory.Activate(session);
                 }
             }
@@ -2073,6 +2072,7 @@ public sealed class LlrpReader : IAsyncDisposable
         }
         var startTrigger = confirmed!.Graph.StartTrigger;
         InventoryRuntimeState observed;
+        bool hasOtherRoSpecs = false;
         if (applied.IsCallerAuthored)
         {
             await RequireStoppedRetainedGraphAsync(applied, cancellationToken).ConfigureAwait(false);
@@ -2080,7 +2080,7 @@ public sealed class LlrpReader : IAsyncDisposable
         }
         else
         {
-            observed = await VerifyConfirmedDeploymentAsync(applied, requireDisabled: false,
+            (observed, hasOtherRoSpecs) = await VerifyConfirmedDeploymentAsync(applied, requireDisabled: false,
                 cancellationToken).ConfigureAwait(false);
         }
         if (observed is not InventoryRuntimeState.Disabled and not InventoryRuntimeState.Running)
@@ -2104,6 +2104,7 @@ public sealed class LlrpReader : IAsyncDisposable
                 {
                     session = _inventory.Create(settings, applied.RoSpecId, applied.AccessSpecIds,
                         observed == InventoryRuntimeState.Running ? observed : InventoryRuntimeState.Enabled);
+                    session.HasOtherRoSpecs = hasOtherRoSpecs;
                     _inventory.Activate(session);
                 }
                 if (observed == InventoryRuntimeState.Disabled)
@@ -2417,7 +2418,7 @@ public sealed class LlrpReader : IAsyncDisposable
                 }
                 else
                 {
-                    runtime = await VerifyConfirmedDeploymentAsync(initial, requireDisabled: false, cancellationToken).ConfigureAwait(false);
+                    (runtime, _) = await VerifyConfirmedDeploymentAsync(initial, requireDisabled: false, cancellationToken).ConfigureAwait(false);
                 }
                 if (runtime == InventoryRuntimeState.Disabled)
                 {
@@ -2669,7 +2670,7 @@ public sealed class LlrpReader : IAsyncDisposable
                     InventoryRuntimeState? recoveryRuntime = null;
                     if (removeInventory || stopInventory || suspendedIds.Count != 0)
                     {
-                        recoveryRuntime = await VerifyConfirmedDeploymentAsync(lease, requireDisabled: false, CancellationToken.None).ConfigureAwait(false);
+                        (recoveryRuntime, _) = await VerifyConfirmedDeploymentAsync(lease, requireDisabled: false, CancellationToken.None).ConfigureAwait(false);
                     }
                     if (removeInventory)
                     {
@@ -3962,6 +3963,10 @@ public sealed class LlrpReader : IAsyncDisposable
             {
                 return null;
             }
+            if (matches && _inventory.Active is { OwnsResource: true } managed)
+            {
+                managed.HasOtherRoSpecs = roSpecs.Count > 1;
+            }
 
             // Loss of authority is not loss of the observation: the returned wire
             // graph is still useful evidence of a foreign or missing definition.
@@ -4125,6 +4130,11 @@ public sealed class LlrpReader : IAsyncDisposable
 
     private bool CanRouteMissingRoSpecId(InventorySession session)
     {
+        if (session.OwnsResource)
+        {
+            if (ResourceMode != ReaderResourceMode.HighLevelRunning) { return false; }
+            if (!session.HasOtherRoSpecs) { return true; }
+        }
         var observation = ResourceObservation;
         if (observation.State != ReaderObservedState.Synchronized || observation.Snapshot is not { } snapshot)
         {
@@ -4170,6 +4180,10 @@ public sealed class LlrpReader : IAsyncDisposable
         lock (_inventory.DeliveryGate)
         {
             _state.MarkObservationStale();
+            if (_inventory.Active is { OwnsResource: true } managed && notification.RoSpecId != managed.RoSpecId)
+            {
+                managed.HasOtherRoSpecs = true;
+            }
             if (_pendingInventoryStart is { } pending && pending.RoSpecId == notification.RoSpecId)
             {
                 // A successful START response acknowledges a command, not the current runtime.

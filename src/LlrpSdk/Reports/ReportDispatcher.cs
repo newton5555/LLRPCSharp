@@ -507,23 +507,16 @@ internal sealed class ReportDispatcher
             }
         }
 
-        // ROSpecID is optional in an RO_ACCESS_REPORT. A reader may legitimately omit it when
-        // ROReportSpec.EnableROSpecID is false. An attached expert session cannot claim such a
-        // report while another ROSpec may be running, so it is allowed only when the last complete
-        // snapshot proves that the attached ROSpec is the sole running ROSpec. Managed sessions retain
-        // the historical SDK-owned routing rule; an explicit ROSpecID is always matched strictly.
-        bool matchesManagedRoSpec = report.RoSpecId == session?.RoSpecId ||
-            (report.RoSpecId is null &&
-                session is not null && _routeMissing(session));
+        // Resolve missing IDs under the same gate as observations and ROSpec events.
         if (session is not null &&
             (owner == TagReportDeliveryOwner.Session || owner == TagReportDeliveryOwner.None) &&
-            matchesManagedRoSpec &&
             (report.AccessSpecId is null or 0 || session.AccessSpecIds.Contains(report.AccessSpecId.Value) ||
              (!session.OwnsResource && report.RoSpecId == session.RoSpecId)))
         {
             lock (_tagReportDeliveryGate)
             {
-                if (!_completed && epoch == _deliveryEpoch && _inventory.IsCurrent(session))
+                if (!_completed && epoch == _deliveryEpoch && _inventory.IsCurrent(session) &&
+                    (report.RoSpecId is uint id ? id == session.RoSpecId : _routeMissing(session)))
                 {
                     session.Publish(report);
                 }

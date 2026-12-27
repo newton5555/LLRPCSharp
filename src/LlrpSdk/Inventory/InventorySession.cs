@@ -57,6 +57,9 @@ public sealed class InventorySession : IAsyncDisposable
     /// <summary>Whether this session manages, controls, or only observes execution.</summary>
     public InventorySessionMode Mode { get; }
     internal bool OwnsResource => Mode == InventorySessionMode.Managed;
+    // Protected by the inventory delivery gate. Ownership alone cannot identify an
+    // anonymous report if other ROSpecs were admitted or subsequently observed.
+    internal bool HasOtherRoSpecs { get; set; }
     // Frozen wire definition, excluding the runtime state field, for attached runs only.
     internal byte[]? AttachedRoDefinition { get; init; }
 

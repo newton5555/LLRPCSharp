@@ -161,7 +161,7 @@ internal sealed class ResourceCoordinator(
         }
     }
 
-    internal async Task<InventoryRuntimeState> VerifyDefinitionAsync(InventoryDeployment expected, LlrpCodecRegistry registry,
+    internal async Task<(InventoryRuntimeState State, bool HasOtherRoSpecs)> VerifyDefinitionAsync(InventoryDeployment expected, LlrpCodecRegistry registry,
         bool requireDisabled, bool requireExclusive, CancellationToken cancellationToken)
     {
         var claim = Confirmed;
@@ -200,7 +200,7 @@ internal sealed class ResourceCoordinator(
                 ros.Select(protocol.GetRoSpecId).Where(id => id != expected.RoSpecId),
                 accesses.Select(protocol.GetAccessSpecId).Where(id => !expected.AccessSpecIds.Contains(id)));
         }
-        return protocol.GetRoSpecRuntimeState(ro);
+        return (protocol.GetRoSpecRuntimeState(ro), ros.Count > 1);
     }
 
     internal sealed class Deployment(InventoryPlanGraph graph)
