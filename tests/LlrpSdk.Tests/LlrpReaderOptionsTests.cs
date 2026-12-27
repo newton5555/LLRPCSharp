@@ -13,6 +13,40 @@ namespace LlrpSdk.Tests;
 public sealed class LlrpReaderOptionsTests
 {
     [Fact]
+    public void AutomaticReconnect_RejectsUnrepresentableTimersAtConstruction()
+    {
+        var max = TimeSpan.FromMilliseconds(uint.MaxValue - 1d);
+        Assert.Equal(max, new LlrpAutomaticReconnectOptions(1, max, max).MaximumDelay);
+        var tooLong = TimeSpan.FromDays(60);
+        Assert.Throws<ArgumentOutOfRangeException>("initialDelay", () => new LlrpAutomaticReconnectOptions(1, tooLong, tooLong));
+        Assert.Throws<ArgumentOutOfRangeException>("maximumDelay", () => new LlrpAutomaticReconnectOptions(1, max, tooLong));
+    }
+
+    [Fact]
+    public async Task AutomaticReconnect_SynchronousFailureDoesNotLeaveCompletedWorkerRegistered()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var transport = new ScriptedLlrpTransport();
+        var reader = LlrpReader.CreateBuilder("scripted.local").WithTransportFactory(_ => transport)
+            .WithAutomaticReconnect(new LlrpAutomaticReconnectOptions(1, TimeSpan.FromTicks(1))).Build();
+        await reader.ConnectAsync(timeout.Token);
+        var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        reader.ConnectionChanged += (_, e) =>
+        {
+            if (e.CurrentState == ReaderConnectionState.Faulted && transport.ConnectCallCount == 2)
+            {
+                failed.TrySetResult();
+            }
+        };
+        transport.ConnectGate = new TaskCompletionSource<bool>();
+        transport.ConnectGate.SetException(new IOException("Synchronous reconnect failure"));
+        transport.EnqueueFailure(new IOException("Disconnected"));
+        await failed.Task.WaitAsync(timeout.Token);
+        await Task.Run(async () => await reader.DisposeAsync(), timeout.Token).WaitAsync(timeout.Token);
+        Assert.Equal(1, transport.DisposeCount);
+    }
+
+    [Fact]
     public void Build_CopiesValuesIntoImmutableOptions()
     {
         var transport = new ScriptedLlrpTransport();

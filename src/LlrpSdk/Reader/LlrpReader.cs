@@ -3363,7 +3363,9 @@ public sealed class LlrpReader : IAsyncDisposable
             _automaticReconnectRestartRequested = false;
             var cancellation = new CancellationTokenSource();
             _automaticReconnectCancellation = cancellation;
-            _automaticReconnectTask = RunAutomaticReconnectAsync(cancellation, options);
+            // Sub-millisecond delays and failed connects can complete synchronously.
+            // Run cleanup on a separate turn so it must acquire this gate after registration.
+            _automaticReconnectTask = Task.Run(() => RunAutomaticReconnectAsync(cancellation, options));
         }
     }
 

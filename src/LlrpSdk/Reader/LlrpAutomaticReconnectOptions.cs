@@ -25,13 +25,15 @@ public sealed class LlrpAutomaticReconnectOptions
         {
             throw new ArgumentOutOfRangeException(nameof(maximumAttempts), maximumAttempts, "The maximum attempts must be positive.");
         }
-        if (InitialDelay <= TimeSpan.Zero)
+        if (InitialDelay <= TimeSpan.Zero || InitialDelay > LlrpReaderBuilder.MaximumTimerTimeout)
         {
-            throw new ArgumentOutOfRangeException(nameof(initialDelay), InitialDelay, "The initial delay must be positive.");
+            throw new ArgumentOutOfRangeException(nameof(initialDelay), InitialDelay,
+                $"The initial delay must be positive and no greater than {LlrpReaderBuilder.MaximumTimerTimeout}.");
         }
-        if (MaximumDelay < InitialDelay)
+        if (MaximumDelay < InitialDelay || MaximumDelay > LlrpReaderBuilder.MaximumTimerTimeout)
         {
-            throw new ArgumentOutOfRangeException(nameof(maximumDelay), MaximumDelay, "The maximum delay cannot be less than the initial delay.");
+            throw new ArgumentOutOfRangeException(nameof(maximumDelay), MaximumDelay,
+                $"The maximum delay must be at least the initial delay and no greater than {LlrpReaderBuilder.MaximumTimerTimeout}.");
         }
     }
 
