@@ -34,7 +34,7 @@ internal sealed class ReportDispatcher
 
     private sealed record TagReportWaiter(
         Func<TagReport, bool> Predicate,
-        Action<TagReport> OnMatch);
+        Action<TagReport, IReadOnlyList<Type>> OnMatch);
 
 
     private readonly LlrpReader _reader;
@@ -394,7 +394,7 @@ internal sealed class ReportDispatcher
         _ => "another report consumer",
     };
 
-    internal IDisposable RegisterTagReportWaiter(Func<TagReport, bool> predicate, Action<TagReport> onMatch)
+    internal IDisposable RegisterTagReportWaiter(Func<TagReport, bool> predicate, Action<TagReport, IReadOnlyList<Type>> onMatch)
     {
         ArgumentNullException.ThrowIfNull(predicate);
         ArgumentNullException.ThrowIfNull(onMatch);
@@ -436,7 +436,7 @@ internal sealed class ReportDispatcher
         }
     }
 
-    internal void Publish(TagReport report)
+    internal void Publish(TagReport report, IReadOnlyList<Type>? resultTypes = null)
     {
         TagReportWaiter[] waiters;
         TagReportDeliveryOwner owner;
@@ -460,9 +460,9 @@ internal sealed class ReportDispatcher
         {
             try
             {
-                if (waiter.Predicate(report))
+                if (resultTypes is not null && waiter.Predicate(report))
                 {
-                    waiter.OnMatch(report);
+                    waiter.OnMatch(report, resultTypes);
                 }
             }
             catch (Exception exception)

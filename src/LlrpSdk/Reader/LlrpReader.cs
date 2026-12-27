@@ -2390,6 +2390,7 @@ public sealed class LlrpReader : IAsyncDisposable
         ILlrpParameter accessSpec = sequence
             ? protocol.CompileTagAccessSequence(accessSpecId, roSpecId, operations, useBlockWrite)
             : protocol.CompileTagAccess(accessSpecId, roSpecId, operations[0], useBlockWrite);
+        var matcher = new TagAccessResultMatcher(accessSpec);
 
         InventoryDeployment? lease = null;
         ReaderSettings? previousDesired = _state.Desired;
@@ -2500,7 +2501,7 @@ public sealed class LlrpReader : IAsyncDisposable
             }
 
             var completion = new TaskCompletionSource<TagAccessSequenceResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-            using IDisposable waiter = _reports.RegisterTagReportWaiter(report => report.AccessSpecId == accessSpecId, report =>
+            using IDisposable waiter = _reports.RegisterTagReportWaiter(report => report.AccessSpecId == accessSpecId, (report, types) =>
             {
                 // Some readers omit ROSpecID. An explicit conflicting nonzero ID,
                 // however, cannot identify the access execution we are waiting for.
@@ -2508,15 +2509,9 @@ public sealed class LlrpReader : IAsyncDisposable
                 {
                     return;
                 }
-                var results = report.AccessOperationResults
-                    .Where(result => result.OpSpecID >= 1 && result.OpSpecID <= operations.Length)
-                    .OrderBy(result => result.OpSpecID).ToArray();
-                // Missing or duplicate requested operation results are ambiguous.
-                // Never accept the first duplicate or combine results from different tags.
-                if (results.Length == operations.Length &&
-                    Enumerable.Range(0, results.Length).All(index => results[index].OpSpecID == index + 1))
+                if (matcher.Match(report, types) is { } match)
                 {
-                    completion.TrySetResult(new TagAccessSequenceResult(TagTidProjector.Project(report, accessSpec), results));
+                    completion.TrySetResult(match with { Tag = TagTidProjector.Project(match.Tag, accessSpec) });
                 }
             });
 
@@ -3221,7 +3216,7 @@ public sealed class LlrpReader : IAsyncDisposable
                     foreach (TranslatedTagReport translatedReport in GetProtocolAdapter().TranslateTagReports(message))
                     {
                         TagReport tagReport = ApplyTagReportContributors(translatedReport);
-                        _reports.Publish(tagReport);
+                        _reports.Publish(tagReport, translatedReport.AccessResultTypes);
                     }
 
                     _messages.Writer.TryWrite(message);

@@ -35,10 +35,10 @@ internal static class Llrp101TagReportTranslator
                     tag.LastSeenTimestampUptime?.Microseconds),
                 tag.TagSeenCount?.TagCount,
                 tag.AccessSpecID?.AccessSpecID_2,
-                TranslateAccessResults(tag.AccessCommandOpSpecResultItems),
+                TranslateAccessResults(tag.AccessCommandOpSpecResultItems, out var resultTypes),
                 EpcBitLength: epcBitLength,
                 PcBits: GetPcBits(tag.AirProtocolTagDataItems));
-            reports[index] = new TranslatedTagReport(translated, tag.CustomItems);
+            reports[index] = new TranslatedTagReport(translated, tag.CustomItems, resultTypes);
         }
 
         return reports;
@@ -70,8 +70,9 @@ internal static class Llrp101TagReportTranslator
     }
 
     private static IReadOnlyList<TagAccessOperationResult> TranslateAccessResults(
-        IReadOnlyList<ILlrpParameter> items)
+        IReadOnlyList<ILlrpParameter> items, out Type[] resultTypes)
     {
+        resultTypes = items.Count == 0 ? [] : new Type[items.Count];
         if (items.Count == 0)
         {
             return [];
@@ -121,7 +122,10 @@ internal static class Llrp101TagReportTranslator
                 case C1G2BlockEraseOpSpecResult erase:
                     AddStatusOnlyResult(results, erase.OpSpecID, erase.Result, global::LlrpNet.Protocol.Enumerations.V1_0_1.C1G2BlockEraseResultType.Success);
                     break;
+                default:
+                    continue;
             }
+            resultTypes[results.Count - 1] = item.GetType();
         }
 
         return results;
