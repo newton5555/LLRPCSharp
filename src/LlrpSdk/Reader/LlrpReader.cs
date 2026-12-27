@@ -2328,16 +2328,22 @@ public sealed class LlrpReader : IAsyncDisposable
         return ExecuteTagAccessCoreAsync(request.Operations.ToArray(), sequence: true, timeout, cancellationToken);
     }
 
+    private static void ValidateTagAccessTimeout(TimeSpan? timeout)
+    {
+        if (timeout is { } value && (value <= TimeSpan.Zero || value > LlrpReaderBuilder.MaximumTimerTimeout))
+        {
+            throw new ArgumentOutOfRangeException(nameof(timeout), timeout,
+                $"Tag access timeout must be positive and no greater than {LlrpReaderBuilder.MaximumTimerTimeout}.");
+        }
+    }
+
     // One operation gate covers preflight, acquisition, access and cleanup.
     // No unrelated inventory operation can enter between these phases.
     private async Task<TagAccessSequenceResult> ExecuteTagAccessCoreAsync(
         TagAccessRequest[] operations, bool sequence, TimeSpan? timeout, CancellationToken cancellationToken)
     {
         EnsureProtocolAvailable();
-        if (timeout.HasValue && timeout.Value <= TimeSpan.Zero)
-        {
-            throw new ArgumentOutOfRangeException(nameof(timeout), "Tag access timeout must be positive when specified.");
-        }
+        ValidateTagAccessTimeout(timeout);
 
         await _connection.EnterOperationAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -2795,10 +2801,7 @@ public sealed class LlrpReader : IAsyncDisposable
         {
             throw new ArgumentException("EPC writing requires an explicit positive tag selection with meaningful mask bits.", nameof(selection));
         }
-        if (timeout.HasValue && timeout.Value <= TimeSpan.Zero)
-        {
-            throw new ArgumentOutOfRangeException(nameof(timeout), "Tag access timeout must be positive when specified.");
-        }
+        ValidateTagAccessTimeout(timeout);
 
         EnsureProtocolAvailable();
         await _connection.EnterOperationAsync(cancellationToken).ConfigureAwait(false);

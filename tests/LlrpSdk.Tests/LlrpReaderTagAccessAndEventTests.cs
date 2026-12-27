@@ -15,6 +15,44 @@ public sealed class LlrpReaderTagAccessAndEventTests
 {
     private static readonly LlrpCodecRegistry Registry;
 
+    [Theory]
+    [InlineData("read")]
+    [InlineData("sequence")]
+    [InlineData("epc")]
+    public async Task InvalidAccessTimeout_RejectsBeforeAdmission(string operation)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var transport = new ScriptedLlrpTransport();
+        ConfigureManagementSuccessResponses(transport);
+        await using var reader = LlrpReaderLifecycleTests.CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        await using var session = await reader.StartInventoryAsync(new InventorySettings(), timeout.Token);
+        var claim = reader.AppliedInventory;
+        var target = TagSelection.ByEpc("11223344");
+        int before = transport.SentFrames.Count;
+        foreach (var invalid in new[] { TimeSpan.Zero, TimeSpan.FromMilliseconds(-2),
+            TimeSpan.FromMilliseconds(uint.MaxValue), TimeSpan.FromDays(60) })
+        {
+            // A pre-cancelled token distinguishes local validation from operation-gate admission.
+            foreach (var token in new[] { timeout.Token, new CancellationToken(true) })
+            {
+                Task Invoke() => operation switch
+                {
+                    "read" => reader.ReadTidAsync(target, timeout: invalid, cancellationToken: token),
+                    "epc" => reader.WriteEpcAsync(target, "ABCD", timeout: invalid, cancellationToken: token),
+                    _ => reader.ExecuteTagAccessSequenceAsync(new TagAccessSequenceRequest
+                    {
+                        Operations = [new ReadTagRequest { Selection = target, WordCount = 1 }],
+                    }, invalid, token),
+                };
+                await Assert.ThrowsAsync<ArgumentOutOfRangeException>("timeout", Invoke);
+                Assert.Equal(before, transport.SentFrames.Count);
+                Assert.Same(claim, reader.AppliedInventory);
+                Assert.False(session.IsCompleted);
+            }
+        }
+    }
+
     static LlrpReaderTagAccessAndEventTests()
     {
         Registry = new LlrpCodecRegistry();

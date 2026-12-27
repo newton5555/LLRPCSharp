@@ -18,7 +18,7 @@ namespace LlrpSdk;
 /// </remarks>
 public sealed class LlrpReaderBuilder
 {
-    private static readonly TimeSpan MaximumTimerTimeout =
+    internal static readonly TimeSpan MaximumTimerTimeout =
         TimeSpan.FromMilliseconds(uint.MaxValue - 1d);
 
     private string _host;
