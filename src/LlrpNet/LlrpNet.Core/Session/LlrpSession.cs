@@ -521,6 +521,7 @@ public sealed class LlrpSession : IAsyncDisposable
             return;
         }
 
+        Task? cancellation = null;
         try
         {
             if (!ReferenceEquals(_receiveCancellation, receiveCancellation))
@@ -532,6 +533,9 @@ public sealed class LlrpSession : IAsyncDisposable
             _receiveLoop = null;
             Volatile.Write(ref _connected, 0);
             _transactions.FailAll(sessionFailure);
+            // A transaction may still be inside SendFrameAsync. Signal the generation
+            // before closing the transport, but never wait for callbacks under the lock.
+            cancellation = receiveCancellation.CancelAsync();
 
             try
             {
@@ -544,12 +548,25 @@ public sealed class LlrpSession : IAsyncDisposable
                     "Failed to close transport {ConnectionId} after the LLRP receive loop stopped",
                     ConnectionId);
             }
-
-            receiveCancellation.Dispose();
         }
         finally
         {
             _lifecycleLock.Release();
+            if (cancellation is not null)
+            {
+                try
+                {
+                    await cancellation.ConfigureAwait(false);
+                }
+                catch (Exception exception)
+                {
+                    _logger.LogWarning(exception, "Cancellation callback failed while ending session {ConnectionId}", ConnectionId);
+                }
+                finally
+                {
+                    receiveCancellation.Dispose();
+                }
+            }
         }
     }
 
