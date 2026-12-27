@@ -85,6 +85,30 @@ public sealed class TriggeredAccessTests
     [InlineData(LlrpProtocolVersion.Version101)]
     [InlineData(LlrpProtocolVersion.Version11)]
     [InlineData(LlrpProtocolVersion.Version20)]
+    public async Task EndOfAccessReport_IsIndependentOfInventoryDelivery(LlrpProtocolVersion version)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct = timeout.Token;
+        await using var host = Host(version);
+        await host.StartAsync(ct);
+        await using var reader = LlrpReader.CreateBuilder("127.0.0.1").WithPort(host.BoundPort).Build();
+        await reader.ConnectAsync(ct);
+        var settings = InventorySettings.Create(b => b.StartImmediately().StopManually());
+        await reader.PrepareInventoryAsync(settings with
+        {
+            Report = settings.Report with { Trigger = InventoryReportTrigger.None },
+        }, ct);
+        var read = await reader.ReadTidAsync(TagSelection.ByEpc("11223344"),
+            timeout: TimeSpan.FromSeconds(2), cancellationToken: ct);
+        Assert.Equal(Tid, read.ReadDataHex);
+        Assert.Empty((await reader.ObserveResourcesAsync(ct)).AccessSpecs);
+        await reader.ClearInventorySettingsAsync(ct);
+    }
+
+    [Theory]
+    [InlineData(LlrpProtocolVersion.Version101)]
+    [InlineData(LlrpProtocolVersion.Version11)]
+    [InlineData(LlrpProtocolVersion.Version20)]
     public async Task DeferredRead_WaitsForGpiExecution(LlrpProtocolVersion version)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));

@@ -929,35 +929,31 @@ public sealed class LlrpDeviceServer : IAsyncDisposable
                     .BuildInventoryReports(LlrpProtocolVersion.Version101, roSpecId, reportCount)
                     .OfType<V101Messages.RO_ACCESS_REPORT>()
                     .ToArray();
-                bool bufferReports = connections.Length == 0 || _state.IsHoldingEventsAndReports ||
-                    !_state.IsAutomaticReportDeliveryEnabled(roSpecId);
-                if (bufferReports)
+                bool hold = connections.Length == 0 || _state.IsHoldingEventsAndReports;
+                bool deliverInventory = _state.IsAutomaticReportDeliveryEnabled(roSpecId);
+                foreach (V101Messages.RO_ACCESS_REPORT report in canonicalReports)
                 {
-                    foreach (V101Messages.RO_ACCESS_REPORT report in canonicalReports)
+                    // End_Of_AccessSpec is independent of the ROSpec report trigger.
+                    if (hold || (!deliverInventory && !IsEndOfAccessReport(report)))
                     {
                         BufferReport(report);
+                        continue;
                     }
-                }
-                else
-                {
                     foreach (LlrpDeviceConnection connection in connections)
                     {
-                        foreach (V101Messages.RO_ACCESS_REPORT report in canonicalReports)
+                        try
                         {
-                            try
-                            {
-                                LlrpProtocolVersion version = connection.ProtocolVersion;
-                                ILlrpMessage translated = _dispatcher.TranslateFromCanonical(
-                                    version,
-                                    report with { MessageId = connection.NextAsyncMessageId() });
-                                // Stop producing reports between frames; an in-flight frame belongs to the session.
-                                cancellationToken.ThrowIfCancellationRequested();
-                                await SendMessageAsync(connection, translated, version, CancellationToken.None).ConfigureAwait(false);
-                            }
-                            catch (Exception exception) when (IsConnectionTermination(connection, exception))
-                            {
-                                _logger.LogDebug(exception, "Inventory report delivery failed for {ConnectionId}.", connection.ConnectionId);
-                            }
+                            LlrpProtocolVersion version = connection.ProtocolVersion;
+                            ILlrpMessage translated = _dispatcher.TranslateFromCanonical(
+                                version,
+                                report with { MessageId = connection.NextAsyncMessageId() });
+                            // Stop producing reports between frames; an in-flight frame belongs to the session.
+                            cancellationToken.ThrowIfCancellationRequested();
+                            await SendMessageAsync(connection, translated, version, CancellationToken.None).ConfigureAwait(false);
+                        }
+                        catch (Exception exception) when (IsConnectionTermination(connection, exception))
+                        {
+                            _logger.LogDebug(exception, "Inventory report delivery failed for {ConnectionId}.", connection.ConnectionId);
                         }
                     }
                 }
@@ -976,6 +972,12 @@ public sealed class LlrpDeviceServer : IAsyncDisposable
         {
         }
     }
+
+    private bool IsEndOfAccessReport(V101Messages.RO_ACCESS_REPORT report) =>
+        report.TagReportDataItems is [{ AccessSpecID: { } id }] &&
+        _state.TryGetAccessSpec(id.AccessSpecID_2, out var access) &&
+        access?.AccessReportSpec?.AccessReportTrigger == V101Enumerations.AccessReportTriggerType.End_Of_AccessSpec &&
+        access.AccessSpecStopTrigger.AccessSpecStopTrigger_2 != V101Enumerations.AccessSpecStopTriggerType.Null;
 
     private void BufferReport(V101Messages.RO_ACCESS_REPORT report)
     {
