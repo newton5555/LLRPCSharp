@@ -177,6 +177,16 @@ internal sealed class LlrpStandard101Handler : ILlrpDeviceVersionProfile
                     roundSequence,
                     plan.AntennaIds))
             .ToArray();
+        var pending = _state.Resources.TakePendingAccess(roSpecId);
+        if (pending.Count == 0) { return BuildTagReports(roSpec, plan, tags); }
+        // Finite operations run once, using the tags from the first executing round.
+        return [.. pending.Select(access => BuildAccessReport(access, tags)), .. BuildTagReports(roSpec, plan, tags)];
+    }
+
+    private IReadOnlyList<ILlrpMessage> BuildTagReports(
+        V101Parameters.ROSpec roSpec, LlrpInventoryPlan plan, LlrpDeviceTag[] tags)
+    {
+        uint roSpecId = roSpec.ROSpecID;
         if (tags.Length == 0)
         {
             return [];
@@ -924,71 +934,33 @@ internal sealed class LlrpStandard101Handler : ILlrpDeviceVersionProfile
 
     private LlrpDeviceDispatchResult EnableAccessSpec(V101Messages.ENABLE_ACCESSSPEC request)
     {
+        var reports = new List<ILlrpMessage>();
         if (request.AccessSpecID == 0)
         {
-            var reports = new List<ILlrpMessage>();
-            foreach (uint accessSpecId in _state.GetAccessSpecIds())
+            foreach (uint id in _state.GetAccessSpecIds())
             {
-                if (!_state.TryGetAccessSpec(accessSpecId, out V101Parameters.AccessSpec? allAccessSpec) ||
-                    allAccessSpec is null ||
-                    allAccessSpec.CurrentState != V101Enumerations.AccessSpecState.Disabled ||
-                    !_state.TryGetRoSpec(allAccessSpec.ROSpecID, out V101Parameters.ROSpec? allRoSpec) ||
-                    allRoSpec?.CurrentState == V101Enumerations.ROSpecState.Disabled)
+                if (_state.Resources.TryEnableAccessSpec(id, out var access) && access is not null)
                 {
-                    continue;
-                }
-
-                _state.TryUpdateAccessSpec(
-                    accessSpecId,
-                    static current => current with { CurrentState = V101Enumerations.AccessSpecState.Active });
-                if (allAccessSpec.AccessSpecStopTrigger.AccessSpecStopTrigger_2 != V101Enumerations.AccessSpecStopTriggerType.Null)
-                {
-                    reports.Add(BuildAccessReport(allAccessSpec with
-                    {
-                        CurrentState = V101Enumerations.AccessSpecState.Active,
-                    }));
+                    reports.Add(BuildAccessReport(access));
                 }
             }
-
-            return new LlrpDeviceDispatchResult(
-                new V101Messages.ENABLE_ACCESSSPEC_RESPONSE(
-                    request.MessageId,
-                    Status(V101Enumerations.StatusCode.M_Success, string.Empty)),
-                reports);
         }
-
-        if (!_state.TryGetAccessSpec(request.AccessSpecID, out V101Parameters.AccessSpec? accessSpec) || accessSpec is null)
+        else if (!_state.Resources.TryEnableAccessSpec(request.AccessSpecID, out var access))
         {
-            return Response(new V101Messages.ENABLE_ACCESSSPEC_RESPONSE(request.MessageId, MissingAccessSpec(request.AccessSpecID)));
+            return Response(new V101Messages.ENABLE_ACCESSSPEC_RESPONSE(request.MessageId,
+                _state.TryGetAccessSpec(request.AccessSpecID, out _)
+                    ? Status(V101Enumerations.StatusCode.M_ParameterError, "AccessSpec is already enabled.")
+                    : MissingAccessSpec(request.AccessSpecID)));
         }
-
-        if (accessSpec.CurrentState != V101Enumerations.AccessSpecState.Disabled)
+        else if (access is not null)
         {
-            return Response(new V101Messages.ENABLE_ACCESSSPEC_RESPONSE(
-                request.MessageId,
-                Status(V101Enumerations.StatusCode.M_ParameterError, "AccessSpec is already enabled.")));
+            reports.Add(BuildAccessReport(access));
         }
 
-        if (!_state.TryGetRoSpec(accessSpec.ROSpecID, out V101Parameters.ROSpec? roSpec) ||
-            roSpec?.CurrentState == V101Enumerations.ROSpecState.Disabled)
-        {
-            return Response(new V101Messages.ENABLE_ACCESSSPEC_RESPONSE(
-                request.MessageId,
-                Status(V101Enumerations.StatusCode.M_ParameterError, "The associated ROSpec is not active.")));
-        }
-
-        _state.TryUpdateAccessSpec(
-            request.AccessSpecID,
-            static current => current with { CurrentState = V101Enumerations.AccessSpecState.Active });
-        var response = new V101Messages.ENABLE_ACCESSSPEC_RESPONSE(
-            request.MessageId,
-            Status(V101Enumerations.StatusCode.M_Success, string.Empty));
-        return accessSpec.AccessSpecStopTrigger.AccessSpecStopTrigger_2 == V101Enumerations.AccessSpecStopTriggerType.Null
-            ? Response(response)
-            : LlrpDeviceDispatchResult.WithMessages(response, BuildAccessReport(accessSpec with
-            {
-                CurrentState = V101Enumerations.AccessSpecState.Active,
-            }));
+        return new LlrpDeviceDispatchResult(
+            new V101Messages.ENABLE_ACCESSSPEC_RESPONSE(
+                request.MessageId, Status(V101Enumerations.StatusCode.M_Success, string.Empty)),
+            reports);
     }
 
     private V101Messages.DISABLE_ACCESSSPEC_RESPONSE DisableAccessSpec(V101Messages.DISABLE_ACCESSSPEC request)
@@ -997,9 +969,7 @@ internal sealed class LlrpStandard101Handler : ILlrpDeviceVersionProfile
         {
             foreach (uint accessSpecId in _state.GetAccessSpecIds())
             {
-                _state.TryUpdateAccessSpec(
-                    accessSpecId,
-                    static current => current with { CurrentState = V101Enumerations.AccessSpecState.Disabled });
+                _state.Resources.TryDisableAccessSpec(accessSpecId);
             }
 
             return new V101Messages.DISABLE_ACCESSSPEC_RESPONSE(
@@ -1019,17 +989,16 @@ internal sealed class LlrpStandard101Handler : ILlrpDeviceVersionProfile
                 Status(V101Enumerations.StatusCode.M_ParameterError, "Only an active AccessSpec can be disabled."));
         }
 
-        _state.TryUpdateAccessSpec(
-            request.AccessSpecID,
-            static current => current with { CurrentState = V101Enumerations.AccessSpecState.Disabled });
+        _state.Resources.TryDisableAccessSpec(request.AccessSpecID);
         return new V101Messages.DISABLE_ACCESSSPEC_RESPONSE(
             request.MessageId,
             Status(V101Enumerations.StatusCode.M_Success, string.Empty));
     }
 
-    private V101Messages.RO_ACCESS_REPORT BuildAccessReport(V101Parameters.AccessSpec accessSpec)
+    private V101Messages.RO_ACCESS_REPORT BuildAccessReport(V101Parameters.AccessSpec accessSpec,
+        IReadOnlyList<LlrpDeviceTag>? observed = null)
     {
-        var observed = _state.Inventory.Observe(
+        observed ??= _state.Inventory.Observe(
             new LlrpInventoryRound(accessSpec.ROSpecID, 0, _state.GetInventoryAntennaIds(accessSpec.ROSpecID)));
         var matching = observed.FirstOrDefault(tag =>
             (accessSpec.AntennaID == 0 || accessSpec.AntennaID == tag.AntennaId) &&

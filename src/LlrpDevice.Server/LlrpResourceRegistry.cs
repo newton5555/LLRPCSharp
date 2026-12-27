@@ -179,9 +179,48 @@ internal sealed class LlrpResourceRegistry
         }
     }
 
-    public bool TryUpdateAccessSpec(uint accessSpecId, Func<V101Parameters.AccessSpec, V101Parameters.AccessSpec> update)
+    // ENABLE_ACCESSSPEC arms the spec even before its ROSpec starts (LLRP 11.1.5).
+    // Choose one execution path under the same lock as the trigger transitions.
+    public bool TryEnableAccessSpec(uint id, out V101Parameters.AccessSpec? executeNow)
     {
-        ArgumentNullException.ThrowIfNull(update);
+        lock (_gate)
+        {
+            executeNow = null;
+            if (!_accessSpecs.TryGetValue(id, out var spec) ||
+                spec.CurrentState != V101Enumerations.AccessSpecState.Disabled ||
+                !_roSpecs.TryGetValue(spec.ROSpecID, out var ro))
+            {
+                return false;
+            }
+            var active = spec with { CurrentState = V101Enumerations.AccessSpecState.Active };
+            _accessSpecs[id] = active;
+            if (active.AccessSpecStopTrigger.AccessSpecStopTrigger_2 != V101Enumerations.AccessSpecStopTriggerType.Null)
+            {
+                if (ro.CurrentState == V101Enumerations.ROSpecState.Active) { executeNow = active; }
+                else { _roSpecRuntime[ro.ROSpecID].PendingAccessIds.Add(id); }
+            }
+            return true;
+        }
+    }
+
+    public IReadOnlyList<V101Parameters.AccessSpec> TakePendingAccess(uint roSpecId)
+    {
+        lock (_gate)
+        {
+            if (!_roSpecs.TryGetValue(roSpecId, out var ro) || ro.CurrentState != V101Enumerations.ROSpecState.Active)
+            {
+                return [];
+            }
+            var ids = _roSpecRuntime[roSpecId].PendingAccessIds;
+            if (ids.Count == 0) { return []; }
+            var pending = ids.Order().Select(id => _accessSpecs[id]).ToArray();
+            ids.Clear();
+            return pending;
+        }
+    }
+
+    public bool TryDisableAccessSpec(uint accessSpecId)
+    {
         lock (_gate)
         {
             if (!_accessSpecs.TryGetValue(accessSpecId, out V101Parameters.AccessSpec? current))
@@ -189,7 +228,8 @@ internal sealed class LlrpResourceRegistry
                 return false;
             }
 
-            _accessSpecs[accessSpecId] = update(current);
+            _accessSpecs[accessSpecId] = current with { CurrentState = V101Enumerations.AccessSpecState.Disabled };
+            _roSpecRuntime[current.ROSpecID].PendingAccessIds.Remove(accessSpecId);
             return true;
         }
     }
@@ -198,7 +238,10 @@ internal sealed class LlrpResourceRegistry
     {
         lock (_gate)
         {
-            return accessSpecId == 0 ? ClearAccessSpecs() : _accessSpecs.Remove(accessSpecId);
+            if (accessSpecId == 0) { return ClearAccessSpecs(); }
+            if (!_accessSpecs.Remove(accessSpecId, out var spec)) { return false; }
+            _roSpecRuntime[spec.ROSpecID].PendingAccessIds.Remove(accessSpecId);
+            return true;
         }
     }
 
@@ -646,6 +689,7 @@ internal sealed class LlrpResourceRegistry
 
     private bool ClearAccessSpecs()
     {
+        foreach (var runtime in _roSpecRuntime.Values) { runtime.PendingAccessIds.Clear(); }
         _accessSpecs.Clear();
         return true;
     }
@@ -810,6 +854,7 @@ internal sealed class LlrpResourceRegistry
 
     private sealed class RoSpecRuntime
     {
+        public HashSet<uint> PendingAccessIds { get; } = [];
         public DateTimeOffset? EnabledAtUtc { get; set; }
         public DateTimeOffset? StartedAtUtc { get; set; }
         public DateTimeOffset? NextPeriodicStartAtUtc { get; set; }
@@ -870,8 +915,6 @@ internal sealed class LlrpDeviceServerState
     public bool TryGetAccessSpec(uint accessSpecId, out V101Parameters.AccessSpec? accessSpec) => Resources.TryGetAccessSpec(accessSpecId, out accessSpec);
     public IReadOnlyList<V101Parameters.AccessSpec> GetAccessSpecs() => Resources.GetAccessSpecs();
     public IReadOnlyList<uint> GetAccessSpecIds() => Resources.GetAccessSpecIds();
-    public bool TryUpdateAccessSpec(uint accessSpecId, Func<V101Parameters.AccessSpec, V101Parameters.AccessSpec> update) =>
-        Resources.TryUpdateAccessSpec(accessSpecId, update);
     public bool TryDeleteAccessSpec(uint accessSpecId) => Resources.TryDeleteAccessSpec(accessSpecId);
     public IReadOnlyList<V101Parameters.AntennaConfiguration> GetAntennaConfigurations() => Resources.GetAntennaConfigurations();
     public IReadOnlyList<V101Parameters.GPOWriteData> GetGpoWriteData() => Resources.GetGpoWriteData();
