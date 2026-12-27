@@ -973,6 +973,9 @@ public sealed class LlrpReader : IAsyncDisposable
                     ConnectionId);
                 await StopPumpAsync().ConfigureAwait(false);
                 await _session.DisconnectAsync(cancellationToken).ConfigureAwait(false);
+                // Negotiation can already have published unsolicited traffic to Reader queues.
+                // Both gates are held and the failed pump is now quiescent.
+                ResetConnectionResourceState();
                 await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken).ConfigureAwait(false);
                 ThrowIfDisposed();
             }

@@ -12,6 +12,74 @@ namespace LlrpSdk.Tests;
 public sealed class LlrpReaderLifecycleTests
 {
     [Fact]
+    public async Task NegotiationRetry_DiscardsFailedAttemptMessagesAndQueuedObservers()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var transport = new ScriptedLlrpTransport();
+        await using var reader = CreateReader(transport);
+        await reader.ConnectAsync(timeout.Token);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tagEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var eventEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tagDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var eventDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int tagCount = 0, eventCount = 0;
+        void OldTag(object? sender, TagReportEventArgs e)
+        {
+            Interlocked.Increment(ref tagCount);
+            tagEntered.TrySetResult();
+            release.Task.Wait(timeout.Token);
+        }
+        void OldEvent(object? sender, EventArgs e)
+        {
+            Interlocked.Increment(ref eventCount);
+            eventEntered.TrySetResult();
+            release.Task.Wait(timeout.Token);
+        }
+        reader.TagsReported += OldTag;
+        reader.KeepaliveReceived += OldEvent;
+        void EnqueuePair(uint id)
+        {
+            var tag = new V101Parameters.TagReportData(new V101Parameters.EPC_96(new byte[12]),
+                null, null, null, null, null, null, null, null, null, null, null, [], null, [], []);
+            transport.EnqueueFrame(reader.Registry.EncodeMessage(LlrpProtocolVersion.Version101,
+                new V101Messages.RO_ACCESS_REPORT(id, [tag], [], [])));
+            transport.EnqueueFrame(LlrpTestFrames.EmptyMessage(V101Messages.KEEPALIVE.MessageType, id + 1));
+        }
+        transport.SupportedVersionResponseFactory = id => transport.ConnectCallCount == 2
+            ? null : LlrpTestFrames.UnsupportedVersionResponse(id);
+        try
+        {
+            var reconnect = reader.ReconnectAsync(timeout.Token);
+            await transport.ReadSentFrameAsync(V11Messages.GET_SUPPORTED_VERSION.MessageType, timeout.Token);
+            await transport.ReadSentFrameAsync(V11Messages.GET_SUPPORTED_VERSION.MessageType, timeout.Token);
+            EnqueuePair(901);
+            await Task.WhenAll(tagEntered.Task, eventEntered.Task).WaitAsync(timeout.Token);
+            EnqueuePair(903);
+            await transport.ReadSentFrameAsync(V101Messages.KEEPALIVE_ACK.MessageType, timeout.Token);
+            await transport.ReadSentFrameAsync(V101Messages.KEEPALIVE_ACK.MessageType, timeout.Token);
+            transport.EnqueueFailure(new EndOfStreamException("Negotiation interrupted"));
+            await reconnect;
+            Assert.Equal(3, transport.ConnectCallCount);
+            reader.TagsReported += (_, _) => tagDone.TrySetResult();
+            reader.KeepaliveReceived += (_, _) => eventDone.TrySetResult();
+            reader.TagsReported -= OldTag;
+            reader.KeepaliveReceived -= OldEvent;
+            EnqueuePair(905);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+        await Task.WhenAll(tagDone.Task, eventDone.Task).WaitAsync(timeout.Token);
+        await using var messages = reader.ReadMessagesAsync(timeout.Token).GetAsyncEnumerator();
+        Assert.True(await messages.MoveNextAsync());
+        Assert.Equal(905u, messages.Current.MessageId);
+        Assert.Equal(1, tagCount);
+        Assert.Equal(1, eventCount);
+    }
+
+    [Fact]
     public async Task ConcurrentConnectAndDisconnect_AreIdempotentAndPublishState()
     {
         var transport = new ScriptedLlrpTransport();
