@@ -1,12 +1,13 @@
 # 当前状态 / Current status
 
-> V3.0.0 正式维护阶段，基线：2026-12-16。本文只描述当前能力、验收范围和明确限制；未来工作见 [roadmap](roadmap.md)，开发过程见 [历史状态归档](archive/v3-development/status-history.md)。精确 API 签名以 [公共声明索引](guides/v3-public-api-reference.md) 为准。
+> V3 维护阶段；3.0.0 是 2026-12-16 已发布基线，本源码面向 3.0.1 维护补丁。本文只描述当前能力、验收范围和明确限制；未来工作见 [roadmap](roadmap.md)，开发过程见 [历史状态归档](archive/v3-development/status-history.md)。精确 API 签名以 [公共声明索引](guides/v3-public-api-reference.md) 为准。
 
 ## V3 release status
 
-- 正式版本：`3.0.0`，Tag `v3.0.0` 指向 `a801a60`；`master` 为 V3 维护主线。预览版 `3.0.0-preview.1`（`0aebe05`）和 V2 为历史发布。
+- 已发布基线（3.0.1 准备时）：`3.0.0`，Tag `v3.0.0` 指向 `a801a60`；`master` 为 V3 维护主线。预览版 `3.0.0-preview.1`（`0aebe05`）和 V2 为历史发布。
 - 四个公开 NuGet：`LlrpSdk`、`LlrpSdk.Extensions.Impinj`、`LlrpSdk.Extensions.Zebra`、`LlrpDevice.Virtual.Hosting`；应用目标为 .NET 10，配套包使用相同版本。
-- [正式发布说明](releases/v3.0.0.md) · [发布清单](releases/v3.0.0-checklist.md) · [全部历史版本](releases/README.md) · [GitHub Release](https://github.com/newton5555/LLRPCSharp/releases/tag/v3.0.0)。
+- [3.0.1 发布与升级说明](releases/v3.0.1.md)：以 P1 修复为范围，1.1/2.0 仍仅虚拟验收；R420 长压异常未解决，不宣称长压通过。最终洁净提交、远端 CI 与公开资源以实际发布结果为准。
+- [3.0.0 正式发布说明](releases/v3.0.0.md) · [发布清单](releases/v3.0.0-checklist.md) · [全部历史版本](releases/README.md) · [GitHub Release](https://github.com/newton5555/LLRPCSharp/releases/tag/v3.0.0)。
 
 ## 产品与平台
 

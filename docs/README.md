@@ -52,6 +52,7 @@ Start with the [V3 quick start](../README.md#quick-start) or the [compatibility 
 
 ## Releases
 
+- [v3.0.1 release and upgrade notes](releases/v3.0.1.md)
 - [v3.0.0 release notes](releases/v3.0.0.md) and [stable release checklist](releases/v3.0.0-checklist.md)
 - [v3.0.0-preview.1 Release Notes](releases/v3.0.0-preview.1.md)
 - [v2.0.6 Release Notes](releases/v2.0.6.md)

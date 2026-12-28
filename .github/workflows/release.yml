@@ -182,6 +182,19 @@ jobs:
           (cd "./artifacts/cli-${rid}" && zip -r "../LlrpCli-${{ steps.release.outputs.tag }}-${rid}.zip" .)
         done
 
+    - name: Test extracted CLI archive on native Linux
+      shell: bash
+      env:
+        RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        VERSION: ${{ steps.release.outputs.version }}
+      run: |
+        set -euo pipefail
+        extract="$(mktemp -d)"
+        unzip -q "./artifacts/LlrpCli-$RELEASE_TAG-linux-x64.zip" -d "$extract"
+        test -x "$extract/LlrpCli"
+        test "$("$extract/LlrpCli" --version)" = "$VERSION"
+        "$extract/LlrpCli" --help
+
     - name: Download native-tested macOS archives
       uses: actions/download-artifact@v4
       with:

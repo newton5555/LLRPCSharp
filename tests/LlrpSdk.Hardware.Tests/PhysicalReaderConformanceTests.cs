@@ -62,12 +62,10 @@ public sealed class PhysicalReaderConformanceTests
         ReaderSettingsDefaults defaults = await reader.GetDefaultSettingsAsync();
         Assert.NotNull(defaults.Settings);
 
-        ReaderSettings settings = defaults.Settings.Edit(b => b
-            .Inventory(inv => inv
-                .Antennas(readerInfo.Antennas.ToArray())
-                .ReportEveryTag()));
-
-        await reader.ApplySettingsAsync(settings);
+        InventorySettings inventory = InventorySettings.Create(inv => inv
+            .Antennas(readerInfo.Antennas.ToArray())
+            .ReportEveryTag());
+        await reader.PrepareInventoryAsync(inventory);
 
         // 2. Start inventory and sample tag reports for 3 seconds
         await using InventorySession session = await reader.StartPreparedInventoryAsync();
@@ -91,8 +89,11 @@ public sealed class PhysicalReaderConformanceTests
         {
             // Expected timeout when sampling
         }
-
-        await session.StopAsync();
-        await reader.ClearInventorySettingsAsync(); // Clean up even on failure so tests never poison the shared device.
+        finally
+        {
+            await session.StopAsync();
+            await reader.ClearInventorySettingsAsync();
+        }
+        Assert.NotEmpty(reports);
     }
 }

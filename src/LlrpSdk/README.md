@@ -5,7 +5,7 @@ running the normal reader workflow. It hides versioned LLRP messages and
 resource lifecycles behind `LlrpReader`, `ReaderSettings`, and
 `InventorySession`.
 
-Install the released .NET 10 SDK with `dotnet add package LlrpSdk --version 3.0.0`. Keep optional vendor packages at the same version. See the [V3 documentation](https://yankai0227.me/LLRPCSharp/) and [release scope](https://github.com/newton5555/LLRPCSharp/blob/v3.0.0/docs/guides/compatibility.md).
+Install this version of the .NET 10 SDK with `dotnet add package LlrpSdk --version 3.0.1` once the package is published. Keep all LLRPCSharp packages used by the application at the same version. See the [V3 documentation](https://yankai0227.me/LLRPCSharp/), [3.0.1 release and upgrade notes](https://github.com/newton5555/LLRPCSharp/blob/v3.0.1/docs/releases/v3.0.1.md) and [compatibility](https://github.com/newton5555/LLRPCSharp/blob/v3.0.1/docs/guides/compatibility.md).
 
 ## What It Provides
 

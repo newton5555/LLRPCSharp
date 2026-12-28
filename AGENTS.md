@@ -5,7 +5,7 @@ First stop for coding agents working in this repository. Keep this file short an
 ## Project Facts
 
 - **Product**: modern .NET 10 LLRP RFID SDK (`LlrpSdk`), protocol stack (`LlrpNet`), CLIs (`llrp` Rust TUI / `LlrpCli`), and deterministic virtual reader (`LlrpDevice.*`).
-- **Main solution**: `LLRPCSharp.slnx` (`master` is the V3.0.0 maintenance line).
+- **Main solution**: `LLRPCSharp.slnx` (`master` is the V3 maintenance line).
 - **Source of truth**: `docs/status.md` (current capabilities & limits), `docs/roadmap.md` (maintenance priorities), `docs/architecture/overview.md` (layer boundaries), `definitions/README.md` (protocol codegen).
 
 ## Reading Order & V3 Maintenance Rules

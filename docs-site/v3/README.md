@@ -30,4 +30,4 @@ python -m http.server 8765 --directory docs-site
 
 ## 发布注意
 
-当前 `index.html` 使用 `3.0.0` 稳定包和下载链接： `dotnet add package LlrpSdk --version 3.0.0`、`blob/master/...` 最新维护指南链接与 `releases/tag/v3.0.0` / `LlrpTui-v3.0.0-win-x64.zip` 下载链接。`v3.0.0` 已发布；本子树随 `docs-site/` 在 `master` 上自动部署到 `https://yankai0227.me/LLRPCSharp/v3/`，并保留 `docs-site/v2/` 的 V2 历史页面。已发布的 tag 和文档 ZIP 不修改。
+此 `index.html` 是 3.0.1 发布快照，安装示例、NuGet 与版本化资源链接均面向 3.0.1，并保留 3.0.0 已发布基线入口。在 3.0.1 公开资源及版本已验证可用前，不合入 `master` 部署新入口；该分支会随 `docs-site/` 自动部署到 `https://yankai0227.me/LLRPCSharp/v3/`，并保留 `docs-site/v2/` 的 V2 历史页面。已发布的 tag 和文档 ZIP 不修改。

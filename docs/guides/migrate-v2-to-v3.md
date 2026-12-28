@@ -4,7 +4,7 @@ V3.0.0 is a breaking architecture revision targeting .NET 10. Keep existing V2 a
 
 ## Upgrade checklist
 
-1. Update the application to .NET 10. Upgrade all LLRPCSharp packages together to 3.0.0; do not mix V2 and V3 packages.
+1. Update the application to .NET 10. Upgrade all LLRPCSharp packages together to the same V3 version. This snapshot targets 3.0.1; use it once published, or the preceding 3.0.0 release before that. Do not mix V2 and V3 or differing V3 package versions.
 2. Rebuild against the [public API guide](v3-public-api.md) and [declaration index](v3-public-api-reference.md). Review build errors rather than assuming a drop-in API replacement.
 3. Separate device configuration from inventory intent and observed resource state. Use `QueryConfigurationAsync` and `ApplyConfigurationAsync` for independent configuration.
 4. Review resource ownership and takeover. `PreserveForeign` is the default; a resource ID alone does not establish ownership. Inspect conflicts before authorizing changes.
@@ -15,4 +15,4 @@ V3.0.0 is a breaking architecture revision targeting .NET 10. Keep existing V2 a
 
 ## Tools
 
-The new [Rust Reader Console](reader-console.md) is Windows x64 only in 3.0.0. The separate [C# CLI](csharp-cli.md) retains its multi-platform archives. The [WinForms sample](../../samples/LlrpSdk.Demo.WinForms/README.md) is a source example. For the exact release scope see [release notes](../releases/v3.0.0.md) and [compatibility](compatibility.md).
+The [Rust Reader Console](reader-console.md) remains Windows x64 only for 3.0.1. The separate [C# CLI](csharp-cli.md) retains its multi-platform archives. The [WinForms sample](../../samples/LlrpSdk.Demo.WinForms/README.md) is a source example. For an existing V3 application, use the [3.0.0 → 3.0.1 patch upgrade notes](../releases/v3.0.1.md#upgrade-from-300). For exact release scope see [3.0.1 release notes](../releases/v3.0.1.md) and [compatibility](compatibility.md).

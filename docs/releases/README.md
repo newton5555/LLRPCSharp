@@ -1,7 +1,8 @@
 # Release history
 
-Current stable: [V3.0.0](v3.0.0.md). The [release checklist](v3.0.0-checklist.md) records its acceptance scope. Older notes below describe their own versions, not the current SDK API. Published binaries and original release assets are available from [GitHub Releases](https://github.com/newton5555/LLRPCSharp/releases).
+This source targets [V3.0.1](v3.0.1.md). At preparation, the published stable version was [V3.0.0](v3.0.0.md); check GitHub Releases for publication status. The [release checklist](v3.0.0-checklist.md) records its acceptance scope. Older notes below describe their own versions, not the current SDK API. Published binaries and original release assets are available from [GitHub Releases](https://github.com/newton5555/LLRPCSharp/releases).
 
+- [v3.0.1 release and upgrade notes](v3.0.1.md)
 - [v3.0.0](v3.0.0.md)
 - [v3.0.0-preview.1](v3.0.0-preview.1.md)
 - [v2.0.6](v2.0.6.md)

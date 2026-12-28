@@ -121,7 +121,7 @@
             <div class="w-full sm:w-auto rounded-xl bg-black/55 border border-white/15 p-1.5 pl-4 flex items-center justify-between gap-3 backdrop-blur-sm">
               <div class="flex items-center gap-2 overflow-x-auto">
                 <span class="text-rfGreen font-mono text-xs select-none">$</span>
-                <code id="installCmd" class="text-xs sm:text-[13px] font-mono text-slate-100 whitespace-nowrap">dotnet add package LlrpSdk --version 3.0.0</code>
+                <code id="installCmd" class="text-xs sm:text-[13px] font-mono text-slate-100 whitespace-nowrap">dotnet add package LlrpSdk --version 3.0.1</code>
               </div>
               <button id="copyInstallBtn" type="button" class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors">
                 <svg class="copy-ico w-3.5 h-3.5 text-slate-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
@@ -191,7 +191,7 @@
           <div class="qs-card">
             <div class="qs-num">01 · <span data-i18n="qs.s1">安装 SDK</span></div>
             <div class="qs-code">
-              <span>dotnet add package LlrpSdk --version 3.0.0</span>
+              <span>dotnet add package LlrpSdk --version 3.0.1</span>
               <button id="copyQuickInstallBtn" type="button" class="qs-copy" data-i18n="common.copy">复制</button>
             </div>
             <p data-i18n="qs.p1">.NET 10 项目直接引用，没有额外原生依赖。</p>
@@ -392,11 +392,11 @@ Reads=1    FirstSeen=04:36:12 UTC</div>
             </div>
 
             <div class="mt-8 pt-6 border-t border-[#ecece7] flex flex-wrap gap-2.5 text-xs sm:text-sm font-semibold">
-              <a href="https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.0/LlrpTui-v3.0.0-win-x64.zip" target="_blank" rel="noopener" class="group inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-ink text-white hover:bg-slate-800 transition-colors">
+              <a href="https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.1/LlrpTui-v3.0.1-win-x64.zip" target="_blank" rel="noopener" class="group inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-ink text-white hover:bg-slate-800 transition-colors">
                 <svg class="w-4 h-4 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 <span data-i18n="cli.btnDl">下载 Windows x64 ZIP</span>
               </a>
-              <a href="https://github.com/newton5555/LLRPCSharp/blob/master/docs/guides/reader-console.md" target="_blank" rel="noopener" class="group inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#f4f4f1] hover:bg-[#eaeae4] text-ink transition-colors">
+              <a href="https://github.com/newton5555/LLRPCSharp/blob/v3.0.1/docs/guides/reader-console.md" target="_blank" rel="noopener" class="group inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#f4f4f1] hover:bg-[#eaeae4] text-ink transition-colors">
                 <span data-i18n="cli.btnGuide">CLI 使用手册</span>
                 <svg class="ext-arrow w-3.5 h-3.5 text-inkSoft group-hover:text-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
               </a>
@@ -457,7 +457,7 @@ Reads=1    FirstSeen=04:36:12 UTC</div>
               <li data-i18n="compat.m3">多出 1.1 / 2.0、托管式高层 SDK、Rust 现场终端与虚拟读写器</li>
               <li data-i18n="compat.m4">MIT 许可，.NET 10；SDK、CLI 与虚拟设备同仓开源</li>
             </ul>
-            <div class="compat-note" data-i18n="compat.note">V3.0.0 已正式发布。真机证据仅适用于记录中的型号、固件与操作；1.1 / 2.0 仅通过虚拟互操作验收。</div>
+            <div class="compat-note" data-i18n="compat.note">此快照面向 V3.0.1。真机证据仅适用于记录中的型号、固件及操作；R420 长压异常未解决；1.1 / 2.0 仅经虚拟互操作验收。</div>
           </div>
         </div>
       </div>
@@ -502,7 +502,7 @@ Reads=1    FirstSeen=04:36:12 UTC</div>
             </div>
           </a>
 
-          <a href="https://github.com/newton5555/LLRPCSharp/blob/master/docs/guides/reader-console.md" target="_blank" rel="noopener" class="bento-card group rounded-2xl p-6 flex flex-col justify-between gap-4">
+          <a href="https://github.com/newton5555/LLRPCSharp/blob/v3.0.1/docs/guides/reader-console.md" target="_blank" rel="noopener" class="bento-card group rounded-2xl p-6 flex flex-col justify-between gap-4">
             <div class="flex items-center justify-between">
               <div class="w-9 h-9 rounded-xl bg-[#f4f4f1] border border-[#e4e4de] text-ink flex items-center justify-center">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
@@ -567,15 +567,15 @@ Reads=1    FirstSeen=04:36:12 UTC</div>
     <section id="downloads" class="land-section scroll-mt-16">
       <div class="max-w-6xl mx-auto px-4 sm:px-6">
         <div class="land-head">
-          <div class="land-kicker">3.0.0 · STABLE</div>
+          <div class="land-kicker">3.0.1 · RELEASE SNAPSHOT</div>
           <h2 class="land-title" data-i18n="download.title">下载与版本</h2>
-          <p class="land-desc" data-i18n="download.desc">同版本安装 SDK 与可选扩展；Rust TUI 与 C# CLI 是不同的发行物。</p>
+          <p class="land-desc" data-i18n="download.desc">3.0.1 资源可用后，以同版本升级 SDK 与扩展；TUI 与 C# CLI 须各自整目录替换。发布前请继续使用 3.0.0。</p>
         </div>
         <div class="compat-grid">
-          <div class="compat-card"><h3 class="compat-h" data-i18n="download.sdk">NuGet 包 · 3.0.0</h3><div class="download-links"><a href="https://www.nuget.org/packages/LlrpSdk/3.0.0">LlrpSdk</a><br><a href="https://www.nuget.org/packages/LlrpSdk.Extensions.Impinj/3.0.0">LlrpSdk.Extensions.Impinj</a><br><a href="https://www.nuget.org/packages/LlrpSdk.Extensions.Zebra/3.0.0">LlrpSdk.Extensions.Zebra</a><br><a href="https://www.nuget.org/packages/LlrpDevice.Virtual.Hosting/3.0.0">LlrpDevice.Virtual.Hosting</a></div></div>
-          <div class="compat-card"><h3 class="compat-h" data-i18n="download.tui">Rust Reader Console · Windows x64</h3><div class="download-links"><a href="https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.0/LlrpTui-v3.0.0-win-x64.zip">Windows x64 ZIP</a><br><a href="https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.0/LlrpTui-v3.0.0-win-x64.zip.sha256" data-i18n="download.sha">SHA-256 校验</a></div></div>
-          <div class="compat-card"><h3 class="compat-h" data-i18n="download.csharp">C# CLI · 多平台</h3><div class="download-links"><a href="https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.0/LlrpCli-v3.0.0-win-x64.zip">Windows x64 ZIP</a><br><a href="https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.0/LlrpCli-v3.0.0-linux-x64.zip">Linux x64 ZIP</a><br><a href="https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.0/LlrpCli-v3.0.0-osx-x64.zip">macOS Intel x64 ZIP</a><br><a href="https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.0/LlrpCli-v3.0.0-osx-arm64.zip">macOS ARM64 ZIP</a><br><a href="https://github.com/newton5555/LLRPCSharp/blob/master/docs/guides/csharp-cli.md" data-i18n="download.csGuide">C# CLI 指南</a></div></div>
-          <div class="compat-card"><h3 class="compat-h" data-i18n="download.resources">文档与迁移</h3><div class="download-links"><a href="https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.0/LLRPCSharp-Docs-v3.0.0.zip" data-i18n="download.docs">文档 ZIP</a><br><a href="https://github.com/newton5555/LLRPCSharp/blob/master/docs/releases/v3.0.0.md" data-i18n="download.notes">正式发布说明</a><br><a href="https://github.com/newton5555/LLRPCSharp/blob/master/docs/guides/migrate-v2-to-v3.md" data-i18n="download.migrate">V2 → V3 迁移指南</a><br><a href="../v2/" data-i18n="download.v2">V2 历史文档</a><br><a href="https://github.com/newton5555/LLRPCSharp/tree/master/samples" data-i18n="download.demo">WinForms / Console 源码示例</a><br><a href="https://github.com/newton5555/LLRPCSharp/releases/tag/v3.0.0" data-i18n="download.all">全部发布资源</a></div></div>
+          <div class="compat-card"><h3 class="compat-h" data-i18n="download.sdk">NuGet 包 · 3.0.1</h3><div class="download-links"><a href="https://www.nuget.org/packages/LlrpSdk/3.0.1">LlrpSdk</a><br><a href="https://www.nuget.org/packages/LlrpSdk.Extensions.Impinj/3.0.1">LlrpSdk.Extensions.Impinj</a><br><a href="https://www.nuget.org/packages/LlrpSdk.Extensions.Zebra/3.0.1">LlrpSdk.Extensions.Zebra</a><br><a href="https://www.nuget.org/packages/LlrpDevice.Virtual.Hosting/3.0.1">LlrpDevice.Virtual.Hosting</a></div></div>
+          <div class="compat-card"><h3 class="compat-h" data-i18n="download.tui">Rust Reader Console · Windows x64</h3><div class="download-links"><a href="https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.1/LlrpTui-v3.0.1-win-x64.zip">Windows x64 ZIP</a><br><a href="https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.1/LlrpTui-v3.0.1-win-x64.zip.sha256" data-i18n="download.sha">SHA-256 校验</a></div></div>
+          <div class="compat-card"><h3 class="compat-h" data-i18n="download.csharp">C# CLI · 多平台</h3><div class="download-links"><a href="https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.1/LlrpCli-v3.0.1-win-x64.zip">Windows x64 ZIP</a><br><a href="https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.1/LlrpCli-v3.0.1-linux-x64.zip">Linux x64 ZIP</a><br><a href="https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.1/LlrpCli-v3.0.1-osx-x64.zip">macOS Intel x64 ZIP</a><br><a href="https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.1/LlrpCli-v3.0.1-osx-arm64.zip">macOS ARM64 ZIP</a><br><a href="https://github.com/newton5555/LLRPCSharp/blob/v3.0.1/docs/guides/csharp-cli.md" data-i18n="download.csGuide">C# CLI 指南</a></div></div>
+          <div class="compat-card"><h3 class="compat-h" data-i18n="download.resources">文档与迁移</h3><div class="download-links"><a href="https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.1/LLRPCSharp-Docs-v3.0.1.zip" data-i18n="download.docs">文档 ZIP</a><br><a href="https://github.com/newton5555/LLRPCSharp/blob/v3.0.1/docs/releases/v3.0.1.md" data-i18n="download.notes">发布及升级说明</a><br><a href="https://github.com/newton5555/LLRPCSharp/releases/tag/v3.0.0" data-i18n="download.previous">上一版本 3.0.0</a><br><a href="https://github.com/newton5555/LLRPCSharp/blob/v3.0.1/docs/guides/migrate-v2-to-v3.md" data-i18n="download.migrate">V2 → V3 迁移指南</a><br><a href="../v2/" data-i18n="download.v2">V2 历史文档</a><br><a href="https://github.com/newton5555/LLRPCSharp/tree/master/samples" data-i18n="download.demo">WinForms / Console 源码示例</a><br><a href="https://github.com/newton5555/LLRPCSharp/releases/tag/v3.0.1" data-i18n="download.all">全部发布资源</a></div></div>
         </div>
       </div>
     </section>
@@ -591,7 +591,7 @@ Reads=1    FirstSeen=04:36:12 UTC</div>
           <details class="faq-item"><summary data-i18n="faq.q1">没有硬件能先试吗？</summary><p data-i18n="faq.a1">能。运行 <code>.\llrp.exe --sim</code> 打开内置模拟读写器，用 F2 Dashboard 看盘点、<code>/diagnostics</code> 看帧解码；SDK 测试可直接用虚拟读写器 LlrpDevice.Virtual.Hosting。</p></details>
           <details class="faq-item"><summary data-i18n="faq.q2">支持哪些读写器和协议版本？</summary><p data-i18n="faq.a2">LLRP 1.0.1 / 1.1 / 2.0。1.0.1 在 Impinj R420 与 Zebra FX9600 上有只读真机证据；1.1 / 2.0 目前经虚拟端点互操作验证。</p></details>
           <details class="faq-item"><summary data-i18n="faq.q3">和 LTK.NET 是什么关系？</summary><p data-i18n="faq.a3">LLRPCSharp 提供现代 .NET 替代方案：1.0.1 协议定义及 Impinj 10.58 扩展生成覆盖，并提供事务、事件、扩展钩子与高层 SDK。它不是 LTK.NET 二进制或源码兼容替换；需重新编译、适配 API 并验证设备行为。</p></details>
-          <details class="faq-item"><summary data-i18n="faq.q4">能做哪些标签操作？</summary><p data-i18n="faq.a4">实现标准 C1G2 读、写、锁、灭活、块擦除及操作序列；具体操作取决于标签与读写器。一般真机写入、锁等不在 V3.0.0 已验收范围内。对有副作用的操作先确认目标和读回结果，不盲目重试。</p></details>
+          <details class="faq-item"><summary data-i18n="faq.q4">能做哪些标签操作？</summary><p data-i18n="faq.a4">实现标准 C1G2 读、写、锁、灭活、块擦除及操作序列；具体操作取决于标签与读写器。一般真机写入、锁等不在 3.0.1 补丁真机验收范围内。对有副作用的操作先确认目标和读回结果，不盲目重试。</p></details>
           <details class="faq-item"><summary data-i18n="faq.q5">许可证是什么？</summary><p data-i18n="faq.a5">MIT。SDK、CLI 与虚拟设备同仓开源。</p></details>
         </div>
       </div>
@@ -602,15 +602,15 @@ Reads=1    FirstSeen=04:36:12 UTC</div>
   <footer class="bg-chassis text-slate-400 py-8 border-t border-white/[0.07]">
     <div class="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
       <div class="flex flex-wrap items-center gap-5">
-        <span class="font-display font-bold text-white">LLRPCSharp · 3.0.0</span>
+        <span class="font-display font-bold text-white">LLRPCSharp · 3.0.1</span>
         <a href="../v2/" data-i18n="download.v2" class="hover:text-white">V2 历史文档</a>
         <a href="../privacy.html" data-i18n="footer.privacy" class="hover:text-white">隐私政策</a>
-        <a href="https://github.com/newton5555/LLRPCSharp/tree/v3.0.0/docs" class="hover:text-white" data-i18n="footer.snapshot">3.0.0 原始文档快照</a>
+        <a href="https://github.com/newton5555/LLRPCSharp/tree/v3.0.1/docs" class="hover:text-white" data-i18n="footer.snapshot">3.0.1 文档快照</a>
         <a href="https://github.com/newton5555/LLRPCSharp/blob/master/docs/README.md" target="_blank" rel="noopener" class="group inline-flex items-center gap-1 hover:text-white transition-colors">
           <span data-i18n="footer.docs">文档源码</span>
           <svg class="ext-arrow w-3 h-3 text-slate-500 group-hover:text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
         </a>
-        <a href="https://github.com/newton5555/LLRPCSharp/releases/tag/v3.0.0" target="_blank" rel="noopener" class="group inline-flex items-center gap-1 hover:text-white transition-colors">
+        <a href="https://github.com/newton5555/LLRPCSharp/releases/tag/v3.0.1" target="_blank" rel="noopener" class="group inline-flex items-center gap-1 hover:text-white transition-colors">
           <span data-i18n="footer.releases">发布页</span>
           <svg class="ext-arrow w-3 h-3 text-slate-500 group-hover:text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
         </a>

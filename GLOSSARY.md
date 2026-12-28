@@ -31,7 +31,7 @@
 
 ## CLIs & Interactive Console
 
-- **Reader Console (`llrp`)**: The Rust-based interactive terminal client (`src/LlrpCli.Tui/`) paired with its private self-contained .NET NDJSON IPC Host (`src/LlrpCli.Host/`); V3.0.0 ships Windows x64 only.
+- **Reader Console (`llrp`)**: The Rust-based interactive terminal client (`src/LlrpCli.Tui/`) paired with its private self-contained .NET NDJSON IPC Host (`src/LlrpCli.Host/`); V3.0.x targets Windows x64 only.
 - **C# CLI (`LlrpCli`)**: The separate cross-platform .NET command-line client (`src/LlrpCli/`) for scripted online operations and offline protocol inspection/encoding.
 - **Interactive session**: One user's terminal interaction lifecycle with at most one active Reader connection; distinct from the underlying connection lifetime.
 - **One-shot command**: A non-interactive CLI invocation executing a single explicit operation and exiting (for scripts and automation).

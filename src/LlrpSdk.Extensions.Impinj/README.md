@@ -11,7 +11,7 @@ The generated wire-level messages, parameters, and codecs are kept in the
 independent `LlrpNet.Protocol.Impinj` project. This package contains the
 application-facing mapping and extension lifecycle.
 
-Install with `dotnet add package LlrpSdk.Extensions.Impinj --version 3.0.0` alongside the same version of `LlrpSdk` on .NET 10. The R420 has recorded V3 hardware evidence; other model names are not certification claims. See the [compatibility guide](https://github.com/newton5555/LLRPCSharp/blob/v3.0.0/docs/guides/compatibility.md).
+Install with `dotnet add package LlrpSdk.Extensions.Impinj --version 3.0.1` once published, alongside the same version of `LlrpSdk` and any other LLRPCSharp packages on .NET 10. The R420 has recorded, scoped V3 hardware evidence; other model names are not certification claims. See the [3.0.1 release and upgrade notes](https://github.com/newton5555/LLRPCSharp/blob/v3.0.1/docs/releases/v3.0.1.md) and [compatibility guide](https://github.com/newton5555/LLRPCSharp/blob/v3.0.1/docs/guides/compatibility.md).
 
 ## Quick Start
 

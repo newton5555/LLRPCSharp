@@ -4,16 +4,16 @@ The C# command-line client is a separate executable from the Rust [Reader Consol
 
 ## Downloads
 
-The [V3.0.0 release](https://github.com/newton5555/LLRPCSharp/releases/tag/v3.0.0) provides self-contained client archives:
+The following self-contained client archives target the [V3.0.1 release](https://github.com/newton5555/LLRPCSharp/releases/tag/v3.0.1). Use them once published; the [V3.0.0 release](https://github.com/newton5555/LLRPCSharp/releases/tag/v3.0.0) remains the preceding published baseline:
 
 | Platform | Archive |
 |---|---|
-| Windows x64 | [ZIP](https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.0/LlrpCli-v3.0.0-win-x64.zip) |
-| Linux x64 | [ZIP](https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.0/LlrpCli-v3.0.0-linux-x64.zip) |
-| macOS Intel x64 | [ZIP](https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.0/LlrpCli-v3.0.0-osx-x64.zip) |
-| macOS ARM64 | [ZIP](https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.0/LlrpCli-v3.0.0-osx-arm64.zip) |
+| Windows x64 | [ZIP](https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.1/LlrpCli-v3.0.1-win-x64.zip) |
+| Linux x64 | [ZIP](https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.1/LlrpCli-v3.0.1-linux-x64.zip) |
+| macOS Intel x64 | [ZIP](https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.1/LlrpCli-v3.0.1-osx-x64.zip) |
+| macOS ARM64 | [ZIP](https://github.com/newton5555/LLRPCSharp/releases/download/v3.0.1/LlrpCli-v3.0.1-osx-arm64.zip) |
 
-Extract the entire archive and retain its runtime files. From the extracted directory, inspect the version and command help before running operations.
+Extract the entire archive to a new directory and retain its runtime files without mixing versions. Keep the old directory for rollback. From the extracted directory, inspect the version (expected `3.0.1` for the new archive) and command help before running operations. See the [patch upgrade notes](../releases/v3.0.1.md#upgrade-from-300).
 
 ```powershell
 .\LlrpCli.exe --version

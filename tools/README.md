@@ -1,6 +1,6 @@
 # Developer Tools & Utility Scripts
 
-V3.0.0 维护基线。完整验收顺序见 [测试指南](../tests/README.md)。
+V3.0.x 维护基线；当前源码面向 3.0.1。完整验收顺序见 [测试指南](../tests/README.md)。
 
 本目录包含 `LLRPCSharp` 仓库的开发辅助工具、自动化脚本与测试验证小工具。
 

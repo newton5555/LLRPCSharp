@@ -1,6 +1,6 @@
 # V3 compatibility
 
-This page separates implemented software paths, physical evidence and downloadable artifacts. A passing virtual reader test is not device or firmware certification.
+This page separates implemented software paths, physical evidence and downloadable artifacts. A passing virtual reader test is not device or firmware certification. For the bounded 3.0.1 maintenance-patch evidence and the unresolved R420 sustained-load incident, see the [3.0.1 qualification and upgrade notes](../releases/v3.0.1.md). The 3.0.0 historical checks below retain their original scope.
 
 | Area | Verified scope or current limit |
 |---|---|

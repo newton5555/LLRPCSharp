@@ -6,13 +6,13 @@
 ![LLRP](https://img.shields.io/badge/LLRP-1.0.1%20%7C%201.1%20%7C%202.0-2563eb?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)
 
-[V3 Docs Site](https://yankai0227.me/LLRPCSharp/) · [Documentation Index](docs/README.md) · [v3.0.0 Release Notes](docs/releases/v3.0.0.md) · [V2 Archive](https://yankai0227.me/LLRPCSharp/v2/)
+[V3 Docs Site](https://yankai0227.me/LLRPCSharp/) · [Documentation Index](docs/README.md) · [v3.0.1 Release Notes](docs/releases/v3.0.1.md) · [V2 Archive](https://yankai0227.me/LLRPCSharp/v2/)
 
 **Modern .NET 10 RFID / LLRP SDK, protocol stack, interactive CLIs, and deterministic virtual reader.**
 
 LLRPCSharp replaces legacy LLRP libraries with an async, strongly typed .NET 10 toolkit. Control physical readers through the version-neutral **LlrpSdk**, drop down to raw LLRP frames via **LlrpNet**, operate devices from the terminal, or test deterministically in CI against a built-in TCP virtual reader.
 
-> **V3.0.0** is the current stable release on `master` (breaking update from V2). See [Migrating from V2 to V3](docs/guides/migrate-v2-to-v3.md) before upgrading existing apps.
+> This source and its installation examples target **V3.0.1**, a maintenance patch for V3. Use these assets once the [3.0.1 release](https://github.com/newton5555/LLRPCSharp/releases/tag/v3.0.1) is available; until then, [V3.0.0](docs/releases/v3.0.0.md) remains the published baseline. Upgrading from 3.0.0? See the [patch upgrade notes](https://github.com/newton5555/LLRPCSharp/blob/v3.0.1/docs/releases/v3.0.1.md#upgrade-from-300). V2 to V3 is a breaking migration; see [Migrating from V2 to V3](docs/guides/migrate-v2-to-v3.md).
 
 ## Highlights
 
@@ -26,7 +26,7 @@ LLRPCSharp replaces legacy LLRP libraries with an async, strongly typed .NET 10 
 **Requirements:** .NET 10 SDK and a TCP-reachable LLRP reader (default port `5084`), or a local virtual reader.
 
 ```powershell
-dotnet add package LlrpSdk --version 3.0.0
+dotnet add package LlrpSdk --version 3.0.1
 ```
 
 ```csharp
@@ -64,7 +64,7 @@ await reader.ClearInventorySettingsAsync();
 Install the matching extension at the same exact version as `LlrpSdk`:
 
 ```powershell
-dotnet add package LlrpSdk.Extensions.Impinj --version 3.0.0
+dotnet add package LlrpSdk.Extensions.Impinj --version 3.0.1
 ```
 
 ```csharp
@@ -83,10 +83,10 @@ For device configuration, two-stage deploy/start, C1G2 tag memory access, and ex
 
 | Component | Distribution | Use Case |
 |---|---|---|
-| **`LlrpSdk`** | NuGet (`3.0.0`) | Managed reader API for .NET 10 applications |
-| **`LlrpSdk.Extensions.Impinj`** / **`Zebra`** | NuGet (`3.0.0`) | Optional typed vendor settings, inventory options, and report fields |
+| **`LlrpSdk`** | NuGet (`3.0.1`) | Managed reader API for .NET 10 applications |
+| **`LlrpSdk.Extensions.Impinj`** / **`Zebra`** | NuGet (`3.0.1`) | Optional typed vendor settings, inventory options, and report fields |
 | **`LlrpNet.Core`** + **`LlrpNet.Protocol`** | Source / SDK dependency | Async TCP transport, framing, generated protocol types & codecs (LTK.NET replacement) |
-| **`LlrpDevice.Virtual.Hosting`** | NuGet (`3.0.0`) | Host a deterministic TCP virtual reader inside automated tests |
+| **`LlrpDevice.Virtual.Hosting`** | NuGet (`3.0.1`) | Host a deterministic TCP virtual reader inside automated tests |
 | **[Reader Console (`llrp`)](docs/guides/reader-console.md)** | Release ZIP (**Windows x64**) | Interactive Rust TUI with bundled .NET Host, live tags & wire diagnostics |
 | **[C# CLI (`LlrpCli`)](docs/guides/csharp-cli.md)** | Release ZIP (Win / Linux / macOS) | Cross-platform scripted reader operations & offline protocol frame tools |
 | **[Virtual Device CLI](docs/guides/virtual-device-cli.md)** | Source (`LlrpVirtualDevice.Cli`) | Run a standalone virtual LLRP reader process locally |
@@ -100,12 +100,12 @@ dotnet run --project src/LlrpVirtualDevice.Cli/LlrpVirtualDevice.Cli.csproj -- l
 
 ## Protocol & Hardware Support
 
-LLRPCSharp strictly distinguishes **implemented software paths**, **virtual-device tests**, and **physical hardware acceptance**:
+LLRPCSharp strictly distinguishes **implemented software paths**, **virtual-device tests**, and **physical hardware acceptance**. The physical-reader results in the table below are historical results from 3.0.0. The earlier 3.0.1 candidate has bounded read-only hardware evidence; R420 sustained-load qualification did not pass (cause undetermined), and no additional physical tag write or lock verification was performed. See [3.0.1 qualification](docs/releases/v3.0.1.md#qualification-scope).
 
-| Scope | Current Status |
+| Scope | Software support and 3.0.0 hardware baseline |
 |---|---|
 | **LLRP 1.0.1** | Mainline client & virtual path; physically accepted on **Impinj R420 (`6.4.1.240`)** and **Zebra FX9600 (`3.32.37.0`)**. |
-| **LLRP 1.1 / 2.0** | Full generated protocol, SDK adapters, negotiation, CLI & virtual server; **virtual interoperability only** (no V3.0.0 physical certification). |
+| **LLRP 1.1 / 2.0** | Full generated protocol, SDK adapters, negotiation, CLI & virtual server; **virtual interoperability only** (neither 3.0.0 nor 3.0.1 claims physical certification). |
 | **Impinj** | Mainline extension (`UseImpinj()`). R420 verified for capabilities/settings, inventory, extended reports, and non-destructive Tag Access. |
 | **Zebra** | Wire package & SDK extension (`UseZebra()`). FX9600 verified for selected config/phase/attached TID and User word0 write/restore; remaining custom parameters need byte-level validation. |
 | **Seuic** | Standard-protocol device profile/defaults in source (`LlrpSdk.Extensions.Seuic`); no separate NuGet or V3 physical certification. |

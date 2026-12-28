@@ -97,9 +97,14 @@ public sealed class StandardReaderHardwareTests
 
         // Standard generic defaults carry no vendor extensions; antenna set comes from the test configuration.
         ReaderSettingsDefaults defaults = await reader.GetDefaultSettingsAsync();
-        InventorySettings inventory = (defaults.Settings.Inventory ?? new InventorySettings())
-            with
-        { AntennaIds = config.Antennas.ToArray() };
+        InventorySettings template = defaults.Settings.Inventory ?? new InventorySettings();
+        InventorySettings inventory = template with
+        {
+            AntennaIds = config.Antennas.ToArray(),
+            AntennaConfigurations = template.AntennaConfigurations
+                .Where(a => a.AntennaId == 0 || config.Antennas.Contains((ushort)0) || config.Antennas.Contains(a.AntennaId))
+                .ToArray(),
+        };
 
         await using var session = await reader.StartInventoryAsync(inventory);
         var reports = new List<TagReport>();

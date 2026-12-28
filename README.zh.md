@@ -6,13 +6,13 @@
 ![LLRP](https://img.shields.io/badge/LLRP-1.0.1%20%7C%201.1%20%7C%202.0-2563eb?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)
 
-[V3 文档站](https://yankai0227.me/LLRPCSharp/) · [文档总索引](docs/README.md) · [v3.0.0 发布说明](docs/releases/v3.0.0.md) · [V2 归档站](https://yankai0227.me/LLRPCSharp/v2/)
+[V3 文档站](https://yankai0227.me/LLRPCSharp/) · [文档总索引](docs/README.md) · [v3.0.1 发布说明](docs/releases/v3.0.1.md) · [V2 归档站](https://yankai0227.me/LLRPCSharp/v2/)
 
 **面向现代 .NET 10 的 LLRP RFID SDK、底层协议栈、交互式 CLI 与确定性虚拟读写器。**
 
 LLRPCSharp 用全异步、强类型的现代 .NET 10 架构替代传统 LLRP 工具库：业务应用可通过版本中立的 **LlrpSdk** 控制读写器，底层开发可直接经由 **LlrpNet** 收发原始帧，运维与调试可使用内置终端工具，自动化测试与 CI 可直接对接确定性 TCP 虚拟读写器。
 
-> **V3.0.0** 是 `master` 上的当前正式版本，相比 V2 包含破坏性变更。升级现有项目前请参阅 [V2 → V3 迁移指南](docs/guides/migrate-v2-to-v3.md)。
+> 此源码及安装示例面向 **V3.0.1**，即 V3 维护补丁。待 [3.0.1 发布](https://github.com/newton5555/LLRPCSharp/releases/tag/v3.0.1) 资源可用后使用；此前 [V3.0.0](docs/releases/v3.0.0.md) 仍为已发布基线。3.0.0 用户请参阅 [补丁升级说明](https://github.com/newton5555/LLRPCSharp/blob/v3.0.1/docs/releases/v3.0.1.md#upgrade-from-300)。V2 → V3 包含破坏性变更，请参阅 [V2 → V3 迁移指南](docs/guides/migrate-v2-to-v3.md)。
 
 ## 核心特性
 
@@ -26,7 +26,7 @@ LLRPCSharp 用全异步、强类型的现代 .NET 10 架构替代传统 LLRP 工
 **环境要求**：.NET 10 SDK，以及一台 TCP 可达的 LLRP 读写器（默认端口 `5084`）或本地虚拟读写器。
 
 ```powershell
-dotnet add package LlrpSdk --version 3.0.0
+dotnet add package LlrpSdk --version 3.0.1
 ```
 
 ```csharp
@@ -64,7 +64,7 @@ await reader.ClearInventorySettingsAsync();
 安装与核心 `LlrpSdk` 版本完全一致的扩展包：
 
 ```powershell
-dotnet add package LlrpSdk.Extensions.Impinj --version 3.0.0
+dotnet add package LlrpSdk.Extensions.Impinj --version 3.0.1
 ```
 
 ```csharp
@@ -83,10 +83,10 @@ await using LlrpReader reader = LlrpReader
 
 | 组件 | 获取方式 | 适用场景 |
 |---|---|---|
-| **`LlrpSdk`** | NuGet (`3.0.0`) | .NET 10 应用程序托管读写器 SDK |
-| **`LlrpSdk.Extensions.Impinj`** / **`Zebra`** | NuGet (`3.0.0`) | 可选强类型厂商配置、盘点选项与扩展标签字段 |
+| **`LlrpSdk`** | NuGet (`3.0.1`) | .NET 10 应用程序托管读写器 SDK |
+| **`LlrpSdk.Extensions.Impinj`** / **`Zebra`** | NuGet (`3.0.1`) | 可选强类型厂商配置、盘点选项与扩展标签字段 |
 | **`LlrpNet.Core`** + **`LlrpNet.Protocol`** | 源码 / SDK 底层依赖 | 异步 TCP 传输、分帧、生成协议类型与 Codec（LTK.NET 现代替代） |
-| **`LlrpDevice.Virtual.Hosting`** | NuGet (`3.0.0`) | 在自动化测试或 UI 开发中托管确定性 TCP 虚拟读写器 |
+| **`LlrpDevice.Virtual.Hosting`** | NuGet (`3.0.1`) | 在自动化测试或 UI 开发中托管确定性 TCP 虚拟读写器 |
 | **[读写器控制台 (`llrp`)](docs/guides/reader-console.md)** | Release ZIP（**Windows x64**） | Rust TUI（内置 .NET Host），支持实时盘点看板与协议抓包诊断 |
 | **[C# CLI (`LlrpCli`)](docs/guides/csharp-cli.md)** | Release ZIP（Win / Linux / macOS） | 跨平台脚本化读写器操作与离线协议帧编解码/校验 |
 | **[虚拟设备 CLI](docs/guides/virtual-device-cli.md)** | 源码（`LlrpVirtualDevice.Cli`） | 以独立进程在本地启动虚拟 LLRP 读写器端点 |
@@ -100,12 +100,12 @@ dotnet run --project src/LlrpVirtualDevice.Cli/LlrpVirtualDevice.Cli.csproj -- l
 
 ## 协议与硬件支持边界
 
-项目严格区分**软件路径已实现**、**虚拟设备测试通过**与**真机固件验收**：
+项目严格区分**软件路径已实现**、**虚拟设备测试通过**与**真机固件验收**。下表真机结果均为 3.0.0 历史基线；3.0.1 早期候选仅有有界只读真机证据，R420 持续压测未通过（原因未确定），未新增真机标签写入或锁定验证。详见 [3.0.1 验收范围](docs/releases/v3.0.1.md#qualification-scope)。
 
-| 范围 | 当前状态 |
+| 范围 | 软件支持及 3.0.0 真机基线 |
 |---|---|
 | **LLRP 1.0.1** | 主线客户端与虚拟设备路径；已完成 **Impinj R420（`6.4.1.240`）** 与 **Zebra FX9600（`3.32.37.0`）** 真机工作流验收。 |
-| **LLRP 1.1 / 2.0** | 已有生成协议、SDK Adapter、版本协商、CLI 与虚拟 Server；**仅虚拟互操作验收**（V3.0.0 不宣称真机认证）。 |
+| **LLRP 1.1 / 2.0** | 已有生成协议、SDK Adapter、版本协商、CLI 与虚拟 Server；**仅虚拟互操作验收**（3.0.0 与 3.0.1 均不宣称真机认证）。 |
 | **Impinj** | 主线扩展（`UseImpinj()`）。R420 已验证能力/配置、盘点、扩展报告与非破坏性 Tag Access。 |
 | **Zebra** | 线协议包与 SDK 扩展（`UseZebra()`）。FX9600 已验证选定配置/相位/attached TID 及 User word0 读写恢复闭环；其余自定义参数仍需逐字节验证。 |
 | **Seuic** | 基于标准协议的源码级设备 Profile/默认值（`LlrpSdk.Extensions.Seuic`）；无独立 NuGet 或 V3 真机认证。 |

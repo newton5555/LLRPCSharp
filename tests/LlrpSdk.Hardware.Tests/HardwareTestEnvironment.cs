@@ -14,6 +14,7 @@ public sealed record TargetReaderConfig
     public int Port { get; init; } = 5084;
     public string Vendor { get; init; } = "Standard";
     public IReadOnlyList<ushort> Antennas { get; init; } = [];
+    public string? ReadTagEpc { get; init; }
     public bool SupportsImpinjExtensions { get; init; }
 }
 

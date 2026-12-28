@@ -1,6 +1,6 @@
 # LLRPCSharp V3 测试与验收指南
 
-> V3.0.0 基线。测试名称与断言以当前源码为准；版本化结果见 [发布清单](../docs/releases/v3.0.0-checklist.md) 和 [互操作记录](../docs/acceptance/reader-interoperability.md)。[历史测试说明](README.v2-development-history.md) 仅保留研发过程，不作为 V3 API 合同。
+> V3.0.0 已发布基线；当前维护候选为 3.0.1。测试名称与断言以当前源码为准；版本化结果见 [3.0.1 记录](../docs/releases/v3.0.1.md)、[3.0.0 发布清单](../docs/releases/v3.0.0-checklist.md) 和 [互操作记录](../docs/acceptance/reader-interoperability.md)。[历史测试说明](README.v2-development-history.md) 仅保留研发过程，不作为 V3 API 合同。
 
 ## 测试分层
 
@@ -64,7 +64,7 @@ dotnet test tests/LlrpDevice.Server.Tests/LlrpDevice.Server.Tests.csproj -c Rele
 
 ## Windows Rust TUI 验收
 
-V3.0.0 仅发布 Windows x64 Rust TUI，Linux/macOS 的 C# CLI 通过不代表 Rust TUI 通过。安装 Windows MSVC Rust 目标、.NET 10、Python 3.12 和相应 C++ 工具链；以下与 [Release 工作流](../.github/workflows/release.yml) 一致：
+V3.0.x Rust TUI 发布范围为 Windows x64，Linux/macOS 的 C# CLI 通过不代表 Rust TUI 通过。安装 Windows MSVC Rust 目标、.NET 10、Python 3.12 和相应 C++ 工具链；以下与 [Release 工作流](../.github/workflows/release.yml) 一致：
 
 ```powershell
 python -m pip install pywinpty==3.0.3
@@ -109,10 +109,12 @@ python -X utf8 tools/Test-InlineTuiPackagePty.py $package
 dotnet test tests/LlrpSdk.Hardware.Tests/LlrpSdk.Hardware.Tests.csproj -c Release
 ```
 
+实机只读访问分别读取 User 和 TID 第一个字。可在 `TargetReader.ReadTagEpc` 指定已知支持这两个存储区的测试标签，或设置 `LLRP_HW_TEST_HardwareTest__TargetReader__ReadTagEpc`。测试必须在现场盘点到该 EPC。未设置时按采样频次选择，标签能力和信号可能影响结果。重连测试临时启用报告保留，重新附加本轮 ROSpec，最后尝试恢复原配置并读回保留标志。失联时必须另外确认实际状态。
+
 配置缺失、禁用或设备不可达时，某些测试会提前返回而不是报告正式 skip。通过数量不代表全部硬件操作已执行。必须记录实际执行的测试、设备身份/固件、协议版本、天线、报告结果、失败细节及清理读回。真实写入需独立授权并记录目标和恢复结果。
 
 V3.0.0 发布范围：R420、FX9600 的已记录 1.0.1 实机证据；1.1 / 2.0 仅虚拟互操作，不宣称真机认证。长时间诊断、拔线恢复、一般写入/锁及 FX9600 Rust TUI 端到端仍在独立验收范围之外。详见 [兼容性矩阵](../docs/guides/compatibility.md)。
 
 ## 发布证据
 
-正式版本须以同一候选提交为基线，记录非硬件、原生 CLI/TUI、隔离消费者及真实设备证据。源码、版本、tag 和产物校验规则见 [AGENTS.md](../AGENTS.md)，发布结果见 [v3.0.0 checklist](../docs/releases/v3.0.0-checklist.md)。
+正式版本须以同一候选提交为基线，记录非硬件、原生 CLI/TUI、隔离消费者及真实设备证据。源码、版本、tag 和产物校验规则见 [AGENTS.md](../AGENTS.md)，发布结果见 [3.0.1 记录](../docs/releases/v3.0.1.md) 与历史 [v3.0.0 checklist](../docs/releases/v3.0.0-checklist.md)。

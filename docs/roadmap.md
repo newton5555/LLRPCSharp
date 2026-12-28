@@ -11,10 +11,10 @@
 
 ## Rust Reader Console 跨平台专项
 
-- V3.0.0 Rust TUI 仅发布 Windows x64，不影响 C# CLI 已有的 Linux/macOS 发行包。
+- V3.0.x Rust TUI 发布范围仍为 Windows x64，不影响 C# CLI 已有的 Linux/macOS 发行包。
 - 优先评估 Linux x64、macOS ARM64、macOS x64：原生编译、剪贴板、Host 生命周期、Unix PTY、终端交互及自包含发布包。
 - 保持 C# SDK、共享业务层及 Host IPC 合同稳定；Windows ARM64、Linux ARM64 和更多终端环境随后评估。
-- Zebra FX9600 TUI 端到端、长时间采集、断线和终端恢复仍需独立验收。
+- Zebra FX9600 有 3.0.1 候选的短流程 TUI 停止/断开/退出证据；完整端到端、长时间采集、断线和终端恢复仍需独立验收。R420 长压异常仍未解决，见 [3.0.1 记录](releases/v3.0.1.md)。
 
 ## SDK 与设备端后续研究
 
