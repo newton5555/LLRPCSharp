@@ -60,6 +60,9 @@ internal interface ILlrpProtocolAdapter
     /// <summary>Returns the current runtime state from a version-specific ROSpec parameter.</summary>
     public InventoryRuntimeState GetRoSpecRuntimeState(ILlrpParameter item);
 
+    /// <summary>Returns true only for a version-matching ROSpec with an explicit wire Disabled state.</summary>
+    public bool IsRoSpecExplicitlyDisabled(ILlrpParameter item);
+
     /// <summary>Returns whether the supplied AccessSpec list contains the SDK-managed attached-data AccessSpec.</summary>
     public bool HasAttachedDataAccessSpec(IReadOnlyList<ILlrpParameter> accessSpecs);
 

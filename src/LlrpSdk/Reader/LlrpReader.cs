@@ -10,12 +10,6 @@ using LlrpNet.Protocol.Parameters;
 using LlrpNet.Protocol.Registry;
 using LlrpSdk.Extensions;
 using Microsoft.Extensions.Logging;
-using V101Enumerations = LlrpNet.Protocol.Enumerations.V1_0_1;
-using V101Parameters = LlrpNet.Protocol.Parameters.V1_0_1;
-using V11Enumerations = LlrpNet.Protocol.Enumerations.V1_1;
-using V11Parameters = LlrpNet.Protocol.Parameters.V1_1;
-using V20Enumerations = LlrpNet.Protocol.Enumerations.V2_0;
-using V20Parameters = LlrpNet.Protocol.Parameters.V2_0;
 
 namespace LlrpSdk;
 
@@ -4168,14 +4162,7 @@ public sealed class LlrpReader : IAsyncDisposable
             // An enabled (wire Inactive) ROSpec can start on a trigger without a
             // notification. Only an explicitly Disabled foreign ROSpec cannot
             // execute autonomously; unknown wire states are not Disabled.
-            bool disabled = roSpec switch
-            {
-                V101Parameters.ROSpec ro => ro.CurrentState == V101Enumerations.ROSpecState.Disabled,
-                V11Parameters.ROSpec ro => ro.CurrentState == V11Enumerations.ROSpecState.Disabled,
-                V20Parameters.ROSpec ro => ro.CurrentState == V20Enumerations.ROSpecState.Disabled,
-                _ => false,
-            };
-            if (!disabled)
+            if (!adapter.IsRoSpecExplicitlyDisabled(roSpec))
             {
                 return false;
             }

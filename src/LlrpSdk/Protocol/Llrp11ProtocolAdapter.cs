@@ -229,6 +229,9 @@ internal sealed class Llrp11ProtocolAdapter : ILlrpProtocolAdapter
         _ => InventoryRuntimeState.Disabled,
     };
 
+    public bool IsRoSpecExplicitlyDisabled(ILlrpParameter item) =>
+        item is ROSpec spec && spec.CurrentState == ROSpecState.Disabled;
+
     public bool HasAttachedDataAccessSpec(IReadOnlyList<ILlrpParameter> accessSpecs) =>
         accessSpecs.Any(item => item is AccessSpec spec &&
             spec.AccessSpecID == LlrpReader.ManagedInventoryAttachedDataAccessSpecId);
